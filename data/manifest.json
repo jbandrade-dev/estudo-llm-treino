@@ -1,0 +1,11 @@
+{
+  "generator_seed": 3407,
+  "counts": {
+    "train": 4500,
+    "val": 500,
+    "test": 1200,
+    "stress": 300
+  },
+  "policy": "PANEL_MDF_V1",
+  "template_split": "train!=test/stress"
+}
