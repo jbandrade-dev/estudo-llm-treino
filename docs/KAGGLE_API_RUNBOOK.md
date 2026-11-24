@@ -91,3 +91,7 @@ O verificador não transforma resultado insuficiente em PASS. Se não encontrar 
 - Login OAuth / tokens: https://github.com/Kaggle/kaggle-cli/blob/main/skills/references/auth.md
 - Qwen3.5 FP16 LoRA e GGUF: https://unsloth.ai/docs/models/qwen3.5/fine-tune
 - llama.cpp: https://github.com/ggml-org/llama.cpp
+
+## Inicialização após o clone
+
+Na raiz do repositório, execute `python -m engmath.generate --out data --seed 3407` antes da auditoria, da preparação dos arquivos e do envio ao Kaggle.
