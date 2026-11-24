@@ -1,0 +1,11 @@
+# For Kaggle GPU notebooks. Use a fresh environment when needed and consult
+# https://unsloth.ai/docs/models/qwen3.5/fine-tune for currently compatible
+# torch/CUDA builds; install Unsloth FIRST in the notebook.
+unsloth
+transformers>=5.0.0
+trl
+datasets
+accelerate
+peft
+pillow
+torchvision
