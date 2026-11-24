@@ -1,0 +1,11 @@
+kaggle_job/
+results/
+*.gguf
+*.safetensors
+*.tar.gz
+.env
+.env.*
+kaggle.json
+__pycache__/
+.ipynb_checkpoints/
+.venv/
