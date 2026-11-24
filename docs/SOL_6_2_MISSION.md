@@ -105,3 +105,7 @@ Além disso, atualizar `docs/RESULTS_SOL_6_2.md` com links e comando de reprodu�
 ## Prompt para a sessão do Sol 6.2
 
 > Sol 6.2, assuma controle técnico do repositório EngMath-01. Leia AGENTS.md e docs/SOL_6_2_MISSION.md, execute os testes locais e audite geração/eval. Use a **API/CLI oficial do Kaggle autenticada no meu ambiente** para publicar um dataset e um kernel privados com NvidiaTeslaT4 (T4 ×2), executar smoke e então treinamento real de Qwen3.5-2B LoRA FP16, avaliar no mesmo holdout contra o baseline, baixar pesos/relatórios, exportar GGUF Q4_K_M e validar inferência VPS/Android onde houver hardware disponível. Resolva bugs e repita somente runs necessárias dentro da quota; registre logs, configurações, versões, métricas e evidências. Não invente resultados ou hardware. Não faça mudanças públicas, apague recursos remotos ou exponha tokens. Entregue PR/commit com scripts, resultados verificáveis, link Kaggle e status GO/NO-GO para a próxima etapa. Se bloqueado por autenticação/quota, conclua tudo que for local e descreva exatamente uma ação necessária do proprietário.
+
+## Inicialização após o clone
+
+Gere os datasets antes da auditoria e publicação no Kaggle: `python -m engmath.generate --out data --seed 3407`. Os JSONL não são versionados. Confira os hashes no relatório de auditoria.
