@@ -1,5 +1,43 @@
 # EngMath-01 — engenharia moveleira, modelo real pequeno (Qwen3.5-2B)
 
+## Inicialização após clonar (obrigatória)
+
+Os arquivos `data/*.jsonl` são **sintéticos e reproduzíveis** e não são versionados. Antes da auditoria ou Kaggle:
+
+```bash
+python -m engmath.generate --out data --seed 3407
+python -m unittest discover -s tests -v
+python scripts/audit_dataset.py --out docs/data_audit_local.json
+python scripts/kaggle_ops.py selftest
+```
+
+**O treino ainda não foi executado.** Consulte `docs/RESULTS_SOL_6_2.md` para evidências e pendências. Mantenha o GitHub e os recursos Kaggle privados.
+
+
+> **Atualização: missão para agente Sol 6.2 via API do Kaggle.** Para executar o treino remotamente, leia primeiro [`AGENTS.md`](AGENTS.md), [`docs/SOL_6_2_MISSION.md`](docs/SOL_6_2_MISSION.md) e [`docs/KAGGLE_API_RUNBOOK.md`](docs/KAGGLE_API_RUNBOOK.md). Incluídos `scripts/kaggle_ops.py`, `scripts/verify_artifacts.py` e notebook headless `notebooks/engmath_agent_api.ipynb`. **O treinamento não foi executado nem as métricas de GPU medidas nesta entrega.**
+
+### Começo rápido para o Sol 6.2 (Kaggle API)
+
+```bash
+python -m pip install --upgrade kaggle
+# Autenticar FORA do projeto: kaggle auth login (ou configurar KAGGLE_API_TOKEN)
+python scripts/kaggle_ops.py selftest
+python scripts/audit_dataset.py --out docs/data_audit_local.json
+python scripts/kaggle_ops.py prepare --user SEU_HANDLE_KAGGLE
+python scripts/kaggle_ops.py upload-dataset
+kaggle datasets status SEU_HANDLE_KAGGLE/engmath-01-agent-input
+python scripts/kaggle_ops.py push --mode smoke --timeout 14400
+python scripts/kaggle_ops.py status
+python scripts/kaggle_ops.py logs
+python scripts/kaggle_ops.py download
+# Após smoke com evidência e quota suficiente:
+python scripts/kaggle_ops.py push --mode train --steps 600 --timeout 43200
+python scripts/kaggle_ops.py status
+python scripts/kaggle_ops.py download
+```
+
+O `prepare` funciona offline. **Upload e push exigem acesso Kaggle autorizado**; `push` inicia uma execução de GPU real. Nenhuma credencial deve ser colocada dentro do ZIP. Smoke não constitui treinamento aprovado.
+
 ## O que é
 
 Experimento de **fine-tuning LoRA FP16** para um `Qwen3.5-2B`, que interpreta
