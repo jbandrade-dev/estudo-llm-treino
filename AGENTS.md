@@ -58,3 +58,7 @@ O objetivo é entregar **código funcionando + logs e evidências verificáveis*
 Informar: comandos realmente executados, versão dos pacotes, GPU/VRAM efetivos, runtime, Kaggle kernel, steps, dataset, baseline vs fine-tuned, exemplos de falhas, outputs recuperados, hashes, versão GGUF, status de quantização, custos/quota, limitações e a recomendação técnica de `GO / NO-GO` para **próxima etapa de engenharia**, não para fabricação real.
 
 Se credencial/infra indisponível, não pare no planejamento: conclua as etapas locais, deixe staging pronto e **apresente um único bloqueio verificável**.
+
+## Inicialização de clone do GitHub
+
+Antes da auditoria ou preparação do Kaggle, execute: `python -m engmath.generate --out data --seed 3407`. Os arquivos JSONL são gerados, não versionados. Não incluir tokens ou pesos do modelo.
