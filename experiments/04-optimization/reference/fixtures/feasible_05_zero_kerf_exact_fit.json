@@ -1,0 +1,98 @@
+{
+  "format_status": "PROVISIONAL_LOCAL_ONLY",
+  "provisional_schema_version": "0.1.0-provisional",
+  "interoperable_manifest": false,
+  "fixture_id": "feasible_05_zero_kerf_exact_fit",
+  "category": "feasible",
+  "description": "Zero-kerf, zero-trim exact tiling with 100% utilization and explicit 2-stage guillotine cuts.",
+  "expected_problem_feasible": true,
+  "expected_valid": true,
+  "expected_error_codes": [],
+  "problem": {
+    "problem_id": "prob_feasible_05",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_id": "exact_sheet",
+        "width": 1000,
+        "height": 500,
+        "grain": "none",
+        "kerf": 0,
+        "trim": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        },
+        "guillotine_required": true,
+        "max_guillotine_stages": 2,
+        "quantity": 1
+      }
+    ],
+    "parts": [
+      {
+        "part_id": "half",
+        "width": 500,
+        "height": 500,
+        "quantity": 1,
+        "allow_rotation": false,
+        "grain": "none"
+      },
+      {
+        "part_id": "quarter",
+        "width": 500,
+        "height": 250,
+        "quantity": 2,
+        "allow_rotation": false,
+        "grain": "none"
+      }
+    ]
+  },
+  "solution": {
+    "solution_id": "sol_feasible_05",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_instance_id": "sheet_1",
+        "sheet_id": "exact_sheet",
+        "placements": [
+          {
+            "placement_id": "p_half",
+            "part_id": "half",
+            "x": 0,
+            "y": 0,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "p_q1",
+            "part_id": "quarter",
+            "x": 500,
+            "y": 0,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "p_q2",
+            "part_id": "quarter",
+            "x": 500,
+            "y": 250,
+            "rotation_deg": 0
+          }
+        ],
+        "cuts": [
+          {
+            "cut_id": "v1",
+            "orientation": "vertical",
+            "position": 500,
+            "panel_box": [0, 0, 1000, 500]
+          },
+          {
+            "cut_id": "h1",
+            "orientation": "horizontal",
+            "position": 250,
+            "panel_box": [500, 0, 1000, 500]
+          }
+        ]
+      }
+    ]
+  }
+}

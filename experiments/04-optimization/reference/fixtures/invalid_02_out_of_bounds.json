@@ -1,0 +1,55 @@
+{
+  "format_status": "PROVISIONAL_LOCAL_ONLY",
+  "provisional_schema_version": "0.1.0-provisional",
+  "interoperable_manifest": false,
+  "fixture_id": "invalid_02_out_of_bounds",
+  "category": "invalid_solution",
+  "description": "Placement extends past physical sheet right boundary (x1 = 1100 > 1000 mm).",
+  "expected_problem_feasible": true,
+  "expected_valid": false,
+  "expected_error_codes": ["OUT_OF_BOUNDS"],
+  "problem": {
+    "problem_id": "prob_invalid_02",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_id": "sheet_std",
+        "width": 1000,
+        "height": 500,
+        "grain": "none",
+        "kerf": 0,
+        "guillotine_required": false,
+        "quantity": 1
+      }
+    ],
+    "parts": [
+      {
+        "part_id": "panel",
+        "width": 400,
+        "height": 300,
+        "quantity": 1,
+        "allow_rotation": false,
+        "grain": "none"
+      }
+    ]
+  },
+  "solution": {
+    "solution_id": "sol_invalid_02",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_instance_id": "sheet_1",
+        "sheet_id": "sheet_std",
+        "placements": [
+          {
+            "placement_id": "p1",
+            "part_id": "panel",
+            "x": 700,
+            "y": 0,
+            "rotation_deg": 0
+          }
+        ]
+      }
+    ]
+  }
+}

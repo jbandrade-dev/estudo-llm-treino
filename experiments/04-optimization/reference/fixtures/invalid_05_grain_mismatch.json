@@ -1,0 +1,55 @@
+{
+  "format_status": "PROVISIONAL_LOCAL_ONLY",
+  "provisional_schema_version": "0.1.0-provisional",
+  "interoperable_manifest": false,
+  "fixture_id": "invalid_05_grain_mismatch",
+  "category": "invalid_solution",
+  "description": "Part with x-grain and allow_rotation=true is rotated 90 degrees, producing y effective grain against an x-grain sheet.",
+  "expected_problem_feasible": true,
+  "expected_valid": false,
+  "expected_error_codes": ["GRAIN_MISMATCH"],
+  "problem": {
+    "problem_id": "prob_invalid_05",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_id": "sheet_xgrain",
+        "width": 1000,
+        "height": 600,
+        "grain": "x",
+        "kerf": 0,
+        "guillotine_required": false,
+        "quantity": 1
+      }
+    ],
+    "parts": [
+      {
+        "part_id": "grained_panel",
+        "width": 400,
+        "height": 200,
+        "quantity": 1,
+        "allow_rotation": true,
+        "grain": "x"
+      }
+    ]
+  },
+  "solution": {
+    "solution_id": "sol_invalid_05",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_instance_id": "sheet_1",
+        "sheet_id": "sheet_xgrain",
+        "placements": [
+          {
+            "placement_id": "p1",
+            "part_id": "grained_panel",
+            "x": 0,
+            "y": 0,
+            "rotation_deg": 90
+          }
+        ]
+      }
+    ]
+  }
+}

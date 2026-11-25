@@ -1,0 +1,73 @@
+"""Provisional reference nesting contract and independent geometric validator.
+
+Local provisional format (0.1.0-provisional) per docs/CONVENTIONS.md.
+No interoperable manifest is promised before contracts #3/#5.
+"""
+
+from .contract import (
+    PROVISIONAL_CONTRACT_VERSION,
+    PROVISIONAL_FORMAT_STATUS,
+    UNIT_TO_MM,
+    ContractValidationError,
+    CutOrientation,
+    Grain,
+    GuillotineCut,
+    PartSpec,
+    Placement,
+    ProblemSpec,
+    SheetLayout,
+    SheetSpec,
+    SolutionSpec,
+    TrimBorders,
+    Unit,
+    Violation,
+    ViolationCode,
+    format_decimal,
+    load_json_exact,
+    parse_problem,
+    parse_solution,
+    to_mm,
+)
+from .validator import (
+    LayoutMetrics,
+    ValidationReport,
+    check_problem_necessary_conditions,
+    validate_fixture_dict,
+    validate_fixture_file,
+    validate_payload,
+    validate_problem_spec,
+    validate_solution,
+)
+
+__all__ = [
+    "PROVISIONAL_CONTRACT_VERSION",
+    "PROVISIONAL_FORMAT_STATUS",
+    "UNIT_TO_MM",
+    "ContractValidationError",
+    "CutOrientation",
+    "Grain",
+    "GuillotineCut",
+    "LayoutMetrics",
+    "PartSpec",
+    "Placement",
+    "ProblemSpec",
+    "SheetLayout",
+    "SheetSpec",
+    "SolutionSpec",
+    "TrimBorders",
+    "Unit",
+    "ValidationReport",
+    "Violation",
+    "ViolationCode",
+    "check_problem_necessary_conditions",
+    "format_decimal",
+    "load_json_exact",
+    "parse_problem",
+    "parse_solution",
+    "to_mm",
+    "validate_fixture_dict",
+    "validate_fixture_file",
+    "validate_payload",
+    "validate_problem_spec",
+    "validate_solution",
+]

@@ -1,0 +1,132 @@
+{
+  "format_status": "PROVISIONAL_LOCAL_ONLY",
+  "provisional_schema_version": "0.1.0-provisional",
+  "interoperable_manifest": false,
+  "fixture_id": "feasible_01_basic_guillotine_kerf",
+  "category": "feasible",
+  "description": "MDF 2750x1830 mm sheet with 10 mm perimeter trim, 4 mm kerf, x-grain, mixed rotation permissions, and valid explicit 2-stage guillotine cuts.",
+  "expected_problem_feasible": true,
+  "expected_valid": true,
+  "expected_error_codes": [],
+  "problem": {
+    "problem_id": "prob_feasible_01",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_id": "mdf_18mm",
+        "width": 2750,
+        "height": 1830,
+        "grain": "x",
+        "kerf": 4,
+        "trim": {
+          "left": 10,
+          "right": 10,
+          "top": 10,
+          "bottom": 10
+        },
+        "guillotine_required": true,
+        "max_guillotine_stages": 3,
+        "quantity": 1
+      }
+    ],
+    "parts": [
+      {
+        "part_id": "side_panel",
+        "width": 800,
+        "height": 500,
+        "quantity": 2,
+        "allow_rotation": false,
+        "grain": "x"
+      },
+      {
+        "part_id": "shelf",
+        "width": 900,
+        "height": 450,
+        "quantity": 2,
+        "allow_rotation": false,
+        "grain": "x"
+      },
+      {
+        "part_id": "back_brace",
+        "width": 120,
+        "height": 600,
+        "quantity": 1,
+        "allow_rotation": true,
+        "grain": "none"
+      }
+    ]
+  },
+  "solution": {
+    "solution_id": "sol_feasible_01",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_instance_id": "sheet_1",
+        "sheet_id": "mdf_18mm",
+        "placements": [
+          {
+            "placement_id": "p1",
+            "part_id": "side_panel",
+            "x": 10,
+            "y": 10,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "p2",
+            "part_id": "side_panel",
+            "x": 10,
+            "y": 514,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "p3",
+            "part_id": "shelf",
+            "x": 814,
+            "y": 10,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "p4",
+            "part_id": "shelf",
+            "x": 814,
+            "y": 464,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "p5",
+            "part_id": "back_brace",
+            "x": 1718,
+            "y": 10,
+            "rotation_deg": 90
+          }
+        ],
+        "cuts": [
+          {
+            "cut_id": "v1",
+            "orientation": "vertical",
+            "position": 810,
+            "panel_box": [10, 10, 2740, 1820]
+          },
+          {
+            "cut_id": "v2",
+            "orientation": "vertical",
+            "position": 1714,
+            "panel_box": [814, 10, 2740, 1820]
+          },
+          {
+            "cut_id": "h1",
+            "orientation": "horizontal",
+            "position": 510,
+            "panel_box": [10, 10, 810, 1820]
+          },
+          {
+            "cut_id": "h2",
+            "orientation": "horizontal",
+            "position": 460,
+            "panel_box": [814, 10, 1714, 1820]
+          }
+        ]
+      }
+    ]
+  }
+}
