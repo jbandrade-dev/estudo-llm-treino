@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:engmath:schema:run_manifest:1",
+  "title": "RunManifest v1 (provisório)",
+  "description": "Manifesto de execução. Descreve a corrida, nunca aprova modelo: COMPLETED não é veredito.",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": { "^x-": {} },
+  "required": [
+    "schema_version", "run_id", "issue", "commit", "run_state", "seed",
+    "environment", "hardware", "dataset", "config", "authorization", "metrics_planned"
+  ],
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "text": { "type": "string", "minLength": 1 },
+    "limit": { "type": "number", "minimum": 0 },
+    "fileRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "$ref": "#/$defs/text" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    }
+  },
+  "properties": {
+    "schema_version": { "const": "run_manifest/1" },
+    "run_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$" },
+    "issue": { "type": "integer", "minimum": 1 },
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "run_state": { "enum": ["PLANNED", "RUNNING", "COMPLETED", "FAILED", "BLOCKED", "INVALIDATED"] },
+    "reason": { "$ref": "#/$defs/text" },
+    "experiment": { "enum": ["01", "02-mlp", "03-pinn", "04-optimization", "05-hybrid", "06-transformer"] },
+    "phase": { "enum": ["P0", "P1", "P2", "P3", "P4", "P5", "P6"] },
+    "legacy_checkpoint": { "enum": ["C0", "C1", "C2", "C3", "C4", "C5", "C6"] },
+    "seed": { "type": "integer", "minimum": 0 },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "required": ["python", "platform"],
+      "properties": {
+        "python": { "$ref": "#/$defs/text" },
+        "platform": { "$ref": "#/$defs/text" },
+        "packages": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "hardware": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device"],
+      "properties": {
+        "device": { "enum": ["cpu", "cuda"] },
+        "description": { "$ref": "#/$defs/text" }
+      }
+    },
+    "dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision", "manifest_sha256", "files", "holdout_used_for_training"],
+      "properties": {
+        "revision": { "$ref": "#/$defs/text" },
+        "manifest_sha256": { "$ref": "#/$defs/sha256" },
+        "holdout_used_for_training": { "const": false },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "role", "sha256"],
+            "properties": {
+              "path": { "$ref": "#/$defs/text" },
+              "role": { "enum": ["train", "validation", "holdout", "test", "other"] },
+              "sha256": { "$ref": "#/$defs/sha256" }
+            }
+          }
+        }
+      }
+    },
+    "config": { "$ref": "#/$defs/fileRef" },
+    "authorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "gpu_authorized", "max_steps", "max_tokens", "max_seconds", "max_retries", "max_cost"],
+      "properties": {
+        "source": { "$ref": "#/$defs/text" },
+        "gpu_authorized": { "type": "boolean" },
+        "max_steps": { "$ref": "#/$defs/limit" },
+        "max_tokens": { "$ref": "#/$defs/limit" },
+        "max_seconds": { "$ref": "#/$defs/limit" },
+        "max_retries": { "$ref": "#/$defs/limit" },
+        "max_cost": { "$ref": "#/$defs/limit" }
+      }
+    },
+    "metrics_planned": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/text" }
+    },
+    "observed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["steps", "tokens", "seconds"],
+      "properties": {
+        "steps": { "$ref": "#/$defs/limit" },
+        "tokens": { "$ref": "#/$defs/limit" },
+        "seconds": { "$ref": "#/$defs/limit" },
+        "retries": { "$ref": "#/$defs/limit" },
+        "cost": { "$ref": "#/$defs/limit" }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "names"],
+      "properties": {
+        "path": { "$ref": "#/$defs/text" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "names": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/text" } }
+      }
+    },
+    "artifacts": { "type": "array", "items": { "$ref": "#/$defs/fileRef" } }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["run_state"], "properties": { "run_state": { "const": "COMPLETED" } } },
+      "then": { "required": ["observed", "metrics", "artifacts"] }
+    },
+    {
+      "if": { "required": ["run_state"], "properties": { "run_state": { "enum": ["FAILED", "BLOCKED", "INVALIDATED"] } } },
+      "then": { "required": ["reason"] }
+    },
+    {
+      "if": { "required": ["hardware"], "properties": { "hardware": { "required": ["device"], "properties": { "device": { "const": "cuda" } } } } },
+      "then": { "properties": { "authorization": { "required": ["gpu_authorized"], "properties": { "gpu_authorized": { "const": true } } } } }
+    },
+    {
+      "if": { "required": ["legacy_checkpoint"] },
+      "then": { "required": ["experiment"], "properties": { "experiment": { "const": "01" } } }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "x-provisional": true,
+  "schema_version": "run_manifest/1",
+  "run_id": "fixture-bad-0003",
+  "issue": 3,
+  "commit": "ca6c960a3c8469acec80e4b5c95056f99aaa5041",
+  "run_state": "PLANNED",
+  "seed": 3407,
+  "environment": { "python": "fixture", "platform": "fixture" },
+  "hardware": { "device": "cpu" },
+  "dataset": {
+    "revision": "fixture-dataset-r0",
+    "manifest_sha256": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+    "holdout_used_for_training": false,
+    "files": [
+      { "path": "fixture/train.jsonl", "role": "train", "sha256": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3" }
+    ]
+  },
+  "config": { "path": "fixture/config.json", "sha256": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1" },
+  "metrics_planned": ["metric_a"]
+}

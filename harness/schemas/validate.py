@@ -1,0 +1,196 @@
+"""Validação versionada de ExperimentSpec, RunManifest e Review.
+
+Resultado de validação (OK / PENDENTE / FAIL) é vocabulário próprio e NÃO se
+confunde com run_state, review_verdict, promotion ou issue_state (CONVENTIONS.md).
+"""
+
+import json
+from functools import lru_cache
+from pathlib import Path
+
+from .minischema import validate as _schema_validate
+
+VALIDATOR_VERSION = "engmath-validate-run/1"
+ERROR_CATALOG_VERSION = "engmath-validation-errors/1"
+
+STATUS_OK = "OK"
+STATUS_PENDENTE = "PENDENTE"
+STATUS_FAIL = "FAIL"
+
+_SCHEMA_DIR = Path(__file__).resolve().parent
+SCHEMA_FILES = {
+    "run_manifest": {"1": "run_manifest.v1.schema.json"},
+    "experiment_spec": {"1": "experiment_spec.v1.schema.json"},
+    "review": {"1": "review.v1.schema.json"},
+}
+
+# Catálogo versionado: código estável -> descrição. Mudança de significado exige nova versão do catálogo.
+ERROR_CODES = {
+    "E_INVALID_JSON": "arquivo ausente, ilegível ou JSON inválido (inclui chave duplicada e NaN)",
+    "E_KIND_MISMATCH": "schema_version do documento não corresponde ao tipo esperado",
+    "E_UNSUPPORTED_SCHEMA_VERSION": "versão de schema desconhecida",
+    "E_MISSING_HASH": "hash ou commit obrigatório ausente",
+    "E_MISSING_DATASET": "dataset (revisão, manifesto ou arquivos) ausente",
+    "E_MISSING_AUTHORIZATION": "autorização e limites de execução ausentes",
+    "E_MISSING_METRIC": "métrica planejada ou reportada ausente",
+    "E_MISSING_FIELD": "outro campo obrigatório ausente",
+    "E_INVALID_HASH": "hash ou commit com formato inválido",
+    "E_INVALID_FORMAT": "valor fora do formato esperado",
+    "E_TYPE": "tipo incorreto",
+    "E_VALUE_NOT_ALLOWED": "valor fora do vocabulário ou da constante permitida",
+    "E_RANGE": "número fora do intervalo",
+    "E_SIZE": "tamanho de texto ou lista inválido",
+    "E_UNKNOWN_FIELD": "campo não previsto no schema",
+    "E_HOLDOUT_TRAINING": "holdout declarado como usado em treino",
+    "E_GPU_NOT_AUTHORIZED": "dispositivo CUDA sem autorização de GPU",
+    "E_BUDGET_EXCEEDED": "consumo observado acima do limite autorizado",
+    "E_REVIEWER_NOT_INDEPENDENT": "revisor igual ao executor",
+}
+
+_HASH_FIELDS = {"sha256", "manifest_sha256", "config_hash", "commit", "reviewed_commit"}
+_OBSERVED_LIMITS = (
+    ("steps", "max_steps"), ("tokens", "max_tokens"), ("seconds", "max_seconds"),
+    ("retries", "max_retries"), ("cost", "max_cost"),
+)
+
+
+@lru_cache(maxsize=None)
+def load_schema(kind, version="1"):
+    with open(_SCHEMA_DIR / SCHEMA_FILES[kind][version], encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _no_duplicates(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("chave duplicada: %r" % (key,))
+        out[key] = value
+    return out
+
+
+def _no_constant(name):
+    raise ValueError("constante não permitida: %s" % name)
+
+
+def load_json_strict(path):
+    """Lê JSON rejeitando chaves duplicadas e NaN/Infinity. Levanta ValueError/OSError."""
+    text = Path(path).read_bytes().decode("utf-8-sig")
+    return json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+
+
+def _err(code, path, message):
+    return {"code": code, "path": path, "message": message}
+
+
+def _classify(v):
+    parts = v.path.split("/")[1:]
+    last = parts[-1].replace("~1", "/").replace("~0", "~") if parts else ""
+    path = v.path
+    kw = v.keyword
+    if kw == "required":
+        if last in _HASH_FIELDS or path == "/config":
+            return "E_MISSING_HASH"
+        if path.startswith("/dataset"):
+            return "E_MISSING_DATASET"
+        if path.startswith("/authorization"):
+            return "E_MISSING_AUTHORIZATION"
+        if last in ("metrics", "metrics_planned") or path.startswith("/metrics"):
+            return "E_MISSING_METRIC"
+        return "E_MISSING_FIELD"
+    if kw == "pattern":
+        return "E_INVALID_HASH" if last in _HASH_FIELDS else "E_INVALID_FORMAT"
+    if path == "/dataset/holdout_used_for_training":
+        return "E_HOLDOUT_TRAINING"
+    if path == "/authorization/gpu_authorized" and kw == "const":
+        return "E_GPU_NOT_AUTHORIZED"
+    if kw == "additionalProperties":
+        return "E_UNKNOWN_FIELD"
+    if kw == "type":
+        return "E_TYPE"
+    if kw in ("enum", "const"):
+        return "E_VALUE_NOT_ALLOWED"
+    if kw in ("minimum", "maximum", "exclusiveMinimum"):
+        return "E_RANGE"
+    if kw in ("minItems", "minLength"):
+        if path.startswith("/metrics"):
+            return "E_MISSING_METRIC"
+        if path.startswith("/dataset"):
+            return "E_MISSING_DATASET"
+        if path.startswith("/authorization"):
+            return "E_MISSING_AUTHORIZATION"
+    return "E_SIZE"
+
+
+def _semantic_manifest(doc):
+    errors = []
+    auth, obs = doc["authorization"], doc.get("observed", {})
+    for obs_key, limit_key in _OBSERVED_LIMITS:
+        if obs_key in obs and obs[obs_key] > auth[limit_key]:
+            errors.append(_err("E_BUDGET_EXCEEDED", "/observed/" + obs_key,
+                               "observado %s > autorizado %s (%s)" % (obs[obs_key], auth[limit_key], limit_key)))
+    if doc["run_state"] == "COMPLETED":
+        missing = [m for m in doc["metrics_planned"] if m not in doc["metrics"]["names"]]
+        for name in missing:
+            errors.append(_err("E_MISSING_METRIC", "/metrics/names", "métrica planejada não reportada: %s" % name))
+    return errors
+
+
+def _semantic_review(doc):
+    norm = lambda s: " ".join(s.split()).casefold()  # noqa: E731
+    if norm(doc["reviewer"]["identity"]) == norm(doc["executor"]["identity"]):
+        return [_err("E_REVIEWER_NOT_INDEPENDENT", "/reviewer/identity", "revisor deve ser diferente do executor")]
+    return []
+
+
+_SEMANTICS = {"run_manifest": _semantic_manifest, "review": _semantic_review}
+
+
+def _pending_reasons(doc):
+    reasons = ["run_state=%s: evidência de conclusão ainda não existe" % doc["run_state"]]
+    for key in ("observed", "metrics", "artifacts"):
+        if key not in doc:
+            reasons.append("ausente (esperado até COMPLETED): " + key)
+    return reasons
+
+
+def validate_document(doc, kind=None):
+    """Valida um documento já carregado. Retorna dict com kind, status, errors, pending."""
+    sv = doc.get("schema_version") if isinstance(doc, dict) else None
+    family, _, version = sv.partition("/") if isinstance(sv, str) else (None, "", "")
+    if kind is None:
+        kind = family if family in SCHEMA_FILES else "run_manifest"
+    result = {"kind": kind, "status": STATUS_FAIL, "errors": [], "pending": []}
+
+    if family in SCHEMA_FILES and family != kind:
+        result["errors"].append(_err("E_KIND_MISMATCH", "/schema_version",
+                                     "documento é %s, esperado %s" % (family, kind)))
+        return result
+    if family == kind and version not in SCHEMA_FILES[kind]:
+        result["errors"].append(_err("E_UNSUPPORTED_SCHEMA_VERSION", "/schema_version",
+                                     "versão %r não suportada; suportadas: %s" % (version, ", ".join(sorted(SCHEMA_FILES[kind])))))
+        return result
+
+    violations = _schema_validate(doc, load_schema(kind))
+    for v in violations:
+        result["errors"].append(_err(_classify(v), v.path or "/", v.message))
+    if not violations and kind in _SEMANTICS:
+        result["errors"].extend(_SEMANTICS[kind](doc))
+
+    if result["errors"]:
+        return result
+    if kind == "run_manifest" and doc["run_state"] in ("PLANNED", "RUNNING"):
+        result["status"] = STATUS_PENDENTE
+        result["pending"] = _pending_reasons(doc)
+    else:
+        result["status"] = STATUS_OK
+    return result
+
+
+def validate_file(path, kind=None):
+    try:
+        doc = load_json_strict(path)
+    except (OSError, ValueError) as exc:  # UnicodeDecodeError e JSONDecodeError são ValueError
+        return {"kind": kind or "run_manifest", "status": STATUS_FAIL, "pending": [],
+                "errors": [_err("E_INVALID_JSON", "/", str(exc))]}
+    return validate_document(doc, kind)

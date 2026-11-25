@@ -1,0 +1,14 @@
+{
+  "x-provisional": true,
+  "schema_version": "review/1",
+  "run_id": "fixture-run-0001",
+  "reviewed_commit": "ca6c960a3c8469acec80e4b5c95056f99aaa5041",
+  "reviewer": { "identity": "fixture-reviewer", "model": "fixture-model-a" },
+  "executor": { "identity": "fixture-executor", "model": "fixture-model-b" },
+  "verdict": "PASS",
+  "promotion": "NO-GO",
+  "evidence": [
+    { "description": "fixture: log da corrida", "path": "fixture/log.txt", "sha256": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6" }
+  ],
+  "limitations": ["fixture: nenhuma evidência real; PASS da pesquisa com NO-GO do modelo"]
+}

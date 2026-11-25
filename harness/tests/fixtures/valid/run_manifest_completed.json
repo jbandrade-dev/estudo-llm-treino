@@ -1,0 +1,42 @@
+{
+  "x-provisional": true,
+  "schema_version": "run_manifest/1",
+  "run_id": "fixture-run-0001",
+  "issue": 3,
+  "commit": "ca6c960a3c8469acec80e4b5c95056f99aaa5041",
+  "run_state": "COMPLETED",
+  "experiment": "02-mlp",
+  "phase": "P1",
+  "seed": 3407,
+  "environment": { "python": "fixture", "platform": "fixture" },
+  "hardware": { "device": "cpu" },
+  "dataset": {
+    "revision": "fixture-dataset-r0",
+    "manifest_sha256": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+    "holdout_used_for_training": false,
+    "files": [
+      { "path": "fixture/train.jsonl", "role": "train", "sha256": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3" },
+      { "path": "fixture/holdout.jsonl", "role": "holdout", "sha256": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4" }
+    ]
+  },
+  "config": { "path": "fixture/config.json", "sha256": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1" },
+  "authorization": {
+    "source": "fixture: sem autorização real",
+    "gpu_authorized": false,
+    "max_steps": 30,
+    "max_tokens": 1000,
+    "max_seconds": 900,
+    "max_retries": 1,
+    "max_cost": 0
+  },
+  "metrics_planned": ["metric_a", "metric_b"],
+  "observed": { "steps": 0, "tokens": 0, "seconds": 0 },
+  "metrics": {
+    "path": "fixture/metrics.json",
+    "sha256": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+    "names": ["metric_a", "metric_b"]
+  },
+  "artifacts": [
+    { "path": "fixture/log.txt", "sha256": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6" }
+  ]
+}
