@@ -1,0 +1,36 @@
+version: 2.1
+jobs:
+  cpu-check:
+    docker:
+      - image: cimg/python:3.11.14
+    resource_class: small
+    environment:
+      CUDA_VISIBLE_DEVICES: ""
+      HIP_VISIBLE_DEVICES: ""
+      ENGMATH_CPU_ONLY: "1"
+      FORCE_CPU: "1"
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - checkout
+      - run:
+          name: CPU audit and regression
+          no_output_timeout: 5m
+          command: |
+            mkdir -p /tmp/engmath-ci
+            timeout 14m bash -euo pipefail -c '
+              python --version
+              git rev-parse HEAD
+              python -m pip install --no-cache-dir -r tests/ci/requirements.txt
+              python -m pip freeze > /tmp/engmath-ci/pip-freeze.txt
+              python tests/ci/ci_runner.py --mode all --report /tmp/engmath-ci/report.json --markdown-summary /tmp/engmath-ci/summary.md
+              python scripts/kaggle_ops.py selftest
+            '
+      - store_artifacts:
+          path: /tmp/engmath-ci
+          destination: engmath-ci
+workflows:
+  cpu-ci:
+    jobs:
+      - cpu-check
