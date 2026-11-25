@@ -12,7 +12,7 @@ O EngMath-01 permanece o primeiro experimento executável. O laboratório passa 
 
 ---
 
-# EngMath-01 — engenharia moveleira, modelo real pequeno (Qwen3.5-2B)
+## EngMath-01 — engenharia moveleira, modelo real pequeno (Qwen3.5-2B)
 
 ## Inicialização após clonar (obrigatória)
 
@@ -105,12 +105,13 @@ PY
 5. Medir **baseline** antes de treinar em 100 exemplos do conjunto TEST:
 
 ```bash
-python predict_kaggle.py --model unsloth/Qwen3.5-2B --split data/test.jsonl --limit 100 --out baseline.jsonl
-python -m engmath.evaluate --gold data/test.jsonl --pred baseline.jsonl --out baseline_metrics.json
+head -n 100 data/test.jsonl > data/test100.jsonl
+python predict_kaggle.py --model unsloth/Qwen3.5-2B --split data/test100.jsonl --limit 0 --out baseline.jsonl
+python -m engmath.evaluate --gold data/test100.jsonl --pred baseline.jsonl --out baseline_metrics.json
 ```
 
 Observe: o avaliador conta linhas ausentes como falhas; para taxa completa,
-execute inferência com `--limit 0`. O `--limit 100` é um teste de fumaça.
+execute inferência com `--limit 0`. O subset de 100 é smoke/regressão, não comprova gates de promoção.
 Para avaliar exatamente os primeiros 100 casos, crie um subset `head -n 100 data/test.jsonl > data/test100.jsonl`.
 
 6. Fine-tuning **LoRA FP16** (inicialmente use 300 passos para testar pipeline;
