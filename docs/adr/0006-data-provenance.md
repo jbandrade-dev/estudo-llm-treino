@@ -1,0 +1,2 @@
+# ADR-0006 — Proveniência, splits e privacidade
+Status: PROPOSTO. Contexto: corpus externo com licenças variadas; vazamento invalida avaliação. Decisão: manifesto por fonte e versão, direitos verificados, dedup antes de split por grupo/documento, holdout protegido, datasets/pesos privados fora do Git. Alternativa: baixar corpus inteiro e split aleatório por janela; rejeitada. Consequência: auditoria extra e rastreabilidade. Aceite: reprodução de hashes, ausência de interseção conhecida e auditoria de exemplos. Dados de clientes só com autorização e desidentificação.
