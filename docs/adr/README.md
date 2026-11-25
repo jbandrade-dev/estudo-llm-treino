@@ -8,4 +8,4 @@ Status inicial: PROPOSTO. Somente o proprietário humano registra ACEITO (decis�
 - [0006 rastreabilidade dos dados](0006-data-provenance.md)
 
 ## Validação por issue
-0001: #7 e #22; 0002: #9, #21; 0003: #6; 0004: #8; 0005: #4, #21; 0006: #5. Os critérios de aceite nos ADRs são critérios de VALIDADO, nunca pré-requisitos para ACEITO. Registrar evidências e autor da decisão em atualização versionada; não antecipar status.
+0001: #7 e #22; 0002: #9, #21; 0003: #6 e #25 (validação da extensão estatística, se aprovada); 0004: #8; 0005: #4, #21; 0006: #5. Os critérios de aceite nos ADRs são critérios de VALIDADO, nunca pré-requisitos para ACEITO. Registrar evidências e autor da decisão em atualização versionada; não antecipar status.
