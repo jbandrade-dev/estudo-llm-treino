@@ -1,0 +1,62 @@
+{
+  "format_status": "PROVISIONAL_LOCAL_ONLY",
+  "provisional_schema_version": "0.1.0-provisional",
+  "interoperable_manifest": false,
+  "fixture_id": "impossible_03_trim_borders_shrink_usable_area",
+  "category": "impossible_problem",
+  "description": "Single 980x500 mm part (490,000 mm^2) on a 1000x600 mm sheet with 15 mm trim borders (usable 970x570 = 552,900 mm^2): part area fits usable area and part fits raw sheet, but trim borders prevent placement in any orientation.",
+  "expected_problem_feasible": false,
+  "expected_necessary_conditions_codes": ["BORDER_VIOLATION"],
+  "expected_valid": false,
+  "expected_error_codes": ["BORDER_VIOLATION"],
+  "problem": {
+    "problem_id": "prob_impossible_03",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_id": "sheet_trimmed",
+        "width": 1000,
+        "height": 600,
+        "grain": "none",
+        "kerf": 0,
+        "trim": {
+          "left": 15,
+          "right": 15,
+          "top": 15,
+          "bottom": 15
+        },
+        "guillotine_required": true,
+        "quantity": 1
+      }
+    ],
+    "parts": [
+      {
+        "part_id": "long_panel",
+        "width": 980,
+        "height": 500,
+        "quantity": 1,
+        "allow_rotation": true,
+        "grain": "none"
+      }
+    ]
+  },
+  "solution": {
+    "solution_id": "sol_impossible_03_attempt",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_instance_id": "sheet_1",
+        "sheet_id": "sheet_trimmed",
+        "placements": [
+          {
+            "placement_id": "p1",
+            "part_id": "long_panel",
+            "x": 10,
+            "y": 15,
+            "rotation_deg": 0
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -304,6 +304,8 @@ def check_problem_necessary_conditions(problem: ProblemSpec) -> list[Violation]:
                 code = ViolationCode.BORDER_VIOLATION
             elif ViolationCode.GRAIN_MISMATCH in failure_reasons and len(failure_reasons) > 1:
                 code = ViolationCode.GRAIN_MISMATCH
+            elif ViolationCode.BORDER_VIOLATION in failure_reasons:
+                code = ViolationCode.BORDER_VIOLATION
             else:
                 code = ViolationCode.OUT_OF_BOUNDS
             violations.append(

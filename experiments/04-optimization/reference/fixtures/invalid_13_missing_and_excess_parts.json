@@ -1,0 +1,77 @@
+{
+  "format_status": "PROVISIONAL_LOCAL_ONLY",
+  "provisional_schema_version": "0.1.0-provisional",
+  "interoperable_manifest": false,
+  "fixture_id": "invalid_13_missing_and_excess_parts",
+  "category": "invalid_solution",
+  "description": "Solution places only 1 of 2 required copies of part_a (MISSING_PART) and 2 of 1 required copy of part_b (EXCESS_PART).",
+  "expected_problem_feasible": true,
+  "expected_valid": false,
+  "expected_error_codes": ["EXCESS_PART", "MISSING_PART"],
+  "problem": {
+    "problem_id": "prob_invalid_13",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_id": "sheet_std",
+        "width": 1000,
+        "height": 600,
+        "grain": "none",
+        "kerf": 0,
+        "guillotine_required": true,
+        "quantity": 1
+      }
+    ],
+    "parts": [
+      {
+        "part_id": "part_a",
+        "width": 200,
+        "height": 200,
+        "quantity": 2,
+        "allow_rotation": false,
+        "grain": "none"
+      },
+      {
+        "part_id": "part_b",
+        "width": 200,
+        "height": 200,
+        "quantity": 1,
+        "allow_rotation": false,
+        "grain": "none"
+      }
+    ]
+  },
+  "solution": {
+    "solution_id": "sol_invalid_13",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_instance_id": "sheet_1",
+        "sheet_id": "sheet_std",
+        "placements": [
+          {
+            "placement_id": "p1",
+            "part_id": "part_a",
+            "x": 0,
+            "y": 0,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "p2",
+            "part_id": "part_b",
+            "x": 200,
+            "y": 0,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "p3",
+            "part_id": "part_b",
+            "x": 400,
+            "y": 0,
+            "rotation_deg": 0
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -27,9 +27,10 @@
 - `invalid_13_missing_and_excess_parts.json`: Missing copy of one part and extra copy of another (`MISSING_PART`, `EXCESS_PART`).
 
 ### Impossible Problems (`impossible_*.json`)
-All impossible fixtures demonstrate why total part area alone cannot prove feasibility:
-- `impossible_01_area_fits_geometry_fails.json`: Two 600x600 parts on a single 1000x1000 sheet (area 720,000 <= 1,000,000 mm², geometrically impossible).
-- `impossible_02_kerf_makes_exact_tiling_impossible.json`: Two 500x500 parts on a 1000x500 sheet with 4 mm kerf (fits at kerf=0, impossible at kerf=4).
-- `impossible_03_trim_borders_shrink_usable_area.json`: 980x500 part on a 1000x600 sheet with 15 mm trim borders (usable 970x570).
-- `impossible_04_grain_blocks_only_fitting_orientation.json`: 800x400 `y`-grain part on a 1000x500 `x`-grain sheet (0° violates grain, 90° exceeds height).
-- `impossible_05_insufficient_stock_area.json`: Three 500x400 parts on a single 1000x500 sheet (600,000 > 500,000 mm²).
+All impossible fixtures demonstrate why total part area alone cannot prove feasibility (and include concrete candidate attempts that fail validation with exact error codes):
+- `impossible_01_area_fits_geometry_fails.json`: Two 600x600 parts on a single 1000x1000 sheet (area 720,000 <= 1,000,000 mm², geometrically impossible; necessary-only check returns `[]`, candidate attempt triggers `OVERLAP`).
+- `impossible_02_kerf_makes_exact_tiling_impossible.json`: Two 500x500 parts on a 1000x500 sheet with 4 mm kerf (fits at kerf=0, impossible at kerf=4; necessary-only check returns `[]`, candidate attempt triggers `KERF_VIOLATION`).
+- `impossible_03_trim_borders_shrink_usable_area.json`: 980x500 part on a 1000x600 sheet with 15 mm trim borders (usable 970x570; necessary-only check and candidate attempt both trigger `BORDER_VIOLATION`).
+- `impossible_04_grain_blocks_only_fitting_orientation.json`: 800x400 `y`-grain part on a 1000x500 `x`-grain sheet (0° violates grain, 90° exceeds height; necessary-only check and candidate attempt both trigger `GRAIN_MISMATCH`).
+- `impossible_05_insufficient_stock_area.json`: Three 500x400 parts on a single 1000x500 sheet (600,000 > 500,000 mm²; necessary-only check and 2-sheet candidate attempt both trigger `SHEET_STOCK_EXCEEDED`).
+- `impossible_06_pinwheel_only_non_guillotine.json`: Four 600x400 arms plus one 200x200 center on a 1000x1000 sheet (100% area exact pinwheel tiling exists only without guillotine; necessary-only check returns `[]`, candidate attempt triggers `GUILLOTINE_VIOLATION`).
