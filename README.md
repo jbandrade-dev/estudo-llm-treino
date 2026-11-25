@@ -4,6 +4,11 @@ O EngMath-01 permanece o primeiro experimento executável. O laboratório passa 
 
 - [Roadmap de pesquisa, fatias, métricas e gates](docs/ENGMATH_RESEARCH_ROADMAP.md)
 - [Referências brasileiras: Manacá e Maracatu](docs/RESEARCH_REFERENCES.md)
+- [REDD — documentação mestre](docs/REDD.md)
+- [Harness e regras de distribuição](docs/HARNESS_SPEC.md)
+- [ADRs](docs/adr/README.md)
+- [Backlog e issues executáveis](docs/BACKLOG.md)
+- [Estudo dos upstreams](docs/UPSTREAM_STUDY.md)
 
 ---
 
