@@ -8,3 +8,7 @@
 - promotion: GO, NO-GO, INCONCLUSIVO; não confundir com revisão de issue.
 - #11/#13/#15 podem construir código e fixtures locais após #2 usando formato provisório próprio, explicitamente marcado, sem prometer compatibilidade; manifests interoperáveis e integração apenas após #3/#5; suas issues sucessoras dependem dos contratos aplicáveis. 
 - #24 mede GGUF do Qwen separadamente de 06; #22 consolida relatório final. Todos os links das issues devem apontar para commit fixo ou main pós-merge.
+
+- Paths exclusivos: #25 harness/eval/statistical/ e tests/science/statistical/ (excluídos de #6); #23 engmath/policies/ e tests/policies/ (V2, não alterar V1); #24 infrastructure/benchmark/qwen/ e reports/01D/.
+- #25 é diagnóstico até decisão explícita no ADR-0003; se aprovada, bloqueia só promoção de #10, não início/treino. Dependência de início de #10: #9. #21 depende de #23, que não depende de #11.
+- #23 e #24 seguem regras gerais e suas issues, não missão completa #9/#10; #24 consulta C5 apenas como referência de GGUF, sem iniciar treino ou exportação fora de escopo.
