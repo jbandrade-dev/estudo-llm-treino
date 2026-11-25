@@ -1,6 +1,6 @@
 # EngMath — laboratório de IA aplicada à engenharia
 
-Status: roadmap de pesquisa aprovado para revisão, não evidência de execução. O EngMath-01 permanece intacto, inclusive contrato e gates existentes. Nenhuma etapa posterior é condição para concluir o treino inicial.
+Status: roadmap de pesquisa proposto para revisão, não evidência de execução. O EngMath-01 permanece intacto, inclusive contrato e gates existentes. Nenhuma etapa posterior é condição para concluir o treino inicial.
 
 ## Objetivo e regras
 
@@ -24,7 +24,7 @@ Seguir AGENTS.md, docs/SOL_6_2_MISSION.md e docs/KAGGLE_API_RUNBOOK.md. Baseline
 
 ### 02 — MLP do zero
 - Implementar primeiro forward, ReLU, perda MSE, gradientes e atualização SGD em NumPy; conferir derivadas por diferenças finitas e paridade com PyTorch. Depois implementar MLP PyTorch: entradas normalizadas, 2 camadas de 64 unidades, saída linear; comparar tamanhos 16/32/64 e baseline analítico.
-- Dataset inicial: pares de largura, espessura e divisórias para prever largura útil de vão em mm, com referência analítica independente; tarefa educacional propositalmente simples, sem vantagem produtiva presumida. Separar faixas/interpolação/extrapolação, casos de borda e geometria inválida antes da normalização; seed 3407 e manifestos.
+- Dataset inicial: triplas de largura, espessura e divisórias para prever largura útil de vão em mm, com referência analítica independente; tarefa educacional propositalmente simples, sem vantagem produtiva presumida. Separar faixas/interpolação/extrapolação, casos de borda e geometria inválida antes da normalização; seed 3407 e manifestos.
 - Segundo alvo: estimativa de deformação/consumo quando houver referência independente e justificativa de custo computacional.
 - Métricas: MAE, RMSE, p95 e máximo do erro absoluto em unidade física; comparar latência e tamanho. Gate didático inicial: MAE <= 0,1 mm e máximo <= 0,5 mm no holdout dentro do domínio, limiares experimentais e não tolerâncias industriais. Extrapolação reportada separadamente; nenhuma saída aproximada substitui fórmula exata.
 - CPU primeiro; opcional GPU local. Exportar ONNX somente após validar equivalência e runtime Android/VPS.
@@ -52,10 +52,10 @@ Seguir AGENTS.md, docs/SOL_6_2_MISSION.md e docs/KAGGLE_API_RUNBOOK.md. Baseline
 - CPU para smoke, GPU local 6 GB ou Kaggle T4 conforme medição; checkpoints retomáveis, limite de quota, seed e dependências fixadas. Não usar modelos externos como professor sem verificar termos de uso. Referências em RESEARCH_REFERENCES.md; nenhuma substituição do Qwen antes da comparação.
 
 ## Organização sugerida (novos arquivos, não mover 01)
-- experiments/02-mlp/, 03-pinn/, 04-nesting/, 05-integration/, 06-transformer/: README, configs, src, tests, manifests, resultados.
+- experiments/02-mlp/, 03-pinn/, 04-optimization/, 05-hybrid/, 06-transformer/: README, configs, src, tests, manifests, resultados.
 - Dependências isoladas por experimento; sem grandes pesos/datasets no Git; artefatos privados quando necessários e hashes.
 - Cada agente abre branch/worktree, implementa uma fatia, executa testes, registra comandos, ambiente, métricas reais e limitações. Revisão independente valida a referência e o split antes de autorizar integração.
-- Convenção de status: PLANEJADO / IMPLEMENTADO NÃO EXECUTADO / EXECUTADO / VALIDADO / BLOQUEADO. Sem números inventados.
+- Convenções de status e paths: [CONVENTIONS.md](CONVENTIONS.md). Sem números inventados.
 
 ## Próxima execução
 Prioridade 1: concluir EngMath-01. Em paralelo, implementar 02 com testes de gradiente e baseline exato, e preparar 06 em escala pequena para aprendizado de arquitetura. 03 e 04 podem ser iniciados por agentes separados com referência e fixtures aprovadas. 05 apenas após gates. Nenhuma rede nova está implementada por este documento.
