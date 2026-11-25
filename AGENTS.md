@@ -1,3 +1,9 @@
+# Regras gerais do laboratório (proposta PR #1)
+
+Para qualquer issue, leia docs/REDD.md, docs/HARNESS_SPEC.md, docs/adr/README.md e docs/BACKLOG.md. Claim coordenado, dependências concluídas, branch issue/<n>-<slug>, worktree isolado, paths exclusivos, revisão independente. Não editar estado canônico fora das issues; não consumir GPU sem orçamento. Reportar evidência, limitações e bloqueios. A missão abaixo aplica-se ao EngMath-01; não aplicar seu escopo ou modelo fixo a outros experimentos. Não mover arquivos existentes nem alterar contrato sem ADR. Nenhuma autorização de fabricação.
+
+---
+
 # AGENTS.md — EngMath-01 | Sol 6.2
 
 > INSTRUÇÃO DE MISSÃO para agente executor **Sol 6.2**. Leia com `docs/SOL_6_2_MISSION.md` e `docs/KAGGLE_API_RUNBOOK.md`. Trata-se de um plano para executar; **a execução remota não foi realizada ao preparar este pacote**.
