@@ -1,3 +1,12 @@
+# EngMath — laboratório de IA aplicada à engenharia
+
+O EngMath-01 permanece o primeiro experimento executável. O laboratório passa a prever linhas independentes de MLP, PINN, otimização combinatória, integração híbrida e Transformer próprio treinado do zero. As novas linhas são planejamento, não implementações ou resultados.
+
+- [Roadmap de pesquisa, fatias, métricas e gates](docs/ENGMATH_RESEARCH_ROADMAP.md)
+- [Referências brasileiras: Manacá e Maracatu](docs/RESEARCH_REFERENCES.md)
+
+---
+
 # EngMath-01 — engenharia moveleira, modelo real pequeno (Qwen3.5-2B)
 
 ## Inicialização após clonar (obrigatória)
