@@ -1,4 +1,4 @@
-"""Unified CPU-only CI runner and check registry (stdlib-only).
+"""Unified CPU-only CI runner and check registry (Python + PyYAML).
 
 Runs:
 - Workflow policy & secret hygiene audit (`ci_audit_policy.py`)
@@ -9,7 +9,7 @@ Runs:
   and CI self-tests (`tests/ci/`).
 
 Produces a verifiable JSON check report with SHA-256 digest and optional
-Markdown summary for $GITHUB_STEP_SUMMARY.
+Markdown summary for CircleCI artifacts.
 """
 
 from __future__ import annotations
@@ -339,8 +339,15 @@ def _run_test_target(target: dict[str, Any], repo_root: Path) -> dict[str, Any]:
     )
     elapsed = round(time.monotonic() - start, 3)
     combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
-    tests_run = _parse_tests_run(combined)
-    ok = proc.returncode == 0 and tests_run > 0
+    stderr = proc.stderr or ""
+    summaries = list(re.finditer(r"(?m)^Ran (\d+) tests? in [^\r\n]+$", stderr))
+    tests_run = int(summaries[-1].group(1)) if summaries else 0
+    tail = stderr[summaries[-1].end():] if summaries else ""
+    final = re.search(r"(?m)^(?:OK|FAILED)(?: \(([^\r\n]*)\))?\s*$", tail)
+    skipped_match = re.search(r"\bskipped=(\d+)\b", final.group(1) or "") if final else None
+    tests_skipped = int(skipped_match.group(1)) if skipped_match else 0
+    tests_executed = tests_run - tests_skipped
+    ok = proc.returncode == 0 and final is not None and tests_executed > 0
 
     errors: list[str] = []
     if proc.returncode != 0:
@@ -348,8 +355,8 @@ def _run_test_target(target: dict[str, Any], repo_root: Path) -> dict[str, Any]:
         errors.append(
             f"unittest target '{target['name']}' exited with code {proc.returncode}:\n{tail}"
         )
-    elif tests_run == 0:
-        errors.append(f"unittest target '{target['name']}' executed 0 tests")
+    elif not final or tests_executed <= 0:
+        errors.append(f"unittest target '{target['name']}' executed no non-skipped tests or lacks a final summary")
 
     return {
         "name": target["name"],
@@ -362,6 +369,8 @@ def _run_test_target(target: dict[str, Any], repo_root: Path) -> dict[str, Any]:
             else ".",
             "exit_code": proc.returncode,
             "tests_run": tests_run,
+            "tests_skipped": tests_skipped,
+            "tests_executed": tests_executed,
         },
         "errors": errors,
     }
@@ -399,10 +408,23 @@ def run_ci(
 
     if mode in {"all", "tests"}:
         targets = discover_test_targets(root)
+        misnamed = sorted(p.name for p in root.glob("*_test.py") if p.is_file() and not p.name.startswith("test_"))
+        for base in (root / "tests", root / "experiments", root / "harness", root / "infrastructure", root / "engmath", root / "scripts"):
+            if not base.is_dir():
+                continue
+            for directory, subdirs, files in os.walk(base):
+                subdirs[:] = [d for d in subdirs if d not in EXCLUDED_DIRS]
+                misnamed.extend((Path(directory) / f).relative_to(root).as_posix()
+                                for f in files if f.endswith("_test.py") and not f.startswith("test_"))
+        if misnamed:
+            checks.append({"name": "unittest:filename-convention", "category": "test_guard",
+                           "status": "FAIL", "duration_seconds": 0.0,
+                           "details": {"misnamed": sorted(misnamed)},
+                           "errors": ["Use test_*.py for discoverable unit tests"]})
         total_tests_run = 0
         for target in targets:
             check_res = _run_test_target(target, root)
-            total_tests_run += int(check_res["details"].get("tests_run", 0))
+            total_tests_run += int(check_res["details"].get("tests_executed", 0))
             checks.append(check_res)
 
         if not targets or (total_tests_run == 0 and not allow_zero_tests):
@@ -435,8 +457,9 @@ def run_ci(
             "python_version": platform.python_version(),
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
-            "cuda_visible_devices": "",
-            "engmath_cpu_only": "1",
+            "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
+            "engmath_cpu_only": os.environ.get("ENGMATH_CPU_ONLY"),
+            "test_subprocess_cpu_guards": {"CUDA_VISIBLE_DEVICES": "", "ENGMATH_CPU_ONLY": "1"},
         },
         "overall_status": "PASS" if overall_ok else "FAIL",
         "checks": checks,
@@ -502,7 +525,7 @@ def main(argv: list[str] | None = None) -> int:
         "--markdown-summary",
         type=Path,
         default=None,
-        help="Optional Markdown summary file to append (e.g. $GITHUB_STEP_SUMMARY).",
+        help="Optional Markdown summary file to append (e.g. CircleCI artifact directory).",
     )
     parser.add_argument(
         "--allow-zero-tests",

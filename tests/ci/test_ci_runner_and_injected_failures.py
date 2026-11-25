@@ -158,6 +158,45 @@ class TestCIRunnerAndInjectedFailures(unittest.TestCase):
             self.assertEqual(checks["unittest:slice:experiments/03-pinn/reference/tests"], "FAIL")
             self.assertEqual(report["overall_status"], "FAIL")
 
+    def test_all_skipped_target_fails_and_records_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            (root / "tests/test_legacy_engmath.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n    @unittest.skip('missing dependency')\n    def test_skip(self): pass\n",
+                encoding="utf-8",
+            )
+            report = run_ci(root, mode="tests")
+            item = next(c for c in report["checks"] if c["name"] == "unittest:legacy:tests-root")
+            self.assertEqual(report["overall_status"], "FAIL")
+            self.assertEqual(item["status"], "FAIL")
+            self.assertEqual(item["details"]["tests_run"], 1)
+            self.assertEqual(item["details"]["tests_skipped"], 1)
+            self.assertEqual(item["details"]["tests_executed"], 0)
+
+    def test_partial_skip_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            (root / "tests/test_legacy_engmath.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n    @unittest.skip('optional')\n    def test_skip(self): pass\n    def test_pass(self): self.assertTrue(True)\n",
+                encoding="utf-8",
+            )
+            report = run_ci(root, mode="tests")
+            item = next(c for c in report["checks"] if c["name"] == "unittest:legacy:tests-root")
+            self.assertEqual(item["status"], "PASS")
+            self.assertEqual(item["details"]["tests_skipped"], 1)
+            self.assertEqual(item["details"]["tests_executed"], 1)
+
+    def test_wrong_test_filename_is_not_silently_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            (root / "tests/x_test.py").write_text("raise RuntimeError('not run')\n", encoding="utf-8")
+            report = run_ci(root, mode="tests")
+            self.assertEqual(report["overall_status"], "FAIL")
+            self.assertIn("unittest:filename-convention", [c["name"] for c in report["checks"]])
+
     def test_injected_failing_legacy_test_breaks_ci(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -1,4 +1,4 @@
-"""CI workflow policy and secret hygiene audits (stdlib-only, CPU-only).
+"""CI workflow policy and secret hygiene audits (Python + PyYAML, CPU-only).
 
 Enforces Issue #4 and docs/COMPUTE_BUDGET.md / AGENTS.md guardrails:
 - No secrets referenced in CPU CI workflows.
@@ -417,71 +417,72 @@ def _iter_repo_files(repo_root: Path) -> list[Path]:
     return files
 
 
+CIRCLECI_COMMAND = """mkdir -p /tmp/engmath-ci
+timeout 14m bash -euo pipefail -c '
+  python --version
+  git rev-parse HEAD
+  python -m pip install --no-cache-dir -r tests/ci/requirements.txt
+  python -m pip freeze > /tmp/engmath-ci/pip-freeze.txt
+  python tests/ci/ci_runner.py --mode all --report /tmp/engmath-ci/report.json --markdown-summary /tmp/engmath-ci/summary.md
+  python scripts/kaggle_ops.py selftest
+'
+"""
+
+CIRCLECI_EXPECTED_ENV = {
+    "CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": "",
+    "ENGMATH_CPU_ONLY": "1", "FORCE_CPU": "1", "PYTHONUTF8": "1",
+    "PYTHONDONTWRITEBYTECODE": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+}
+
+
 def audit_circleci_config(path: Path, root: Path) -> list[str]:
-    """Fail closed on missing/unsupported config; static checks are not a sandbox."""
+    """Allowlist the bootstrap pipeline exactly; this is not a security sandbox."""
     if not path.is_file():
         return [".circleci/config.yml missing"]
     if _pyyaml is None:
         return ["PyYAML is required for CircleCI policy audit"]
+    class UniqueKeyLoader(_pyyaml.SafeLoader):
+        pass
+
+    def unique_mapping(loader, node):
+        result = {}
+        for key_node, value_node in node.value:
+            key = loader.construct_object(key_node)
+            if key in result:
+                raise ValueError("duplicate YAML mapping key")
+            result[key] = loader.construct_object(value_node)
+        return result
+
+    UniqueKeyLoader.add_constructor(
+        _pyyaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, unique_mapping
+    )
     try:
         text = path.read_text(encoding="utf-8")
-        cfg = _pyyaml.safe_load(text)
+        cfg = _pyyaml.load(text, Loader=UniqueKeyLoader)
     except Exception as exc:
         return [f"CircleCI YAML invalid: {exc}"]
     if not isinstance(cfg, dict):
         return ["CircleCI YAML root must be a mapping"]
+    expected = {
+        "version": 2.1,
+        "jobs": {"cpu-check": {
+            "docker": [{"image": "cimg/python:3.11.14"}],
+            "resource_class": "small",
+            "environment": CIRCLECI_EXPECTED_ENV,
+            "steps": [
+                "checkout",
+                {"run": {"name": "CPU audit and regression",
+                         "no_output_timeout": "5m",
+                         "command": CIRCLECI_COMMAND}},
+                {"store_artifacts": {"path": "/tmp/engmath-ci", "destination": "engmath-ci"}},
+            ],
+        }},
+        "workflows": {"cpu-ci": {"jobs": ["cpu-check"]}},
+    }
     errors = []
-    if str(cfg.get("version")) != "2.1":
-        errors.append("CircleCI version must be 2.1")
-    if set(cfg) != {"version", "jobs", "workflows"}:
-        errors.append("Only explicit version, jobs, workflows supported; no orbs or dynamic config")
-    jobs = cfg.get("jobs")
-    if not isinstance(jobs, dict) or not jobs:
-        return errors + ["CircleCI jobs missing"]
-    for name, job in jobs.items():
-        if not isinstance(job, dict):
-            errors.append(f"{name}: invalid job")
-            continue
-        if set(job) - {"docker", "resource_class", "environment", "steps"}:
-            errors.append(f"{name}: unsupported job keys")
-        if job.get("resource_class") != "small":
-            errors.append(f"{name}: only small CPU resource class allowed")
-        if job.get("docker") != [{"image": "cimg/python:3.11.14"}]:
-            errors.append(f"{name}: unapproved Docker image/executor")
-        env = job.get("environment", {})
-        if env.get("CUDA_VISIBLE_DEVICES") != "" or env.get("ENGMATH_CPU_ONLY") != "1":
-            errors.append(f"{name}: missing CPU guard")
-        steps = job.get("steps", [])
-        if not isinstance(steps, list):
-            errors.append(f"{name}: invalid steps")
-            continue
-        runs = []
-        for step in steps:
-            if step == "checkout":
-                continue
-            if not isinstance(step, dict) or len(step) != 1:
-                errors.append(f"{name}: unsupported step")
-                continue
-            if "run" in step:
-                run = step["run"]
-                if not isinstance(run, dict) or not isinstance(run.get("command"), str):
-                    errors.append(f"{name}: invalid run step")
-                    continue
-                cmd = run["command"]
-                runs.append(cmd)
-                if run.get("no_output_timeout") != "5m" or "timeout 14m bash -euo pipefail" not in cmd:
-                    errors.append(f"{name}: missing bounded command timeout")
-            elif "store_artifacts" in step:
-                if step["store_artifacts"] != {"path": "/tmp/engmath-ci", "destination": "engmath-ci"}:
-                    errors.append(f"{name}: unapproved artifact path")
-            else:
-                errors.append(f"{name}: unsupported step")
-        joined = "\n".join(runs)
-        if "python tests/ci/ci_runner.py --mode all" not in joined or "python scripts/kaggle_ops.py selftest" not in joined:
-            errors.append(f"{name}: missing required checks")
-    if cfg.get("workflows") != {"cpu-ci": {"jobs": ["cpu-check"]}} or set(jobs) != {"cpu-check"}:
-        errors.append("Expected single unconditional cpu-check workflow without contexts or filters")
-    if FORBIDDEN_KAGGLE_RE.search(text) or re.search(r"kaggle_ops\\.py\\s+(?!selftest\\b)", text, re.I):
+    if cfg != expected:
+        errors.append("CircleCI configuration differs from approved CPU bootstrap allowlist")
+    if FORBIDDEN_KAGGLE_RE.search(text) or re.search(r"kaggle_ops\.py\s+(?!selftest\b)", text, re.I):
         errors.append("Kaggle remote execution/credentials forbidden")
     if FORBIDDEN_PUBLISH_RE.search(text) or SECRET_REF_RE.search(text):
         errors.append("Forbidden publishing or secret reference")
