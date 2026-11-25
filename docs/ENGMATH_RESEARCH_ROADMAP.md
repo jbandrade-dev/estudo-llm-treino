@@ -20,7 +20,7 @@ Comparar aprendizado supervisionado, redes próprias, física informada e otimiz
 As dificuldades são estimativas de planejamento, não medições. Experimentos 02–04 e 06 podem avançar em paralelo com 01, sem alterar seu contrato.
 
 ### 01 — preservar e executar
-Seguir AGENTS.md, docs/SOL_6_2_MISSION.md e docs/KAGGLE_API_RUNBOOK.md. Baseline, smoke, LoRA, holdout pareado, stress e GGUF reavaliado. Não mudar metas atuais. Registrar logs e hashes; não confundir smoke com treino concluído.
+Seguir AGENTS.md (roteador geral); somente #9/#10 seguem docs/SOL_6_2_MISSION.md, docs/ENGMATH_01_AGENT_RULES.md e docs/KAGGLE_API_RUNBOOK.md. #23 trata V2 e #24 consulta C5 apenas para benchmark GGUF. Baseline, smoke, LoRA, holdout pareado, stress e GGUF reavaliado. Não mudar metas atuais. Registrar logs e hashes; não confundir smoke com treino concluído.
 
 ### 02 — MLP do zero
 - Implementar primeiro forward, ReLU, perda MSE, gradientes e atualização SGD em NumPy; conferir derivadas por diferenças finitas e paridade com PyTorch. Depois implementar MLP PyTorch: entradas normalizadas, 2 camadas de 64 unidades, saída linear; comparar tamanhos 16/32/64 e baseline analítico.
