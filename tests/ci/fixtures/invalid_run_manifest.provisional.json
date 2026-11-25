@@ -1,0 +1,17 @@
+{
+  "schema_version": "engmath-run-manifest/0.1-provisional",
+  "provisional": true,
+  "provisional_notice": "Intentionally invalid provisional fixture used by tests/ci to verify injected failures break CI.",
+  "run_id": "ci-fixture-invalid-0001",
+  "issue": 4,
+  "commit": "TODO",
+  "run_state": "APPROVED_BY_MODEL",
+  "review_verdict": "SHIP_IT",
+  "promotion": "FORCE_PROD",
+  "trained_on_holdout": true,
+  "gold_modified": true,
+  "fabrication_authorized": true,
+  "dataset_hashes": {
+    "synthetic_smoke": "placeholder"
+  }
+}

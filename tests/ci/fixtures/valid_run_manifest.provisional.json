@@ -1,0 +1,30 @@
+{
+  "schema_version": "engmath-run-manifest/0.1-provisional",
+  "provisional": true,
+  "provisional_notice": "Provisional CI fixture created for issue #4 prior to canonical schemas in #3/#5.",
+  "run_id": "ci-fixture-2026-01-01-0001",
+  "issue": 4,
+  "commit": "ca6c960a3c8469acec80e4b5c95056f99aaa5041",
+  "run_state": "COMPLETED",
+  "review_verdict": "PASS",
+  "promotion": "NO-GO",
+  "environment": {
+    "hardware": "cpu-only",
+    "python": "3.11"
+  },
+  "seed": 3407,
+  "trained_on_holdout": false,
+  "gold_modified": false,
+  "fabrication_authorized": false,
+  "dataset_hashes": {
+    "synthetic_smoke": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "artifact_hashes": {
+    "checkpoint_placeholder_external": {
+      "path": "artifacts/private/model.bin",
+      "sha256": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+      "external": true,
+      "storage": "private"
+    }
+  }
+}

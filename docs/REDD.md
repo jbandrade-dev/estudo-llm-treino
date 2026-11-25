@@ -12,4 +12,4 @@ Construir e aprender modelos pequenos e sistemas híbridos de engenharia, inicia
 - [Convenções canônicas](CONVENTIONS.md) e AGENTS.md orientam todas as fatias; instruções específicas do 01 somente #9/#10.
 
 ## Autoridade
-Git: contratos, decisões, código e relatórios. Issues: execução e dependências. PR: revisão. GitHub Actions: evidências de CI, não decisão científica isolada. Artefatos pesados em armazenamento privado, com manifesto no Git. Runtime/MLflow é projeção operacional; não substituir Git. Divergência bloqueia gate. Não duplicar backlog em JSON editável manualmente.
+Git: contratos, decisões, código e relatórios. Issues: execução e dependências. PR: revisão. CircleCI: evidências de CI, não decisão científica isolada. Artefatos pesados em armazenamento privado, com manifesto no Git. Runtime/MLflow é projeção operacional; não substituir Git. Divergência bloqueia gate. Não duplicar backlog em JSON editável manualmente.

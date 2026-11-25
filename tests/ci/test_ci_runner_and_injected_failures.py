@@ -1,0 +1,232 @@
+"""End-to-end tests for ci_runner discovery, check registration, and injected failures."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+_CI_DIR = Path(__file__).resolve().parent
+if str(_CI_DIR) not in sys.path:
+    sys.path.insert(0, str(_CI_DIR))
+
+from ci_runner import format_markdown_summary, main as ci_runner_main, run_ci
+
+VALID_WORKFLOW = (Path(__file__).resolve().parents[2] / ".circleci" / "config.yml").read_text(encoding="utf-8")
+
+
+def _build_clean_synthetic_repo(root: Path) -> None:
+    """Create a minimal valid repository mirroring EngMath layout."""
+    wf = root / ".circleci" / "config.yml"
+    wf.parent.mkdir(parents=True)
+    wf.write_text(VALID_WORKFLOW, encoding="utf-8")
+
+    (root / "docs").mkdir()
+    (root / "docs" / "SPEC.md").write_text("# Spec\n", encoding="utf-8")
+    (root / "README.md").write_text("# Repo\nSee [Spec](docs/SPEC.md).\n", encoding="utf-8")
+
+    (root / "engmath").mkdir()
+    (root / "engmath" / "__init__.py").write_text("VALUE = 42\n", encoding="utf-8")
+
+    # Legacy root unittest file (preserving existing tests)
+    (root / "tests").mkdir()
+    (root / "tests" / "test_legacy_engmath.py").write_text(
+        "\n".join(
+            [
+                "import os",
+                "import unittest",
+                "import engmath",
+                "",
+                "class TestLegacy(unittest.TestCase):",
+                "    def test_legacy_contract_and_cpu_env(self):",
+                "        self.assertEqual(engmath.VALUE, 42)",
+                "        self.assertEqual(os.environ.get('CUDA_VISIBLE_DEVICES'), '')",
+                "        self.assertEqual(os.environ.get('ENGMATH_CPU_ONLY'), '1')",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # New slice test inside hyphenated experiment directory (experiments/02-mlp/tests/)
+    slice_src = root / "experiments" / "02-mlp" / "src"
+    slice_src.mkdir(parents=True)
+    (slice_src / "mlp_helper.py").write_text("def add(a, b): return a + b\n", encoding="utf-8")
+
+    slice_tests = root / "experiments" / "02-mlp" / "tests"
+    slice_tests.mkdir(parents=True)
+    (slice_tests / "test_mlp_smoke.py").write_text(
+        "\n".join(
+            [
+                "import unittest",
+                "from mlp_helper import add",
+                "",
+                "class TestMLPSlice(unittest.TestCase):",
+                "    def test_add(self):",
+                "        self.assertEqual(add(2, 3), 5)",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # Valid provisional manifest with verified local artifact SHA-256
+    metrics = root / "reports" / "smoke_metrics.txt"
+    metrics.parent.mkdir(parents=True)
+    metrics.write_bytes(b"ok=1\n")
+    digest = hashlib.sha256(b"ok=1\n").hexdigest()
+    (root / "reports" / "run_manifest.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "engmath-run-manifest/0.1-provisional",
+                "provisional": True,
+                "run_id": "smoke-001",
+                "run_state": "COMPLETED",
+                "review_verdict": "PASS",
+                "promotion": "NO-GO",
+                "trained_on_holdout": False,
+                "gold_modified": False,
+                "artifact_hashes": {
+                    "metrics": {
+                        "path": "reports/smoke_metrics.txt",
+                        "sha256": digest,
+                        "must_exist_in_git": True,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+class TestCIRunnerAndInjectedFailures(unittest.TestCase):
+    def test_clean_synthetic_repo_passes_and_registers_checks_with_sha256(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            _build_clean_synthetic_repo(root)
+
+            report_path = Path(tmp) / "out" / "ci-report.json"
+            summary_path = Path(tmp) / "out" / "summary.md"
+
+            rc = ci_runner_main(
+                [
+                    "--repo-root",
+                    str(root),
+                    "--mode",
+                    "all",
+                    "--report",
+                    str(report_path),
+                    "--markdown-summary",
+                    str(summary_path),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            self.assertTrue(report_path.is_file())
+            self.assertTrue(summary_path.is_file())
+
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["overall_status"], "PASS")
+            self.assertRegex(report["report_sha256"], r"^[0-9a-f]{64}$")
+
+            check_names = {c["name"] for c in report["checks"]}
+            self.assertIn("audit:workflow-and-security-policy", check_names)
+            self.assertIn("audit:markdown-links", check_names)
+            self.assertIn("audit:manifests-scientific", check_names)
+            self.assertIn("unittest:legacy:tests-root", check_names)
+            self.assertIn("unittest:slice:experiments/02-mlp/tests", check_names)
+
+            md = format_markdown_summary(report)
+            self.assertIn("EngMath CPU CI Summary", md)
+            self.assertIn("unittest:slice:experiments/02-mlp/tests", md)
+
+    def test_nested_experiment_reference_failure_is_discovered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            d = root / "experiments/03-pinn/reference/tests"
+            d.mkdir(parents=True)
+            (d / "test_nested.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n    def test_fail(self): self.fail('injected')\n",
+                encoding="utf-8",
+            )
+            report = run_ci(root, mode="tests")
+            checks = {c["name"]: c["status"] for c in report["checks"]}
+            self.assertEqual(checks["unittest:slice:experiments/03-pinn/reference/tests"], "FAIL")
+            self.assertEqual(report["overall_status"], "FAIL")
+
+    def test_injected_failing_legacy_test_breaks_ci(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            (root / "tests" / "test_legacy_engmath.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n    def test_fail(self): self.assertEqual(1, 2)\n",
+                encoding="utf-8",
+            )
+            report = run_ci(root, mode="all")
+            self.assertEqual(report["overall_status"], "FAIL")
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(by_name["unittest:legacy:tests-root"]["status"], "FAIL")
+
+    def test_injected_failing_slice_test_breaks_ci(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            (root / "experiments" / "02-mlp" / "tests" / "test_mlp_smoke.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n    def test_fail(self): self.fail('injected')\n",
+                encoding="utf-8",
+            )
+            report = run_ci(root, mode="all")
+            self.assertEqual(report["overall_status"], "FAIL")
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(
+                by_name["unittest:slice:experiments/02-mlp/tests"]["status"], "FAIL"
+            )
+
+    def test_injected_broken_link_breaks_ci(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            (root / "README.md").write_text(
+                "# Repo\n[Broken](docs/NON_EXISTENT.md)\n", encoding="utf-8"
+            )
+            report = run_ci(root, mode="all")
+            self.assertEqual(report["overall_status"], "FAIL")
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(by_name["audit:markdown-links"]["status"], "FAIL")
+
+    def test_injected_manifest_violation_breaks_ci(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            (root / "reports" / "run_manifest.json").write_text(
+                json.dumps({"run_id": "bad", "trained_on_holdout": True}),
+                encoding="utf-8",
+            )
+            report = run_ci(root, mode="all")
+            self.assertEqual(report["overall_status"], "FAIL")
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(by_name["audit:manifests-scientific"]["status"], "FAIL")
+
+    def test_injected_kaggle_push_workflow_breaks_ci(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            wf = root / ".circleci" / "config.yml"
+            wf.write_text(
+                VALID_WORKFLOW.replace("python scripts/kaggle_ops.py selftest", "kaggle kernels push -p notebooks/"),
+                encoding="utf-8",
+            )
+            report = run_ci(root, mode="all")
+            self.assertEqual(report["overall_status"], "FAIL")
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(
+                by_name["audit:workflow-and-security-policy"]["status"], "FAIL"
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
