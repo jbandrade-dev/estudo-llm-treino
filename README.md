@@ -3,7 +3,7 @@
 O EngMath-01 permanece o primeiro experimento executável. O laboratório passa a prever linhas independentes de MLP, PINN, otimização combinatória, integração híbrida e Transformer próprio treinado do zero. As novas linhas são planejamento, não implementações ou resultados.
 
 - [Roadmap de pesquisa, fatias, métricas e gates](docs/ENGMATH_RESEARCH_ROADMAP.md)
-- [Referências brasileiras: Manacá e Maracatu](docs/RESEARCH_REFERENCES.md)
+- [Referências brasileiras e fontes pendentes de verificação](docs/RESEARCH_REFERENCES.md)
 - [REDD — documentação mestre](docs/REDD.md)
 - [Harness e regras de distribuição](docs/HARNESS_SPEC.md)
 - [ADRs](docs/adr/README.md)
@@ -28,7 +28,7 @@ python scripts/kaggle_ops.py selftest
 **O treino ainda não foi executado.** Consulte `docs/RESULTS_SOL_6_2.md` para evidências e pendências. Mantenha o GitHub e os recursos Kaggle privados.
 
 
-> **Atualização: missão para agente Sol 6.2 via API do Kaggle.** Para executar o treino remotamente, leia primeiro [`AGENTS.md`](AGENTS.md), [`docs/SOL_6_2_MISSION.md`](docs/SOL_6_2_MISSION.md) e [`docs/KAGGLE_API_RUNBOOK.md`](docs/KAGGLE_API_RUNBOOK.md). Incluídos `scripts/kaggle_ops.py`, `scripts/verify_artifacts.py` e notebook headless `notebooks/engmath_agent_api.ipynb`. **O treinamento não foi executado nem as métricas de GPU medidas nesta entrega.**
+> **Atualização: missão para agente Sol 6.2 via API do Kaggle.** Para executar o treino remotamente, leia as regras gerais [`AGENTS.md`](AGENTS.md) e, somente para #9/#10, [`docs/SOL_6_2_MISSION.md`](docs/SOL_6_2_MISSION.md) e [`docs/KAGGLE_API_RUNBOOK.md`](docs/KAGGLE_API_RUNBOOK.md). Incluídos `scripts/kaggle_ops.py`, `scripts/verify_artifacts.py` e notebook headless `notebooks/engmath_agent_api.ipynb`. **O treinamento não foi executado nem as métricas de GPU medidas nesta entrega.**
 
 ### Começo rápido para o Sol 6.2 (Kaggle API)
 
@@ -112,7 +112,6 @@ python -m engmath.evaluate --gold data/test100.jsonl --pred baseline.jsonl --out
 
 Observe: o avaliador conta linhas ausentes como falhas; para taxa completa,
 execute inferência com `--limit 0`. O subset de 100 é smoke/regressão, não comprova gates de promoção.
-Para avaliar exatamente os primeiros 100 casos, crie um subset `head -n 100 data/test.jsonl > data/test100.jsonl`.
 
 6. Fine-tuning **LoRA FP16** (inicialmente use 300 passos para testar pipeline;
    600+ para primeiro ciclo real; ajuste conforme métricas e cotas):
