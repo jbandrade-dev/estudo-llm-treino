@@ -17,7 +17,7 @@ As issues reais são a fonte de verdade; este índice não contém estado editá
 | 03A | [#13](https://github.com/jbandrade-dev/estudo-llm-treino/issues/13) | #2 | Oráculo físico |
 | 03B | [#14](https://github.com/jbandrade-dev/estudo-llm-treino/issues/14) | #13 #5 #6 | PINN |
 | 04A | [#15](https://github.com/jbandrade-dev/estudo-llm-treino/issues/15) | #2 | Validador nesting |
-| 04B | [#16](https://github.com/jbandrade-dev/estudo-llm-treino/issues/16) | #15 #6 | Solvers |
+| 04B | [#16](https://github.com/jbandrade-dev/estudo-llm-treino/issues/16) | #15 #6 #5 | Solvers |
 | 06A | [#17](https://github.com/jbandrade-dev/estudo-llm-treino/issues/17) | #5 | Corpus/tokenizer |
 | 06B | [#18](https://github.com/jbandrade-dev/estudo-llm-treino/issues/18) | #6 | Transformer |
 | 06C | [#19](https://github.com/jbandrade-dev/estudo-llm-treino/issues/19) | #17 #18 #8 | Pré-treino |
