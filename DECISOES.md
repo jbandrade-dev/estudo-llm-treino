@@ -89,3 +89,62 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
   Desbloqueio: alguém com rede gera os hashes na plataforma do CI, registra
   comando e saída, e a mudança no comando `pip install` passa pela allowlist
   CircleCI com revisão independente.
+
+## D-27-08 — Evidência Git: índice/HEAD versus work tree (REV27-R1 R27-1/R27-3)
+
+- Estado: PROPOSTO (issue #27).
+- Decisão: a auditoria de manifestos sempre lê os bytes do work tree. O Git
+  apenas qualifica esses bytes. `snapshot_verified: true` (com
+  `snapshot_commit`) só é emitido quando `git diff` não mostra diferença
+  entre work tree, índice e HEAD em nenhum caminho auditado (candidatos e
+  artefatos verificados) e todos estão rastreados. A afirmação cobre apenas
+  esses caminhos. `git_head` sozinho não afirma que os bytes auditados
+  pertencem ao commit.
+- O runner usa `evidence_mode: git-snapshot` por padrão (comando CircleCI
+  inalterado). Nesse modo, caminho auditado não rastreado, alterado, só
+  staged, ausência de índice Git ou HEAD sem commit falham. `--local-diagnostic`
+  rebaixa esses casos a avisos e o relatório declara `snapshot_verified:
+  false`. Esse relatório não é evidência do SHA. O cross audit com overlay
+  staged de #3 deve usar `--local-diagnostic` ou um commit temporário.
+- `must_exist_in_git: true` exige entrada no índice Git cujo blob tenha o
+  SHA-256 declarado, nos dois modos. Bytes locais iguais não bastam. Sem
+  índice Git, a flag falha por falta de prova. Artefatos rastreados com blob
+  conferido ficam `verified-git-blob`. Os que só tiveram os bytes locais
+  conferidos ficam `verified-local`.
+- Candidato removido do índice mas presente no HEAD e artefato declarado
+  externo que está rastreado mas ausente do disco também impedem
+  `snapshot_verified`, porque o Git guarda bytes que a auditoria não leu.
+- Candidato rastreado ausente do disco falha nos dois modos. Na varredura de
+  segredos, esses caminhos são listados com aviso (`tracked_missing_not_scanned`),
+  porque os bytes do índice não são varridos.
+- Limitação: o hash é sobre bytes brutos. Com conversão de EOL no checkout,
+  artefatos de texto devem ser marcados `-text` em `.gitattributes`. Não há
+  verificação contra colisão SHA-1 de objetos Git (fora de escopo).
+
+## D-27-09 — Contabilização de testes por módulo (REV27-R1 R27-6)
+
+- Estado: PROPOSTO (issue #27).
+- Decisão: cada `test_*.py` esperado num alvo precisa de pelo menos um teste
+  unittest aprovado (`details.modules`). Hook `load_tests` com suíte vazia,
+  módulo só com funções pytest e módulo inteiramente pulado falham, mesmo com
+  um módulo irmão positivo. As exceções exigem declaração em
+  `TEST_MODULES_WITHOUT_POSITIVE_TESTS`, com motivo e em alteração revisada.
+  A lista está vazia. A contagem atribui o teste ao módulo da classe
+  `TestCase`. Isso é contabilidade, não sandbox contra código de teste, e não
+  pretende detectar toda sabotagem. A revisão independente continua
+  responsável por verificar a cobertura pretendida.
+
+## Escopo de R27-2, R27-4 e R27-5 (sem nova decisão de contrato)
+
+- R27-2: JSONL segue a mesma regra de candidatura que JSON (nome com
+  `manifest` ou diretório `manifests/` em qualquer nível, sem diferenciar
+  maiúsculas). Cada registro é auditado como instância.
+- R27-4: o contexto de flag de uma propriedade passa para
+  `allOf`/`anyOf`/`oneOf`/`then`/`else`, mas não para `not`/`if`. Dados
+  concretos em `examples`/`default`/`const`/`enum` têm flags e aliases
+  validados. Falsos negativos conhecidos estão documentados em
+  `tests/ci/README.md` (`$ref`, `not`). Isso não é certificação de schema.
+- R27-5: campos genéricos `sha256`/`*_sha256`/`*_hash` são validados em
+  qualquer grafia com fronteira de palavra visível (camelCase, hífen,
+  maiúsculas com separador). `DATASETHASH` sem fronteira não é reconhecido.
+  Mapas de hash continuam restritos às chaves listadas.

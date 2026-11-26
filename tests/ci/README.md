@@ -18,10 +18,19 @@ Fixtures in `tests/ci/fixtures/` and the report/manifest schema tags (`0.1-provi
 
 ## Reproducible Local Commands
 
-Run all CI audits and unit tests on CPU:
+Run all CI audits and unit tests on CPU (default `evidence_mode: git-snapshot`;
+fails if audited manifest paths are dirty, staged-only or untracked):
 
 ```bash
 python tests/ci/ci_runner.py --mode all
+```
+
+While editing locally, audit work tree bytes and get dirty/untracked paths as
+warnings instead. The report then says `evidence_mode: local-diagnostic` and
+`snapshot_verified: false`, and it is not evidence for a commit:
+
+```bash
+python tests/ci/ci_runner.py --mode all --local-diagnostic
 ```
 
 Run only the CI test suite (including injected-failure tests):
@@ -65,11 +74,48 @@ and an independent review. See [DECISOES.md](../../DECISOES.md).
 - Without a usable git work tree (`file_inventory: filesystem-walk-all`): every
   file except VCS metadata and `__pycache__` bytecode. This fails closed and
   may scan local virtualenvs.
+- Tracked paths deleted from the work tree are never omitted silently. The
+  secret scan lists them in `tracked_missing_not_scanned` with a warning,
+  because their index bytes are not scanned. In the manifest audit a missing
+  tracked candidate fails (R27-3).
+
+### Git evidence: index, HEAD and work tree (R27-1/R27-3)
+
+The audit always reads **work tree bytes**. Git is consulted only to say
+whether those bytes are the snapshot:
+
+- `snapshot_verified: true` (with `snapshot_commit`) means that git reported
+  every audited path (manifest/JSON candidates and verified artifacts) as
+  tracked, with no difference between work tree, index and HEAD. The claim
+  covers the audited paths only, not the whole tree. Differences are judged
+  with `git diff`, so git's EOL/filter rules apply.
+- `git_head` is HEAD even when the snapshot is not verified; it is not a
+  claim that the audited bytes belong to that commit.
+- `evidence_mode: git-snapshot` (runner default, CircleCI) fails on any
+  `snapshot_issues` (untracked, dirty or staged-only audited path, no git
+  index, unborn HEAD). `local-diagnostic` (`--local-diagnostic`, and the
+  `audit_manifests()` default) reports them as warnings.
+- Artifacts: `verified-git-blob` means the staged blob bytes (`git_blob`)
+  hash to the declared SHA-256 (`git_state`: `clean` or `dirty`).
+  `verified-local` means only the work tree bytes were hashed (`git_state`:
+  `untracked`, `index-blob-mismatch`, `no-git-index` or `tracked-list-only`).
+- `must_exist_in_git: true` requires a git index entry whose blob matches the
+  declared digest, in both modes. Untracked files, a blob with other bytes
+  (even if the work tree matches), or a tree without a git index fail.
+- Tracked manifest/JSON candidates absent from disk fail in both modes and are
+  listed in `tracked_missing_from_worktree`.
+- Snapshot issues also cover candidates deleted from the index but still in
+  HEAD (`git rm`), and artifacts declared external that are tracked but absent
+  from disk. In both cases git holds bytes that the audit did not read.
+- Limitation: text artifacts are hashed as raw bytes. On checkouts with EOL
+  conversion the work tree bytes can differ from the blob, so mark such files
+  `-text` in `.gitattributes`.
 
 ### Manifest classification
 
-Candidates: `*.json`/`*.jsonl` whose name contains `manifest`, and `*.json`
-under a `manifests/` directory.
+Candidates: `*.json`/`*.jsonl` (and the unsupported formats below) whose name
+contains `manifest` or that live under any `manifests/` directory
+(case-insensitive).
 
 - **JSON Schema definition**: the name ends in `.schema.json` **and** `$schema`
   is a json-schema.org meta-schema (draft-04..2020-12). It is audited
@@ -88,8 +134,11 @@ under a `manifests/` directory.
 - Instance checks (M3): strict JSON with duplicate keys rejected at any depth;
   scientific/governance flags, `provisional`, `external` and
   `must_exist_in_git` must be JSON booleans; hash maps hold full SHA-256
-  strings or artifact entries; `*_sha256`, `*_hash`, `config_hash` must be
-  full SHA-256; `commit`/`base_sha`/`git_sha` must be full 40/64-hex object
+  strings or artifact entries; `sha256`, `*_sha256`, `*_hash` and
+  `config_hash` must be full SHA-256, in any case/separator spelling
+  (`datasetHash`, `model-sha256` and `ConfigSHA256` are checked too; a word
+  boundary must be visible, so `DATASETHASH` is not recognized). Only the
+  listed map keys are treated as hash maps; `commit`/`base_sha`/`git_sha` must be full 40/64-hex object
   ids; non-external artifacts must exist and match; guarded keys must use the
   exact canonical spelling (case, separator and camelCase aliases fail, as do
   case-insensitive key collisions).
@@ -101,19 +150,28 @@ under a `manifests/` directory.
   ignored, under an excluded directory, or referenced with different case (which
   passes on Windows) fails, because a clean Linux checkout would not
   reproduce it.
-- Report evidence: `artifact_checks` lists each entry as `verified-local`
-  (hash recomputed and matched) or `external-unverified` (declared external
+- Report evidence: `artifact_checks` lists each entry as `verified-git-blob`
+  (staged blob and work tree bytes match), `verified-local` (only work tree
+  bytes recomputed and matched) or `external-unverified` (declared external
   and absent, so the hash is format-checked only). Totals are in
-  `artifacts_verified_local` / `artifacts_external_unverified`. A PASS with
-  zero verified artifacts proves no file integrity.
+  `artifacts_verified_git_blob` / `artifacts_verified_local` /
+  `artifacts_external_unverified`. A PASS with zero verified artifacts proves
+  no file integrity.
 - Schema definitions additionally fail when a flag property explicitly
-  declares a non-boolean `type`/`const`/`enum`, or when annotation keywords
-  (`title`, `description`, `required`, ...) hold malformed objects/arrays (also
-  audited as instance data). `$ref` is not resolved, so a `$ref`-only flag
-  property is not judged.
-- JSONL manifests (name contains `manifest`): every record is audited as an
-  instance. Other JSONL under `reports/` or `experiments/*/manifests/` is
-  strict-JSONL only.
+  declares a non-boolean `type`/`const`/`enum`/`default`, `examples` other
+  than `false`, or when annotation keywords (`title`, `description`,
+  `required`, ...) hold malformed objects/arrays (also audited as instance
+  data). The flag context carries into `allOf`/`anyOf`/`oneOf`/`then`/`else`,
+  so any branch allowing `true` or a non-boolean fails. It does not carry into
+  `not` (inverted polarity) or `if` (a condition), so `{"not": {"const":
+  true}}` passes. Concrete data in `default`/`const`/`enum`/`examples` must
+  spell guarded keys canonically and hold flags as `false`. Known false
+  negatives: `$ref` is not resolved, `not` is not interpreted (`{"not":
+  {"const": false}}` passes), and hashes, vocabularies and artifact paths in
+  examples are not checked. This is not schema certification; #3 owns
+  canonical schema validation.
+- JSONL manifest candidates (same rule as JSON): every record is audited as an
+  instance. Other JSONL under `reports/` is strict-JSONL only.
 - **YAML policy (M13)**: manifest candidates in `.yaml`, `.yml`, `.toml`,
   `.json5` or `.jsonc` fail as unsupported formats. No YAML manifest format
   is defined here; adopting one belongs to the #3/#5 contracts.
@@ -162,6 +220,16 @@ pattern label.
   `tests_expected_failures`, `tests_unexpected_successes`, `tests_positive`.
   A target passes only with `tests_positive > 0`, so targets made only of
   skips or `expectedFailure` fail. The non-empty guard sums `tests_positive`.
+- Per module (R27-6): `details.modules` maps each expected `test_*.py` of the
+  target to unittest tests `collected` and `positive` (passed). Every module
+  needs at least one passing test unless it is declared, with a reason, in
+  `TEST_MODULES_WITHOUT_POSITIVE_TESTS` (currently empty). This catches a
+  `load_tests` hook that returns an empty suite, pytest-only modules, and
+  modules that are skipped as a whole (`details.load_problems`) or have every
+  test skipped, even when a sibling module passes. Tests are attributed to
+  the module that defines their `TestCase` class. This is accounting, not a
+  sandbox. Test code can still weaken itself, and reviewers must check
+  intended coverage.
 
 ### Real coverage (B4) and residual items
 

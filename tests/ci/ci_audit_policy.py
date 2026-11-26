@@ -226,6 +226,85 @@ def _git_ls_files(root: Path, args: list[str]) -> list[str] | None:
     return [p for p in proc.stdout.decode("utf-8", errors="replace").split("\0") if p]
 
 
+def _run_git(root: Path, args: list[str]) -> bytes | None:
+    try:
+        proc = subprocess.run(
+            ["git", "--no-optional-locks", "-c", "core.quotepath=off", *args],
+            cwd=str(root), capture_output=True, timeout=120, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _split_z(raw: bytes) -> set[str]:
+    return {p for p in raw.decode("utf-8", errors="replace").split("\0") if p}
+
+
+def read_git_snapshot_state(repo_root: Path) -> dict[str, Any] | None:
+    """Index, HEAD and dirty paths of the git work tree rooted at repo_root.
+
+    Returns None without a usable git work tree. ``index`` maps stage-0
+    tracked paths to staged blob ids; ``head`` is None on an unborn branch.
+    Dirty sets come from ``git diff`` (worktree vs index, index vs HEAD), so
+    they follow git's own filters/EOL conversion rather than raw byte diffs.
+    Conflicted paths are dirty in both sets.
+    """
+    root = repo_root.resolve()
+    staged = _git_ls_files(root, ["--cached", "--stage"])
+    if staged is None:
+        return None
+    index: dict[str, str] = {}
+    conflicted: set[str] = set()
+    for line in staged:
+        meta, _, path = line.partition("\t")
+        fields = meta.split()
+        if len(fields) != 3 or not path:
+            continue
+        mode, oid, stage = fields
+        if stage != "0":
+            conflicted.add(path)
+        elif mode != "160000":  # gitlinks have no blob in this repository
+            index[path] = oid
+    head_raw = _run_git(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+    diff = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"]
+    worktree = _run_git(root, diff)
+    cached = _run_git(root, [*diff, "--cached"])
+    if worktree is None or cached is None:
+        return None
+    head = head_raw.decode("ascii", errors="replace").strip() if head_raw else ""
+    return {
+        "head": head or None,
+        "index": index,
+        "conflicted": conflicted,
+        "dirty_worktree": _split_z(worktree) | conflicted,
+        "dirty_index": _split_z(cached) | conflicted,
+    }
+
+
+def read_git_blob(repo_root: Path, oid: str) -> bytes | None:
+    """Raw bytes of a blob in the object database (no filters applied)."""
+    return _run_git(repo_root.resolve(), ["cat-file", "blob", oid])
+
+
+def list_tracked_missing(
+    repo_root: Path, *, tracked_files: Iterable[str] | None = None
+) -> list[str] | None:
+    """Tracked paths (git index or simulated list) absent from the work tree.
+
+    None when no tracked list is available (filesystem-walk-all inventory).
+    """
+    root = repo_root.resolve()
+    tracked = list(tracked_files) if tracked_files is not None else _git_ls_files(root, ["--cached"])
+    if tracked is None:
+        return None
+    # exists(), not is_file(): a gitlink (submodule) is a tracked directory.
+    return sorted(
+        rel for rel in {r.replace("\\", "/") for r in tracked}
+        if not set(rel.split("/")) & VCS_DIRS and not (root / rel).exists()
+    )
+
+
 def list_repo_files(
     repo_root: Path, *, tracked_files: Iterable[str] | None = None
 ) -> tuple[list[Path], str]:
@@ -234,7 +313,8 @@ def list_repo_files(
     Git mode: every tracked file (including under env/build/dist/venv and
     fixtures) plus untracked, non-ignored files outside EXCLUDED_DIRS.
     `tracked_files` simulates git mode for tests. Without a usable git work
-    tree, fail closed and walk everything except VCS metadata.
+    tree, fail closed and walk everything except VCS metadata. Tracked paths
+    absent from disk are not returned; see list_tracked_missing().
     """
     root = repo_root.resolve()
     if tracked_files is not None:
@@ -680,6 +760,15 @@ def audit_ci_policy(
         )
         errors.extend(scan_text_for_secrets(text, rel_path, allowed_token_digests=allowed))
 
+    # Staged/committed bytes of tracked files deleted from the work tree are
+    # not scanned here; report them instead of omitting them silently.
+    tracked_missing = list_tracked_missing(root, tracked_files=tracked_files) or []
+    if tracked_missing:
+        warnings.append(
+            f"{len(tracked_missing)} tracked path(s) absent from the work tree were not "
+            f"scanned for secrets: {', '.join(tracked_missing[:20])}"
+        )
+
     return {
         "ok": len(errors) == 0,
         "workflows_checked": len(workflow_files),
@@ -690,6 +779,7 @@ def audit_ci_policy(
         "files_scanned_for_secrets": scanned_files,
         "large_files_scanned": large_files,
         "non_utf8_files_scanned": non_utf8_files,
+        "tracked_missing_not_scanned": tracked_missing,
         "fixture_secret_allowlist_entries": len(allowlist),
         "errors": errors,
         "warnings": warnings,

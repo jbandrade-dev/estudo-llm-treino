@@ -16,10 +16,17 @@ Checks performed:
   case/separator aliases of guarded keys are rejected.
 - Scientific integrity guardrails (flags must be JSON booleans; no holdout
   training, no gold mutation, no unauthorized automated fabrication).
-- Full SHA-256 / git object id formats; local artifact SHA-256 verification;
+- Full SHA-256 / git object id formats (including camelCase/separator
+  spellings of ``*_hash``/``*_sha256``); local artifact SHA-256 verification;
   non-external artifacts must exist locally and be in the audited file
   inventory with exact case; `artifacts` entries and `path` objects carrying
   a digest must use `path` + `sha256`.
+- Git evidence (R27-1/R27-3): tracked artifacts are also verified against
+  their staged blob bytes; ``must_exist_in_git: true`` requires a git index
+  entry whose blob matches. Bytes are always read from the work tree; the
+  report states whether the audited paths equal HEAD (``snapshot_verified``).
+  ``require_git_snapshot`` turns dirty, staged-only and untracked audited
+  paths into errors; tracked candidates absent from disk always fail.
 - Rejection of path traversal / absolute local paths and leaked secrets.
 - Rejection of unsupported manifest formats (YAML, TOML, JSON5, JSONC).
 - Listed negative fixtures must still fail; manifests under tests/**/fixtures
@@ -41,7 +48,13 @@ _CI_DIR = Path(__file__).resolve().parent
 if str(_CI_DIR) not in sys.path:
     sys.path.insert(0, str(_CI_DIR))
 
-from ci_audit_policy import list_repo_files, scan_text_for_secrets
+from ci_audit_policy import (
+    list_repo_files,
+    list_tracked_missing,
+    read_git_blob,
+    read_git_snapshot_state,
+    scan_text_for_secrets,
+)
 
 PROVISIONAL_SCHEMA_TAG = "engmath-ci-manifest-audit/0.2-provisional"
 AUDIT_NOTICE = (
@@ -142,6 +155,13 @@ SCHEMA_SINGLE_KEYWORDS = frozenset(
     }
 )
 SCHEMA_LIST_KEYWORDS = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
+# Subschemas that constrain (or offer alternatives for) the same instance as
+# their parent: a flag property's context carries into them, so a branch that
+# allows true or a non-boolean fails. `not` (inverted polarity) and `if` (a
+# condition, not an assertion) do not carry it, to avoid false positives such
+# as {"not": {"const": true}}; a flag allowed only through `not`/`$ref` is not
+# judged (documented false negative).
+SCHEMA_SAME_INSTANCE_KEYWORDS = frozenset({"allOf", "anyOf", "oneOf", "then", "else"})
 SCHEMA_DATA_KEYWORDS = frozenset({"default", "const", "enum", "examples"})
 SCHEMA_ANNOTATION_KEYWORDS = frozenset(
     {
@@ -159,6 +179,21 @@ SCHEMA_ANNOTATION_KEYWORDS = frozenset(
 
 def _compact_key(key: str) -> str:
     return re.sub(r"[^0-9a-z]", "", unicodedata.normalize("NFKC", key).casefold())
+
+
+def _snake_key(key: str) -> str:
+    """snake_case view of a key: datasetHash, Dataset-Hash -> dataset_hash."""
+    text = unicodedata.normalize("NFKC", key)
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", text)
+    text = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", "_", text)
+    return re.sub(r"[^0-9a-z]+", "_", text.casefold()).strip("_")
+
+
+def _is_digest_suffix_key(key: str) -> bool:
+    """Generic digest fields: ``sha256``, ``*_sha256`` and ``*_hash`` in any
+    case/separator spelling. Hash maps (``*_hashes``) are only the listed keys."""
+    snake = _snake_key(key)
+    return snake == "sha256" or snake.endswith(("_sha256", "_hash"))
 
 
 _GLOBAL_COMPACT = {_compact_key(k): k for k in GLOBAL_GUARDED_KEYS}
@@ -342,14 +377,16 @@ def _validate_artifact_entry(
             f"{rel_file}: '{field_path}' is declared external but also must_exist_in_git"
         )
 
+    expected = _strip_sha256_prefix(raw_sha.strip()).lower()
     record = {
         "manifest": rel_file,
         "field": field_path,
         "path": posixpath.normpath(raw_path.replace("\\", "/")),
+        "sha256": expected,
+        "must_exist_in_git": entry.get("must_exist_in_git") is True,
     }
     if candidate.is_file():
         actual = compute_file_sha256(candidate)
-        expected = _strip_sha256_prefix(raw_sha.strip()).lower()
         if actual.lower() != expected:
             errors.append(
                 f"{rel_file}: '{field_path}' SHA-256 mismatch for '{raw_path}': "
@@ -417,7 +454,6 @@ def _walk_manifest_node(
 
         for key, value in node.items():
             sub_path = f"{field_path}.{key}" if field_path else str(key)
-            key_lower = str(key).lower()
             canonical = _GLOBAL_COMPACT.get(_compact_key(key))
 
             if artifact_like and _ARTIFACT_COMPACT.get(_compact_key(key)) is not None:
@@ -446,12 +482,7 @@ def _walk_manifest_node(
                     value, field_path=sub_path, kind="git",
                     rel_file=rel_file, errors=errors,
                 )
-            elif (
-                key_lower == "sha256"
-                or key_lower.endswith("_sha256")
-                or key_lower.endswith("_hash")
-                or canonical == "config_hash"
-            ):
+            elif _is_digest_suffix_key(str(key)) or canonical == "config_hash":
                 _validate_hash_value(
                     value, field_path=sub_path, kind="sha256",
                     rel_file=rel_file, errors=errors,
@@ -528,18 +559,30 @@ def _walk_manifest_node(
             )
 
 
-def _find_true_flags(value: Any, field_path: str) -> list[str]:
-    hits: list[str] = []
+def _embedded_data_errors(value: Any, *, field_path: str, rel_file: str) -> list[str]:
+    """Concrete data inside default/const/enum/examples: guarded keys must use
+    the canonical spelling and flags must be JSON booleans other than true.
+    Hashes, vocabularies and artifact paths in examples are not checked."""
+    errors: list[str] = []
     if isinstance(value, dict):
+        errors.extend(
+            _key_alias_errors(value, field_path=field_path, rel_file=rel_file, artifact_like=False)
+        )
         for key, item in value.items():
             sub_path = f"{field_path}.{key}"
-            if _GLOBAL_COMPACT.get(_compact_key(key)) in FLAG_KEYS and item is True:
-                hits.append(sub_path)
-            hits.extend(_find_true_flags(item, sub_path))
+            canonical = _GLOBAL_COMPACT.get(_compact_key(key))
+            if canonical in FLAG_KEYS:
+                _validate_flag(
+                    item, canonical=canonical, field_path=sub_path,
+                    rel_file=rel_file, errors=errors,
+                )
+            errors.extend(_embedded_data_errors(item, field_path=sub_path, rel_file=rel_file))
     elif isinstance(value, list):
         for idx, item in enumerate(value):
-            hits.extend(_find_true_flags(item, f"{field_path}[{idx}]"))
-    return hits
+            errors.extend(
+                _embedded_data_errors(item, field_path=f"{field_path}[{idx}]", rel_file=rel_file)
+            )
+    return errors
 
 
 def _annotation_shape_ok(key: str, value: Any) -> bool:
@@ -575,6 +618,11 @@ def _flag_schema_errors(node: dict[str, Any], *, label: str, rel_file: str) -> l
         errors.append(f"{rel_file}: '{label}' flag schema const must be a JSON boolean")
     if isinstance(enum, list) and not all(isinstance(v, bool) for v in enum):
         errors.append(f"{rel_file}: '{label}' flag schema enum must contain only JSON booleans")
+    if "default" in node and not isinstance(node["default"], bool):
+        errors.append(f"{rel_file}: '{label}' flag schema default must be a JSON boolean")
+    examples = node.get("examples")
+    if isinstance(examples, list) and not all(v is False for v in examples):
+        errors.append(f"{rel_file}: '{label}' flag schema examples must all be JSON false")
     return errors
 
 
@@ -638,14 +686,16 @@ def _audit_schema_node(
                 sub(subschema, f"{sub_path}.{name}", name if key == "properties" else None)
         elif key in SCHEMA_SINGLE_KEYWORDS:
             items = value if key == "items" and isinstance(value, list) else [value]
+            name = property_name if key in SCHEMA_SAME_INSTANCE_KEYWORDS else None
             for idx, subschema in enumerate(items):
-                sub(subschema, f"{sub_path}[{idx}]" if items is value else sub_path)
+                sub(subschema, f"{sub_path}[{idx}]" if items is value else sub_path, name)
         elif key in SCHEMA_LIST_KEYWORDS:
             if not isinstance(value, list):
                 errors.append(f"{rel_file}: '{sub_path}' must be an array of subschemas")
                 continue
+            name = property_name if key in SCHEMA_SAME_INSTANCE_KEYWORDS else None
             for idx, subschema in enumerate(value):
-                sub(subschema, f"{sub_path}[{idx}]")
+                sub(subschema, f"{sub_path}[{idx}]", name)
         elif key == "dependencies":
             if not isinstance(value, dict):
                 errors.append(f"{rel_file}: '{sub_path}' must be an object")
@@ -654,10 +704,7 @@ def _audit_schema_node(
                 if not isinstance(dep, list):
                     sub(dep, f"{sub_path}.{name}")
         elif key in SCHEMA_DATA_KEYWORDS:
-            for hit in _find_true_flags(value, sub_path):
-                errors.append(
-                    f"{rel_file}: '{hit}' embeds a forbidden true scientific/governance flag"
-                )
+            errors.extend(_embedded_data_errors(value, field_path=sub_path, rel_file=rel_file))
         elif key in SCHEMA_ANNOTATION_KEYWORDS:
             # Objects/arrays hidden in annotation slots fail closed.
             if not _annotation_shape_ok(key, value):
@@ -850,12 +897,12 @@ def _validate_strict_jsonl_file(jsonl_path: Path, repo_root: Path) -> list[str]:
 
 
 def _is_manifest_candidate(rel_posix: str, name_lower: str) -> bool:
-    in_manifests_dir = "manifests" in Path(rel_posix).parts[:-1]
-    if name_lower.endswith(UNSUPPORTED_MANIFEST_SUFFIXES):
-        return "manifest" in name_lower or in_manifests_dir
-    if name_lower.endswith(MANIFEST_JSONL_SUFFIX):
-        return "manifest" in name_lower
-    if name_lower.endswith(MANIFEST_JSON_SUFFIX):
+    # JSON, JSONL and unsupported formats share one rule (R27-2): the name
+    # contains "manifest" or the file lives under any manifests/ directory.
+    in_manifests_dir = any(p.casefold() == "manifests" for p in rel_posix.split("/")[:-1])
+    if name_lower.endswith(
+        (*UNSUPPORTED_MANIFEST_SUFFIXES, MANIFEST_JSON_SUFFIX, MANIFEST_JSONL_SUFFIX)
+    ):
         return "manifest" in name_lower or in_manifests_dir
     return False
 
@@ -877,14 +924,21 @@ def _is_tracked_json_candidate(rel_posix: str, name_lower: str) -> bool:
 
 
 def _is_tracked_jsonl_candidate(rel_posix: str, name_lower: str) -> bool:
+    # JSONL under manifests/ is a manifest candidate (checked first), not
+    # syntax-only.
     parts = Path(rel_posix).parts
-    if not parts or not name_lower.endswith(".jsonl"):
-        return False
-    if parts[0] == "reports":
-        return True
-    if parts[0] == "experiments" and "manifests" in parts:
-        return True
-    return False
+    return bool(parts) and name_lower.endswith(".jsonl") and parts[0] == "reports"
+
+
+def _candidate_kind(rel_posix: str) -> str | None:
+    name_lower = posixpath.basename(rel_posix).lower()
+    if _is_manifest_candidate(rel_posix, name_lower):
+        return "negative" if rel_posix in NEGATIVE_MANIFEST_FIXTURES else "manifest"
+    if _is_tracked_json_candidate(rel_posix, name_lower):
+        return "json"
+    if _is_tracked_jsonl_candidate(rel_posix, name_lower):
+        return "jsonl"
+    return None
 
 
 def _manifest_role(rel_posix: str) -> str:
@@ -898,32 +952,145 @@ def _manifest_role(rel_posix: str) -> str:
     return ROLE_EVIDENCE_CANDIDATE
 
 
+def _verify_artifact_in_git(
+    check: dict[str, Any],
+    *,
+    root: Path,
+    git_state: dict[str, Any] | None,
+    tracked: set[str] | None,
+    require_git_snapshot: bool,
+    errors: list[str],
+) -> None:
+    """Upgrade a worktree-verified artifact to git blob evidence when possible.
+
+    ``must_exist_in_git`` needs a stage-0 index entry whose blob bytes match
+    the declared SHA-256; matching work tree bytes alone never satisfy it.
+    """
+    where = f"{check['manifest']}: '{check['field']}' artifact '{check['path']}'"
+    must = check["must_exist_in_git"]
+    if git_state is None:
+        check["git_state"] = "no-git-index" if tracked is None else "tracked-list-only"
+        if must and tracked is None:
+            errors.append(
+                f"{where} declares must_exist_in_git but no git index is available to prove it"
+            )
+        elif must and check["path"] not in tracked:
+            errors.append(f"{where} declares must_exist_in_git but is not in the tracked file list")
+        return
+    oid = git_state["index"].get(check["path"])
+    if oid is None:
+        check["git_state"] = "untracked"
+        if must:
+            errors.append(
+                f"{where} declares must_exist_in_git but is not tracked in the git index"
+            )
+        return
+    blob = read_git_blob(root, oid)
+    observed = hashlib.sha256(blob).hexdigest() if blob is not None else None
+    if observed != check["sha256"]:
+        check["git_state"] = "index-blob-mismatch"
+        if must or require_git_snapshot:
+            errors.append(
+                f"{where}: staged git blob {oid} has SHA-256 {observed or 'unreadable'}, not "
+                f"the declared digest; only the work tree bytes match"
+            )
+        return
+    dirty = check["path"] in git_state["dirty_worktree"] | git_state["dirty_index"]
+    check.update(status="verified-git-blob", git_blob=oid, git_state="dirty" if dirty else "clean")
+
+
+def _snapshot_issues(
+    audited: Iterable[str],
+    *,
+    root: Path,
+    git_state: dict[str, Any] | None,
+    inventory_mode: str,
+) -> list[str]:
+    """Reasons why the audited bytes may differ from the HEAD snapshot."""
+    if git_state is None:
+        return [
+            f"no git index available ({inventory_mode}); audited bytes come from the "
+            f"work tree only and are not tied to a commit"
+        ]
+    issues: list[str] = []
+    if git_state["head"] is None:
+        issues.append("HEAD has no commit; audited paths are not part of a git snapshot")
+    audited = set(audited)
+    for rel in sorted(audited):
+        if rel in git_state["conflicted"]:
+            reason = "has unresolved merge conflicts"
+        elif rel not in git_state["index"]:
+            reason = "is untracked, so it is not part of the git snapshot"
+        elif not (root / rel).exists():
+            reason = "is tracked but absent from the work tree, so its git content was not audited"
+        elif rel in git_state["dirty_worktree"]:
+            reason = "differs between the work tree and the git index"
+        elif rel in git_state["dirty_index"]:
+            reason = "has staged content that differs from HEAD"
+        else:
+            continue
+        issues.append(f"{rel}: {reason}; the audit read the work tree bytes")
+    # Staged deletions: HEAD still holds these candidates but the audit never
+    # saw them, so the audited paths alone would not describe the snapshot.
+    staged_deleted = git_state["dirty_index"] - set(git_state["index"]) - git_state["conflicted"]
+    for rel in sorted(staged_deleted - audited):
+        if _candidate_kind(rel) is not None:
+            issues.append(
+                f"{rel}: deleted from the git index but present in HEAD; its HEAD "
+                f"content was not audited"
+            )
+    return issues
+
+
 def audit_manifests(
-    repo_root: Path, *, tracked_files: Iterable[str] | None = None
+    repo_root: Path,
+    *,
+    tracked_files: Iterable[str] | None = None,
+    require_git_snapshot: bool = False,
 ) -> dict[str, Any]:
-    """Run provisional scientific & manifest audit across the repository."""
+    """Run provisional scientific & manifest audit across the repository.
+
+    Content is always read from the work tree. With ``require_git_snapshot``
+    every audited path (manifest/JSON candidates and verified artifacts) must
+    be tracked and equal to HEAD per git, otherwise the audit fails; without
+    it (local diagnostic) those differences are warnings and
+    ``snapshot_verified`` is false. Tracked candidates missing from disk and
+    unproven ``must_exist_in_git`` claims fail in both modes.
+    """
     root = repo_root.resolve()
-    files, inventory_mode = list_repo_files(root, tracked_files=tracked_files)
+    tracked_list = list(tracked_files) if tracked_files is not None else None
+    files, inventory_mode = list_repo_files(root, tracked_files=tracked_list)
+    git_state = read_git_snapshot_state(root) if inventory_mode == "git-ls-files" else None
+    if git_state is not None:
+        tracked: set[str] | None = set(git_state["index"]) | git_state["conflicted"]
+    elif tracked_list is not None:
+        tracked = {p.replace("\\", "/") for p in tracked_list}
+    else:
+        tracked = None
 
     manifest_files: list[Path] = []
     json_files: list[Path] = []
     jsonl_files: list[Path] = []
     negative_fixtures: list[str] = []
+    buckets = {"manifest": manifest_files, "json": json_files, "jsonl": jsonl_files}
 
     for fpath in files:
         rel_posix = fpath.relative_to(root).as_posix()
-        name_lower = fpath.name.lower()
-        if _is_manifest_candidate(rel_posix, name_lower):
-            if rel_posix in NEGATIVE_MANIFEST_FIXTURES:
-                negative_fixtures.append(rel_posix)
-            else:
-                manifest_files.append(fpath)
-        elif _is_tracked_json_candidate(rel_posix, name_lower):
-            json_files.append(fpath)
-        elif _is_tracked_jsonl_candidate(rel_posix, name_lower):
-            jsonl_files.append(fpath)
+        kind = _candidate_kind(rel_posix)
+        if kind == "negative":
+            negative_fixtures.append(rel_posix)
+        elif kind is not None:
+            buckets[kind].append(fpath)
 
     errors: list[str] = []
+    warnings: list[str] = []
+    tracked_missing = (list_tracked_missing(root, tracked_files=tracked) or []) if tracked else []
+    missing_candidates = [p for p in tracked_missing if _candidate_kind(p) is not None]
+    for rel in missing_candidates:
+        errors.append(
+            f"{rel}: tracked but absent from the work tree; its staged/committed content "
+            f"was not audited (restore the file or stage its deletion)"
+        )
     classification: dict[str, str] = {}
     artifact_checks: list[dict[str, Any]] = []
     for mf in manifest_files:
@@ -947,13 +1114,36 @@ def audit_manifests(
     # A locally verified artifact must be in the audited inventory with exact
     # case, otherwise a clean (case-sensitive) checkout would not reproduce it.
     inventory = {f.relative_to(root).as_posix() for f in files}
+    audited = {f.relative_to(root).as_posix() for f in manifest_files + json_files + jsonl_files}
+    audited.update(negative_fixtures)
     for check in artifact_checks:
-        if check["status"] == "verified-local" and check["path"] not in inventory:
+        if check["status"] == "external-unverified":
+            # Declared external yet tracked: git holds bytes the audit did not
+            # read, which _snapshot_issues reports as a snapshot difference.
+            if tracked and check["path"] in tracked:
+                audited.add(check["path"])
+            continue
+        if check["status"] != "verified-local":
+            continue
+        if check["path"] not in inventory:
             errors.append(
                 f"{check['manifest']}: '{check['field']}' artifact '{check['path']}' exists "
                 f"locally but is not in the audited file inventory ({inventory_mode}); it is "
                 f"untracked/ignored or differs in case"
             )
+            continue
+        audited.add(check["path"])
+        _verify_artifact_in_git(
+            check, root=root, git_state=git_state, tracked=tracked,
+            require_git_snapshot=require_git_snapshot, errors=errors,
+        )
+
+    snapshot_issues = _snapshot_issues(
+        audited, root=root, git_state=git_state, inventory_mode=inventory_mode
+    )
+    (errors if require_git_snapshot else warnings).extend(snapshot_issues)
+    git_head = git_state["head"] if git_state is not None else None
+    snapshot_verified = not snapshot_issues and not missing_candidates
 
     roles = {p: _manifest_role(p) for p in classification}
     schema_files = sorted(p for p, k in classification.items() if k == "json-schema-definition")
@@ -963,6 +1153,15 @@ def audit_manifests(
         "provisional_schema": PROVISIONAL_SCHEMA_TAG,
         "certifies_integrity": False,
         "notice": AUDIT_NOTICE,
+        "evidence_mode": "git-snapshot" if require_git_snapshot else "local-diagnostic",
+        "content_source": "worktree",
+        # True only when git reports every audited path tracked and equal to
+        # HEAD; it covers audited paths, not the whole tree.
+        "snapshot_verified": snapshot_verified,
+        "snapshot_commit": git_head if snapshot_verified else None,
+        "git_head": git_head,
+        "snapshot_issues": snapshot_issues,
+        "tracked_missing_from_worktree": tracked_missing,
         "file_inventory": inventory_mode,
         "manifests_checked": len(manifest_files),
         "manifest_files": [p.relative_to(root).as_posix() for p in manifest_files],
@@ -976,6 +1175,9 @@ def audit_manifests(
         ),
         "negative_fixtures_skipped": negative_fixtures,
         "artifact_checks": artifact_checks,
+        "artifacts_verified_git_blob": sum(
+            1 for c in artifact_checks if c["status"] == "verified-git-blob"
+        ),
         "artifacts_verified_local": sum(
             1 for c in artifact_checks if c["status"] == "verified-local"
         ),
@@ -984,5 +1186,6 @@ def audit_manifests(
         ),
         "json_files_checked": len(json_files),
         "jsonl_files_checked": len(jsonl_files),
+        "warnings": warnings,
         "errors": errors,
     }

@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -128,6 +130,12 @@ M3_DICT_MUTATIONS: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
      _set(["outputs"], [{"path": "reports/metrics.txt", "file_sha256": METRICS_SHA}])),
     ("path with checksum outside artifact keys",
      _set(["outputs"], {"path": "reports/metrics.txt", "checksum": METRICS_SHA})),
+    # R27-5: generic digest suffixes in any case/separator spelling.
+    ("camelCase digest suffix datasetHash", _set(["datasetHash"], "bad")),
+    ("kebab digest suffix model-sha256", _set(["model-sha256"], "bad")),
+    ("Pascal digest suffix ConfigSHA256", _set(["ConfigSHA256"], METRICS_SHA[:12])),
+    ("nested camelCase digest suffix", _set(["outputs"], {"splitHash": 7})),
+    ("camelCase alias datasetHashes", _rename("dataset_hashes", "datasetHashes")),
 ]
 
 
@@ -220,7 +228,6 @@ class TestCIAuditManifests(unittest.TestCase):
                             "metrics": {
                                 "path": "reports/metrics.txt",
                                 "sha256": real_sha,
-                                "must_exist_in_git": True,
                             }
                         },
                     }
@@ -229,6 +236,9 @@ class TestCIAuditManifests(unittest.TestCase):
             )
             ok_res = audit_manifests(root)
             self.assertTrue(ok_res["ok"], f"Expected matching SHA-256 to pass: {ok_res['errors']}")
+            self.assertEqual(ok_res["artifacts_verified_local"], 1)
+            self.assertEqual(ok_res["artifacts_verified_git_blob"], 0)
+            self.assertFalse(ok_res["snapshot_verified"])
 
             # Tamper with the local file without updating manifest -> must FAIL
             data_file.write_bytes(b"mae=9.99\n")
@@ -308,6 +318,13 @@ class TestM3Mutations(unittest.TestCase):
                 mutate(manifest)
                 res = self._audit(json.dumps(manifest))
                 self.assertFalse(res["ok"], f"mutation '{label}' was accepted")
+
+    def test_digest_suffix_spellings_accept_full_sha256(self) -> None:
+        manifest = _base_manifest()
+        manifest.update({"datasetHash": METRICS_SHA, "model-sha256": "sha256:" + METRICS_SHA,
+                         "hashing_note": "free text", "rehash": "not a digest key"})
+        res = self._audit(json.dumps(manifest))
+        self.assertTrue(res["ok"], res["errors"])
 
     def test_duplicate_keys_fail_even_when_last_value_is_benign(self) -> None:
         bad_first = _base_manifest()
@@ -435,6 +452,31 @@ class TestSchemaVersusInstance(unittest.TestCase):
              {"$schema": META_2020_12, "x-run": {"artifacts": [{"path": "reports/x.txt"}]}}),
             ("dependencies not an object", "harness/schemas/r_manifest.schema.json",
              {"$schema": META_2020_12, "dependencies": [{"gold_modified": True}]}),
+            # R27-4: the flag context carries into same-instance composition.
+            ("allOf const true flag", "harness/schemas/s_manifest.schema.json",
+             {"$schema": META_2020_12,
+              "properties": {"gold_modified": {"allOf": [{"const": True}]}}}),
+            ("nested allOf/anyOf default true", "harness/schemas/t_manifest.schema.json",
+             {"$schema": META_2020_12,
+              "properties": {"gold_modified": {"allOf": [{"anyOf": [{"default": True}]}]}}}),
+            ("anyOf branch allows true", "harness/schemas/u_manifest.schema.json",
+             {"$schema": META_2020_12, "properties": {
+                 "trained_on_holdout": {"anyOf": [{"const": False}, {"const": True}]}}}),
+            ("oneOf branch typed string", "harness/schemas/v_manifest.schema.json",
+             {"$schema": META_2020_12,
+              "properties": {"fabrication_authorized": {"oneOf": [{"type": "string"}]}}}),
+            ("then branch const true", "harness/schemas/w_manifest.schema.json",
+             {"$schema": META_2020_12, "properties": {"gold_modified": {
+                 "if": {"type": "boolean"}, "then": {"const": True}}}}),
+            ("root example with string flag", "harness/schemas/x1_manifest.schema.json",
+             {"$schema": META_2020_12, "examples": [{"gold_modified": "true"}]}),
+            ("root example with aliased flag", "harness/schemas/x2_manifest.schema.json",
+             {"$schema": META_2020_12, "examples": [{"goldModified": False}]}),
+            ("flag default string", "harness/schemas/x3_manifest.schema.json",
+             {"$schema": META_2020_12, "properties": {"gold_modified": {"default": "false"}}}),
+            ("flag examples include true", "harness/schemas/x4_manifest.schema.json",
+             {"$schema": META_2020_12, "properties": {
+                 "trained_on_holdout": {"type": "boolean", "examples": [False, True]}}}),
         ]
         for label, rel, content in cases:
             with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
@@ -467,6 +509,32 @@ class TestSchemaVersusInstance(unittest.TestCase):
             self.assertTrue(res["ok"], res["errors"])
             self.assertEqual(res["manifest_classification"][rel], "json-schema-definition")
             self.assertEqual(res["evidence_candidates_checked"], 0)
+
+    def test_composition_without_false_positives_and_documented_false_negatives(self) -> None:
+        cases = {
+            # Forbidding true through `not` and conditioning on `if` are valid.
+            "not const true": {"type": "boolean", "not": {"const": True}},
+            "allOf boolean and const false": {"allOf": [{"type": "boolean"}, {"const": False}]},
+            "if const true then false": {
+                "if": {"const": True}, "then": False, "else": {"const": False}},
+            "anyOf false only": {"anyOf": [{"const": False}, {"enum": [False]}]},
+            # Intentional false negative (documented limitation): `not` has
+            # inverted polarity and is not interpreted, so this schema, which
+            # allows true, is not judged. #3 owns canonical schema validation.
+            "not const false (allows true, not judged)": {"not": {"const": False}},
+        }
+        for label, flag_schema in cases.items():
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                rel = "harness/schemas/comp_manifest.schema.json"
+                _write(root, rel, {
+                    "$schema": META_2020_12,
+                    "properties": {"gold_modified": flag_schema},
+                    "examples": [{"run_id": "x", "gold_modified": False}],
+                })
+                res = audit_manifests(root)
+                self.assertTrue(res["ok"], res["errors"])
+                self.assertEqual(res["manifest_classification"][rel], "json-schema-definition")
 
 
 SYNTHETIC_ARTIFACTS = {
@@ -651,6 +719,38 @@ class TestInventoryAndFormats(unittest.TestCase):
             self.assertFalse(res["ok"])
             self.assertTrue(any("data/split_manifest.jsonl:2" in e for e in res["errors"]))
 
+    def test_jsonl_under_manifests_directory_is_audited_per_record(self) -> None:
+        # R27-2: JSONL follows the same candidacy rule as JSON.
+        records = '{"run_id": "a", "gold_modified": false}\n{"run_id": "b", "gold_modified": true}\n'
+        for rel in (
+            "experiments/01/manifests/run.jsonl",
+            "experiments/01/manifests/run_manifest.jsonl",
+            "data/manifests/splits.jsonl",
+            "experiments/01/Manifests/nested/run.jsonl",
+            "experiments/01/manifests/run.json",
+        ):
+            with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                content = records if rel.endswith(".jsonl") else {"gold_modified": True}
+                _write(root, rel, content)
+                res = audit_manifests(root)
+                self.assertFalse(res["ok"], f"'{rel}' was accepted")
+                self.assertIn(rel, res["manifest_files"])
+                self.assertTrue(any(rel in e and "gold_modified" in e for e in res["errors"]))
+                if rel.endswith(".jsonl"):
+                    self.assertEqual(res["manifest_classification"][rel], "instance:jsonl")
+                    self.assertTrue(any(f"{rel}:2" in e for e in res["errors"]))
+                    self.assertFalse(any(f"{rel}:1" in e for e in res["errors"]))
+
+    def test_jsonl_outside_manifest_patterns_is_syntax_only(self) -> None:
+        # Scope, not certification: reports/*.jsonl is strict-JSONL only.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root, "reports/eval.jsonl", '{"id": 1}\n')
+            res = audit_manifests(root)
+            self.assertEqual(res["jsonl_files_checked"], 1)
+            self.assertEqual(res["manifests_checked"], 0)
+
     def test_instance_classification(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -666,6 +766,222 @@ class TestInventoryAndFormats(unittest.TestCase):
                 "a/provisional_manifest.json": "instance:provisional",
             })
             self.assertFalse(res["certifies_integrity"])
+
+
+GIT = shutil.which("git")
+ART_REL = "reports/a.txt"
+MANIFEST_REL = "reports/run_manifest.json"
+
+
+def _git(root: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", "-c", "user.name=EngMath CI", "-c", "user.email=ci@example.invalid",
+         "-c", "commit.gpgsign=false", *args],
+        cwd=str(root), capture_output=True, check=True,
+    )
+    return proc.stdout.decode("utf-8").strip()
+
+
+def _artifact_manifest(data: bytes, *, must_exist_in_git: bool) -> dict[str, Any]:
+    entry: dict[str, Any] = {"path": ART_REL, "sha256": hashlib.sha256(data).hexdigest()}
+    if must_exist_in_git:
+        entry["must_exist_in_git"] = True
+    return {"run_id": "git-evidence", "artifacts": [entry]}
+
+
+@unittest.skipUnless(GIT, "git CLI required for git index/HEAD evidence tests")
+class TestGitEvidence(unittest.TestCase):
+    """R27-1/R27-3: tracked vs untracked, index/HEAD vs work tree bytes."""
+
+    def _repo(self) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        _git(root, "init", "-q")
+        # Byte-exact blobs regardless of the developer's global EOL settings.
+        _git(root, "config", "core.autocrlf", "false")
+        return root
+
+    def _commit(self, root: Path, *paths: str) -> str:
+        _git(root, "add", "--", *paths)
+        _git(root, "commit", "-q", "--no-verify", "-m", "fixture")
+        return _git(root, "rev-parse", "HEAD")
+
+    def _both(self, root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+        return audit_manifests(root), audit_manifests(root, require_git_snapshot=True)
+
+    def test_tracked_clean_artifact_is_git_blob_evidence(self) -> None:
+        root = self._repo()
+        (root / "reports").mkdir()
+        (root / ART_REL).write_bytes(b"abc")
+        _write(root, MANIFEST_REL, _artifact_manifest(b"abc", must_exist_in_git=True))
+        head = self._commit(root, ART_REL, MANIFEST_REL)
+        for res in self._both(root):
+            self.assertTrue(res["ok"], res["errors"])
+            self.assertEqual(res["file_inventory"], "git-ls-files")
+            self.assertTrue(res["snapshot_verified"])
+            self.assertEqual(res["snapshot_commit"], head)
+            self.assertEqual(res["warnings"], [])
+            (check,) = res["artifact_checks"]
+            self.assertEqual(check["status"], "verified-git-blob")
+            self.assertEqual(check["git_state"], "clean")
+            self.assertEqual(check["git_blob"], _git(root, "rev-parse", f":{ART_REL}"))
+            self.assertEqual(res["artifacts_verified_git_blob"], 1)
+            self.assertEqual(res["artifacts_verified_local"], 0)
+
+    def test_untracked_must_exist_in_git_fails(self) -> None:
+        root = self._repo()
+        (root / "reports").mkdir()
+        (root / ART_REL).write_bytes(b"abc")
+        _write(root, MANIFEST_REL, _artifact_manifest(b"abc", must_exist_in_git=True))
+        self._commit(root, MANIFEST_REL)
+        for res in self._both(root):
+            self.assertFalse(res["ok"])
+            self.assertTrue(any("must_exist_in_git but is not tracked" in e for e in res["errors"]))
+            self.assertFalse(res["snapshot_verified"])
+
+    def test_untracked_artifact_without_flag_is_local_only(self) -> None:
+        root = self._repo()
+        (root / "reports").mkdir()
+        (root / ART_REL).write_bytes(b"abc")
+        _write(root, MANIFEST_REL, _artifact_manifest(b"abc", must_exist_in_git=False))
+        self._commit(root, MANIFEST_REL)
+        local, strict = self._both(root)
+        self.assertTrue(local["ok"], local["errors"])
+        self.assertFalse(local["snapshot_verified"])
+        self.assertIsNone(local["snapshot_commit"])
+        self.assertTrue(any(ART_REL in w and "untracked" in w for w in local["warnings"]))
+        self.assertEqual(local["artifact_checks"][0]["status"], "verified-local")
+        self.assertEqual(local["artifact_checks"][0]["git_state"], "untracked")
+        self.assertFalse(strict["ok"])
+        self.assertTrue(any(ART_REL in e and "untracked" in e for e in strict["errors"]))
+
+    def test_worktree_bytes_differing_from_index_fail(self) -> None:
+        for must in (True, False):
+            with self.subTest(must_exist_in_git=must):
+                root = self._repo()
+                (root / "reports").mkdir()
+                (root / ART_REL).write_bytes(b"old")
+                _write(root, MANIFEST_REL, _artifact_manifest(b"abc", must_exist_in_git=must))
+                self._commit(root, ART_REL, MANIFEST_REL)
+                (root / ART_REL).write_bytes(b"abc")
+                local, strict = self._both(root)
+                self.assertFalse(strict["ok"])
+                self.assertTrue(any("staged git blob" in e for e in strict["errors"]))
+                self.assertFalse(local["snapshot_verified"])
+                self.assertEqual(local["artifact_checks"][0]["git_state"], "index-blob-mismatch")
+                if must:
+                    self.assertFalse(local["ok"])
+                else:
+                    self.assertTrue(local["ok"], local["errors"])
+                    self.assertTrue(any(ART_REL in w for w in local["warnings"]))
+
+    def test_staged_change_not_in_head_fails_snapshot(self) -> None:
+        root = self._repo()
+        _write(root, MANIFEST_REL, {"run_id": "a"})
+        self._commit(root, MANIFEST_REL)
+        _write(root, MANIFEST_REL, {"run_id": "b"})
+        _git(root, "add", "--", MANIFEST_REL)
+        local, strict = self._both(root)
+        self.assertTrue(local["ok"], local["errors"])
+        self.assertFalse(local["snapshot_verified"])
+        self.assertFalse(strict["ok"])
+        self.assertTrue(any("differs from HEAD" in e for e in strict["errors"]))
+
+    def test_dirty_manifest_is_reported_not_certified(self) -> None:
+        root = self._repo()
+        _write(root, MANIFEST_REL, {"run_id": "a"})
+        self._commit(root, MANIFEST_REL)
+        _write(root, MANIFEST_REL, {"run_id": "edited"})
+        local, strict = self._both(root)
+        self.assertTrue(local["ok"], local["errors"])
+        self.assertFalse(local["snapshot_verified"])
+        self.assertTrue(any(MANIFEST_REL in w and "work tree" in w for w in local["warnings"]))
+        self.assertFalse(strict["ok"])
+
+    def test_staged_manifest_removed_from_disk_fails(self) -> None:
+        root = self._repo()
+        _write(root, "docs/readme.json", {"x": 1})
+        self._commit(root, "docs/readme.json")
+        bad_rel = "reports/bad_manifest.json"
+        _write(root, bad_rel, {"run_id": "bad", "gold_modified": True})
+        _git(root, "add", "--", bad_rel)
+        (root / bad_rel).unlink()
+        for res in self._both(root):
+            self.assertFalse(res["ok"])
+            self.assertIn(bad_rel, res["tracked_missing_from_worktree"])
+            self.assertTrue(any(bad_rel in e and "absent from the work tree" in e for e in res["errors"]))
+
+    def test_candidate_deleted_from_index_but_in_head_is_not_snapshot(self) -> None:
+        root = self._repo()
+        _write(root, MANIFEST_REL, {"run_id": "a"})
+        bad_rel = "reports/bad_manifest.json"
+        _write(root, bad_rel, {"run_id": "bad", "gold_modified": True})
+        head = self._commit(root, MANIFEST_REL, bad_rel)
+        _git(root, "rm", "-q", "--", bad_rel)
+        local, strict = self._both(root)
+        self.assertTrue(local["ok"], local["errors"])
+        self.assertFalse(local["snapshot_verified"])
+        self.assertIsNone(local["snapshot_commit"])
+        self.assertEqual(local["git_head"], head)
+        self.assertTrue(any(bad_rel in w and "present in HEAD" in w for w in local["warnings"]))
+        self.assertFalse(strict["ok"])
+        self.assertTrue(any(bad_rel in e and "present in HEAD" in e for e in strict["errors"]))
+
+    def test_tracked_artifact_absent_and_declared_external_is_not_snapshot(self) -> None:
+        root = self._repo()
+        (root / "reports").mkdir()
+        (root / ART_REL).write_bytes(b"abc")
+        manifest = _artifact_manifest(b"abc", must_exist_in_git=False)
+        manifest["artifacts"][0]["external"] = True
+        _write(root, MANIFEST_REL, manifest)
+        self._commit(root, ART_REL, MANIFEST_REL)
+        (root / ART_REL).unlink()
+        local, strict = self._both(root)
+        self.assertTrue(local["ok"], local["errors"])
+        self.assertEqual(local["artifact_checks"][0]["status"], "external-unverified")
+        self.assertFalse(local["snapshot_verified"])
+        self.assertTrue(any(ART_REL in w and "absent from the work tree" in w for w in local["warnings"]))
+        self.assertFalse(strict["ok"])
+
+
+class TestNoGitEvidence(unittest.TestCase):
+    def test_without_git_index_snapshot_and_must_exist_in_git_are_unproven(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "reports").mkdir()
+            (root / ART_REL).write_bytes(b"abc")
+            _write(root, MANIFEST_REL, _artifact_manifest(b"abc", must_exist_in_git=False))
+            local = audit_manifests(root)
+            self.assertTrue(local["ok"], local["errors"])
+            self.assertEqual(local["evidence_mode"], "local-diagnostic")
+            self.assertFalse(local["snapshot_verified"])
+            self.assertIsNone(local["git_head"])
+            strict = audit_manifests(root, require_git_snapshot=True)
+            self.assertFalse(strict["ok"])
+            self.assertTrue(any("no git index available" in e for e in strict["errors"]))
+
+            _write(root, MANIFEST_REL, _artifact_manifest(b"abc", must_exist_in_git=True))
+            flagged = audit_manifests(root)
+            self.assertFalse(flagged["ok"])
+            self.assertTrue(any("no git index is available to prove it" in e for e in flagged["errors"]))
+
+    def test_simulated_tracked_list_reports_absent_candidates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root, MANIFEST_REL, {"run_id": "a"})
+            res = audit_manifests(
+                root, tracked_files=[MANIFEST_REL, "reports/gone_manifest.json", "docs/x.md"]
+            )
+            self.assertFalse(res["ok"])
+            self.assertEqual(
+                res["tracked_missing_from_worktree"], ["docs/x.md", "reports/gone_manifest.json"]
+            )
+            self.assertEqual(
+                [e for e in res["errors"] if "absent from the work tree" in e],
+                ["reports/gone_manifest.json: tracked but absent from the work tree; its "
+                 "staged/committed content was not audited (restore the file or stage its deletion)"],
+            )
 
 
 if __name__ == "__main__":
