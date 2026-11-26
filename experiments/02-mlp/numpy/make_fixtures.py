@@ -53,9 +53,17 @@ def _unique_triples(rng, count, w_lo, w_hi, thicknesses, d_lo, d_hi, exclude):
 
 
 def build(n_train=400, n_val=100, n_holdout=100, n_extrap=100):
+    for c in (n_train, n_val, n_holdout, n_extrap):
+        if isinstance(c, bool) or not isinstance(c, int) or c < 0:
+            raise ValueError("split counts must be integers >= 0")
     rng = np.random.default_rng(SEED)
     (w0, w1), _, (d0, d1) = DOMAIN["width_mm"], DOMAIN["thickness_mm"], DOMAIN["dividers"]
-    used = set()
+
+    # Edge triples are reserved before any draw so no split can contain them,
+    # whatever the counts. Default output is unchanged: no default draw hit them.
+    edge = [_row(w0, 12.0, 0), _row(w1, 12.0, 0), _row(w0, 25.0, 5), _row(w1, 25.0, 5),
+            _row(w0, 12.0, 5), _row(w1, 25.0, 0)]
+    used = {(r["width_mm"], r["thickness_mm"], r["dividers"]) for r in edge}
 
     def take(count, *args):
         rows = _unique_triples(rng, count, *args, exclude=used)
@@ -66,11 +74,9 @@ def build(n_train=400, n_val=100, n_holdout=100, n_extrap=100):
     train = take(n_train, w0, w1, THICKNESSES, d0, d1)
     val = take(n_val, w0, w1, THICKNESSES, d0, d1)
     holdout = take(n_holdout, w0, w1, THICKNESSES, d0, d1)
-    # Extrapolation: wider than the training range, reported separately.
+    # Extrapolation: wider than the training range (width axis only), reported separately.
     extrap = take(n_extrap, w1 + 0.5, w1 + 400.0, THICKNESSES, d0, d1)
 
-    edge = [_row(w0, 12.0, 0), _row(w1, 12.0, 0), _row(w0, 25.0, 5), _row(w1, 25.0, 5),
-            _row(w0, 12.0, 5), _row(w1, 25.0, 0)]
     # Edge case with exactly zero-ish margin is invalid, so listed below instead.
     invalid = [
         {"width_mm": 0.0, "thickness_mm": 18.0, "dividers": 1, "reason": "width zero"},

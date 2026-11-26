@@ -30,6 +30,12 @@ class TestPrimitives(unittest.TestCase):
     def test_mse(self):
         self.assertEqual(m.mse(np.array([[1.0], [3.0]]), np.array([[0.0], [1.0]])), 2.5)
 
+    def test_mse_multioutput_mean_over_all_elements(self):
+        # Denominator is N*out = 4, not N = 2 (hand-computed, independent of backward).
+        p = np.array([[1.0, 2.0], [3.0, 4.0]])
+        self.assertEqual(m.mse(p, np.zeros((2, 2))), 7.5)
+        np.testing.assert_array_equal(m.mse_grad(p, np.zeros((2, 2))), [[0.5, 1.0], [1.5, 2.0]])
+
     def test_mse_invalid(self):
         with self.assertRaises(ValueError):
             m.mse(np.zeros((2, 1)), np.zeros((3, 1)))
@@ -63,6 +69,24 @@ class TestManual(unittest.TestCase):
         self.net.sgd_step(g, 0.1)
         np.testing.assert_allclose(self.net.weights[0], [[0.6, -1.0]])
         np.testing.assert_allclose(self.net.biases[1], [-0.2])
+
+
+class TestManualMultiOutput(unittest.TestCase):
+    """Hand-computed linear 2-2 net: W = I, b = 0, x = [[1,2],[3,4]], y = 0.
+
+    y_pred = x; L = (1+4+9+16)/4 = 7.5; dL/dy_pred = x/2;
+    dW = x^T (x/2) = [[5,7],[7,10]]; db = column sums of x/2 = [2,3].
+    """
+
+    def test_forward_loss_grads(self):
+        net = m.MLP([2, 2])
+        net.weights[0][:] = np.eye(2)
+        net.biases[0][:] = 0.0
+        x = np.array([[1.0, 2.0], [3.0, 4.0]])
+        loss, g = net.loss_and_grads(x, np.zeros((2, 2)))
+        self.assertEqual(loss, 7.5)
+        np.testing.assert_allclose(g[0], [[5.0, 7.0], [7.0, 10.0]], rtol=1e-15)
+        np.testing.assert_allclose(g[1], [2.0, 3.0], rtol=1e-15)
 
 
 class TestFiniteDifference(unittest.TestCase):
@@ -145,6 +169,50 @@ class TestTraining(unittest.TestCase):
         _, g2 = ref2.loss_and_grads(x[:bs], y[:bs])
         self.assertFalse(np.allclose(g[0], g2[0]))
 
+    def test_minibatch_xy_pairing_every_step(self):
+        # Distinct labels per row; every consumed batch must keep (x_i, y_i) together.
+        def label(x):
+            return np.column_stack([3.0 * x[:, 0] + 7.0, -2.0 * x[:, 1] + 1.0])
+
+        pairs = []
+
+        class Spy(m.MLP):
+            def loss_and_grads(self, xb, yb):
+                pairs.append((np.array(xb, copy=True), np.array(yb, copy=True)))
+                return super().loss_and_grads(xb, yb)
+
+        n = 10
+        x = np.column_stack([np.arange(n, dtype=float), 10.0 * np.arange(n) - 5.0])
+        Spy([2, 4, 2]).fit(x, label(x), lr=1e-6, steps=12, batch_size=3, seed=5)
+        self.assertEqual(len(pairs), 12)
+        for step, (xb, yb) in enumerate(pairs):
+            with self.subTest(step=step):
+                self.assertEqual(xb.shape, (3, 2))
+                np.testing.assert_array_equal(yb, label(xb))
+
+    def test_minibatch_multistep_reference(self):
+        # Independent replay of the documented sampler: rng(seed).choice per step,
+        # no replacement, x[idx] paired with y[idx], plain SGD after each loss.
+        n, bs, seed, lr, steps = 12, 4, 11, 0.02, 6
+        data = np.random.default_rng(0)
+        x = data.normal(size=(n, 2))
+        y = np.column_stack([3.0 * x[:, 0] + 7.0, x[:, 1] - 2.0 * x[:, 0]])
+        net = m.MLP([2, 5, 2])
+        hist = net.fit(x, y, lr=lr, steps=steps, batch_size=bs, seed=seed)
+
+        ref = m.MLP([2, 5, 2])
+        sampler = np.random.default_rng(seed)
+        want = []
+        for _ in range(steps):
+            idx = sampler.choice(n, size=bs, replace=False)
+            loss, g = ref.loss_and_grads(x[idx], y[idx])
+            for p, gi in zip(ref.params, g):
+                p -= lr * gi
+            want.append(loss)
+        np.testing.assert_allclose(hist, want, rtol=1e-12, atol=0.0)
+        for got, exp in zip(net.params, ref.params):
+            np.testing.assert_allclose(got, exp, rtol=1e-12, atol=1e-15)
+
     def test_invalid_inputs(self):
         net = m.MLP([2, 3, 1])
         with self.assertRaises(ValueError):
@@ -170,6 +238,42 @@ class TestTraining(unittest.TestCase):
                 net.fit(np.ones((4, 2)), y, lr=0.1, steps=2)
             for b, p in zip(before, net.params):
                 np.testing.assert_array_equal(b, p)
+
+    def test_fit_rejects_non_finite_outside_sampled_batch(self):
+        # The bad row is never drawn in the single step, so only the up-front
+        # validation of the whole x/y can reject it.
+        n, bs, seed = 10, 3, 5
+        idx = set(np.random.default_rng(seed).choice(n, size=bs, replace=False).tolist())
+        bad_row = min(set(range(n)) - idx)
+        for which in ("x", "y"):
+            for bad in (np.nan, np.inf, -np.inf):
+                with self.subTest(which=which, bad=bad):
+                    net = m.MLP([1, 3, 1])
+                    before = [p.copy() for p in net.params]
+                    x = np.linspace(-1, 1, n).reshape(-1, 1)
+                    y = x.copy()
+                    (x if which == "x" else y)[bad_row, 0] = bad
+                    with self.assertRaises(ValueError):
+                        net.fit(x, y, lr=0.1, steps=1, batch_size=bs, seed=seed)
+                    for b, p in zip(before, net.params):
+                        np.testing.assert_array_equal(b, p)
+
+    def test_loss_and_grads_rejects_non_finite_y(self):
+        net = m.MLP([2, 3, 1])
+        for bad in (np.nan, np.inf):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                net.loss_and_grads(np.ones((2, 2)), np.array([[0.0], [bad]]))
+
+    def test_sgd_step_overflow_is_atomic(self):
+        # Finite grads and lr whose product overflows: reject, change nothing.
+        net = m.MLP([1, 1])
+        net.weights[0][:] = 1.0
+        net.biases[0][:] = 0.0
+        before = [p.copy() for p in net.params]
+        with self.assertRaises(ValueError):
+            net.sgd_step([np.array([[1.0]]), np.array([1e308])], 2.0)
+        for b, p in zip(before, net.params):
+            np.testing.assert_array_equal(b, p)
 
     def test_sgd_step_validates_grads_before_mutating(self):
         net = m.MLP([2, 3, 1])
@@ -321,6 +425,41 @@ class TestFixtures(unittest.TestCase):
         self.assertEqual({r["thickness_mm"] for r in train}, set(make_fixtures.THICKNESSES))
         for r in self.fx["extrapolation"]:
             self.assertLessEqual(r["width_mm"], DOMAIN["width_mm"][1] + 400.0)
+
+    def test_sampling_grid_and_extrapolation_axis(self):
+        # All drawn splits use the declared grid; extrapolation leaves only width.
+        w1 = DOMAIN["width_mm"][1]
+        for name in self.SPLITS:
+            for r in self.fx[name]:
+                with self.subTest(split=name, row=r):
+                    self.assertIn(r["thickness_mm"], make_fixtures.THICKNESSES)
+                    self.assertIs(type(r["dividers"]), int)
+                    self.assertIn(r["dividers"], range(0, 6))
+                    self.assertEqual(r["width_mm"] * 2, int(r["width_mm"] * 2))  # 0.5 mm grid
+        extrap = self.fx["extrapolation"]
+        for r in extrap:
+            self.assertGreater(r["width_mm"], w1)
+            self.assertTrue(in_domain(w1, r["thickness_mm"], r["dividers"]), r)
+        self.assertEqual({r["thickness_mm"] for r in extrap}, set(make_fixtures.THICKNESSES))
+        self.assertEqual({r["dividers"] for r in extrap}, set(range(0, 6)))
+
+    def test_custom_counts_keep_edge_cases_disjoint(self):
+        # Reproduced in REV11-R2: n_train=8000 used to draw (400.0, 25.0, 5) into train.
+        fx = make_fixtures.build(n_train=8000)
+        self.assertEqual(len(fx["train"]), 8000)
+        edge = {self.key(r) for r in fx["edge_cases"]}
+        self.assertEqual(len(edge), 6)
+        sets = {n: {self.key(r) for r in fx[n]} for n in self.SPLITS}
+        for n, s in sets.items():
+            self.assertFalse(edge & s, n)
+        for i, a in enumerate(self.SPLITS):
+            for b in self.SPLITS[i + 1:]:
+                self.assertFalse(sets[a] & sets[b], (a, b))
+
+    def test_invalid_counts_rejected(self):
+        for kwargs in ({"n_train": -1}, {"n_val": 1.5}, {"n_holdout": True}, {"n_extrap": "1"}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                make_fixtures.build(**kwargs)
 
     def test_invalid_list_contents(self):
         reasons = [r["reason"] for r in self.fx["invalid"]]

@@ -102,6 +102,8 @@ class MLP:
     def loss_and_grads(self, x, y_true):
         y_pred, cache = self.forward(x, return_cache=True)
         y_true = np.asarray(y_true, dtype=np.float64)
+        if not np.all(np.isfinite(y_true)):
+            raise ValueError("y contains NaN/inf")
         return mse(y_pred, y_true), self.backward(cache, y_pred, y_true)
 
     def sgd_step(self, grads, lr: float) -> None:
@@ -111,17 +113,22 @@ class MLP:
         grads = list(grads)
         if len(grads) != len(params):
             raise ValueError(f"expected {len(params)} gradients, got {len(grads)}")
-        checked = []
-        # Validate everything first so an invalid call leaves the model untouched.
+        updated = []
+        # Validate inputs and candidate results first so an invalid call
+        # (including overflow of finite inputs) leaves the model untouched.
         for p, g in zip(params, grads):
             g = np.asarray(g, dtype=np.float64)
             if g.shape != p.shape:
                 raise ValueError(f"gradient shape {g.shape} != parameter shape {p.shape}")
             if not np.all(np.isfinite(g)):
                 raise ValueError("gradient contains NaN/inf")
-            checked.append(g)
-        for p, g in zip(params, checked):
-            p -= lr * g  # in place: params are the live arrays
+            with np.errstate(over="ignore", invalid="ignore"):
+                new = p - lr * g
+            if not np.all(np.isfinite(new)):
+                raise ValueError("SGD update overflows to NaN/inf")
+            updated.append(new)
+        for p, new in zip(params, updated):
+            p[...] = new  # in place: params are the live arrays
 
     def fit(self, x, y, lr: float, steps: int, batch_size: int | None = None, seed: int = DEFAULT_SEED):
         """Plain SGD; full batch if batch_size is None. Returns loss history per step."""
