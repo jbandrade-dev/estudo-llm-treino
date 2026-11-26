@@ -22,22 +22,35 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import sys
 from typing import Iterable
 
 from .hypotheses import (
     DEFAULT_MAX_DEFLECTION_TO_SPAN_RATIO,
     DEFAULT_MAX_SLOPE_RAD,
     DEFAULT_MIN_SLENDERNESS_RATIO,
+    MIN_INTERIOR_QUERY_XI,
     DomainValidationError,
     ValidityReport,
+    is_resolvable_query,
     validate_physical_parameters,
 )
 
 
-def _require_finite_result(value: float, name: str) -> float:
+def _require_finite_result(value: float, name: str, *, nonzero: bool = False) -> float:
+    """Reject non-finite results and, when the exact value is nonzero, false zeros.
+
+    nonzero=True means every exact factor is nonzero, so a result below the smallest
+    normal float64 can only come from underflow (backstop for the numerical envelope).
+    """
     if not math.isfinite(value):
         raise DomainValidationError(
             f"{name} evaluated to non-finite {value!r}; outside the float64 reference envelope."
+        )
+    if nonzero and abs(value) < sys.float_info.min:
+        raise DomainValidationError(
+            f"{name} evaluated to {value!r} although its exact value is nonzero "
+            "(float64 underflow); outside the numerical reference envelope."
         )
     return value
 
@@ -306,6 +319,7 @@ class EulerBernoulliOracle:
         )
         self._spec = spec
         self._regime_enforced = enforce_physical_regime
+        self._loaded = spec.distributed_load_n_per_m != 0.0
         self._scales = self._compute_scales(spec)
 
     @staticmethod
@@ -314,6 +328,7 @@ class EulerBernoulliOracle:
         ei = spec.flexural_rigidity_nm2
         q = spec.distributed_load_n_per_m
         abs_q = abs(q)
+        loaded = abs_q > 0.0
         signed_w = (q * (span**4)) / ei
         abs_w = (abs_q * (span**4)) / ei
         scales = BeamScales(
@@ -329,7 +344,7 @@ class EulerBernoulliOracle:
             load_scale_n_per_m=abs_q,
         )
         for name, value in vars(scales).items():
-            _require_finite_result(value, name)
+            _require_finite_result(value, name, nonzero=loaded or name == "length_scale_m")
         return scales
 
     @property
@@ -355,7 +370,16 @@ class EulerBernoulliOracle:
             raise DomainValidationError(
                 f"Coordinate x_m={val!r} lies outside beam domain [0, {self._spec.length_m}]."
             )
+        if not is_resolvable_query(val, self._spec.length_m):
+            raise DomainValidationError(
+                f"Coordinate x_m={val!r} has x/L below {MIN_INTERIOR_QUERY_XI:g}; outside the "
+                "numerical reference envelope (would underflow)."
+            )
         return val
+
+    def _interior(self, x: float) -> bool:
+        """True when q != 0 and 0 < x < L, i.e. w, w'' and M are exactly nonzero."""
+        return self._loaded and 0.0 < x < self._spec.length_m
 
     def to_dimensionless_x(self, x_m: float) -> float:
         """Map physical coordinate x in [0, L] to xi = x / L in [0, 1]."""
@@ -385,6 +409,7 @@ class EulerBernoulliOracle:
         return _require_finite_result(
             (self._spec.distributed_load_n_per_m * x * u * (span * span + x * u)) / (24.0 * ei),
             "deflection",
+            nonzero=self._interior(x),
         )
 
     def deflection_expanded_form(self, x_m: float) -> float:
@@ -412,6 +437,7 @@ class EulerBernoulliOracle:
             (self._spec.distributed_load_n_per_m * s * (4.0 * s * s - 3.0 * span * span))
             / (24.0 * ei),
             "slope",
+            nonzero=self._loaded and s != 0.0,
         )
 
     def curvature(self, x_m: float) -> float:
@@ -422,6 +448,7 @@ class EulerBernoulliOracle:
         return _require_finite_result(
             -(self._spec.distributed_load_n_per_m * x * (span - x)) / (2.0 * ei),
             "curvature",
+            nonzero=self._interior(x),
         )
 
     def third_derivative(self, x_m: float) -> float:
@@ -429,9 +456,11 @@ class EulerBernoulliOracle:
         x = self._validate_x(x_m)
         span = self._spec.length_m
         ei = self._spec.flexural_rigidity_nm2
+        s = x - 0.5 * span
         return _require_finite_result(
-            (self._spec.distributed_load_n_per_m * (x - 0.5 * span)) / ei,
+            (self._spec.distributed_load_n_per_m * s) / ei,
             "third_derivative",
+            nonzero=self._loaded and s != 0.0,
         )
 
     def fourth_derivative(self, x_m: float) -> float:
@@ -440,6 +469,7 @@ class EulerBernoulliOracle:
         return _require_finite_result(
             self._spec.distributed_load_n_per_m / self._spec.flexural_rigidity_nm2,
             "fourth_derivative",
+            nonzero=self._loaded,
         )
 
     def bending_moment(self, x_m: float) -> float:
@@ -448,14 +478,17 @@ class EulerBernoulliOracle:
         return _require_finite_result(
             0.5 * self._spec.distributed_load_n_per_m * x * (self._spec.length_m - x),
             "bending_moment",
+            nonzero=self._interior(x),
         )
 
     def shear_force(self, x_m: float) -> float:
         """Shear force V(x) = -E*I*w'''(x) = q*(L/2 - x) in N."""
         x = self._validate_x(x_m)
+        arm = 0.5 * self._spec.length_m - x
         return _require_finite_result(
-            self._spec.distributed_load_n_per_m * (0.5 * self._spec.length_m - x),
+            self._spec.distributed_load_n_per_m * arm,
             "shear_force",
+            nonzero=self._loaded and arm != 0.0,
         )
 
     def ode_residual(self, x_m: float) -> float:
@@ -472,6 +505,7 @@ class EulerBernoulliOracle:
             (5.0 * self._spec.distributed_load_n_per_m * (self._spec.length_m**4))
             / (384.0 * self._spec.flexural_rigidity_nm2),
             "max_deflection_m",
+            nonzero=self._loaded,
         )
 
     def max_bending_moment_nm(self) -> float:
@@ -479,6 +513,7 @@ class EulerBernoulliOracle:
         return _require_finite_result(
             (self._spec.distributed_load_n_per_m * (self._spec.length_m**2)) / 8.0,
             "max_bending_moment_nm",
+            nonzero=self._loaded,
         )
 
     def end_slope_rad(self) -> float:
@@ -487,6 +522,7 @@ class EulerBernoulliOracle:
             (self._spec.distributed_load_n_per_m * (self._spec.length_m**3))
             / (24.0 * self._spec.flexural_rigidity_nm2),
             "end_slope_rad",
+            nonzero=self._loaded,
         )
 
     def support_reactions_n(self) -> tuple[float, float]:
@@ -498,6 +534,7 @@ class EulerBernoulliOracle:
         reaction = _require_finite_result(
             0.5 * self._spec.distributed_load_n_per_m * self._spec.length_m,
             "support_reaction",
+            nonzero=self._loaded,
         )
         return (reaction, reaction)
 
@@ -508,6 +545,7 @@ class EulerBernoulliOracle:
         return _require_finite_result(
             (q * q * (span**5)) / (240.0 * self._spec.flexural_rigidity_nm2),
             "strain_energy_j",
+            nonzero=self._loaded,
         )
 
     def evaluate_at(self, x_m: float) -> BeamEvaluation:

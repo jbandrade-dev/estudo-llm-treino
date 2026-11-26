@@ -11,15 +11,20 @@ from `euler_bernoulli.py`. They provide three independent checks:
 
 Spec-based solvers apply the same fail-closed admissibility contract as the oracle
 (require_admissible_spec): blocked materials and numerically invalid specs raise.
+Inside the numerical envelope no result can underflow; an exactly-nonzero value that
+nevertheless evaluates below the smallest normal float64 raises instead of returning
+a false zero.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import sys
 from typing import Callable
 
 from .euler_bernoulli import BeamSpec, require_admissible_spec
+from .hypotheses import MIN_INTERIOR_QUERY_XI, DomainValidationError, is_resolvable_query
 
 
 def _require_int_at_least(value: object, name: str, minimum: int) -> int:
@@ -37,7 +42,20 @@ def _require_x_in_span(x_m: object, span: float) -> float:
         or x_m > span
     ):
         raise ValueError(f"x_m={x_m!r} must be finite and inside [0, {span}].")
+    if not is_resolvable_query(x_m, span):
+        raise ValueError(
+            f"x_m={x_m!r} has x/L below {MIN_INTERIOR_QUERY_XI:g}; outside the numerical envelope."
+        )
     return float(x_m)
+
+
+def _require_resolved(value: float, name: str, *, nonzero: bool) -> float:
+    """Reject non-finite results and false zeros (exact value nonzero, float64 underflow)."""
+    if not math.isfinite(value) or (nonzero and abs(value) < sys.float_info.min):
+        raise DomainValidationError(
+            f"{name} evaluated to {value!r}; outside the float64 numerical reference envelope."
+        )
+    return value
 
 
 def _require_finite_step(step: object) -> float:
@@ -90,7 +108,9 @@ def navier_fourier_deflection(
     for k in range(num_odd_terms):
         n = 2 * k + 1
         total += math.sin(n * math.pi * x_m / span) / (n**5)
-    return prefactor * total
+    interior = spec.distributed_load_n_per_m != 0.0 and 0.0 < x_m < span
+    _require_resolved(prefactor, "navier deflection prefactor", nonzero=spec.distributed_load_n_per_m != 0.0)
+    return _require_resolved(prefactor * total, "navier_fourier_deflection", nonzero=interior)
 
 
 def navier_fourier_curvature(
@@ -112,7 +132,9 @@ def navier_fourier_curvature(
     for k in range(num_odd_terms):
         n = 2 * k + 1
         total += math.sin(n * math.pi * x_m / span) / (n**3)
-    return prefactor * total
+    interior = spec.distributed_load_n_per_m != 0.0 and 0.0 < x_m < span
+    _require_resolved(prefactor, "navier curvature prefactor", nonzero=spec.distributed_load_n_per_m != 0.0)
+    return _require_resolved(prefactor * total, "navier_fourier_curvature", nonzero=interior)
 
 
 def _solve_tridiagonal(
@@ -199,6 +221,11 @@ def solve_bvp_finite_difference(
     deflection_nodes = _solve_poisson_dirichlet_zero(curvature_interior, step_h)
     if not all(math.isfinite(v) for v in (*moment_nodes, *deflection_nodes)):
         raise ValueError("Finite-difference solution is non-finite (float64 overflow).")
+    if spec.distributed_load_n_per_m != 0.0:
+        # Interior M and w are exactly nonzero for q != 0: reject underflowed nodes.
+        for label, nodes in (("moment", moment_nodes), ("deflection", deflection_nodes)):
+            for i in range(1, num_intervals):
+                _require_resolved(nodes[i], f"finite-difference {label}[{i}]", nonzero=True)
 
     return FiniteDifferenceBVPResult(
         x_m=x_nodes,

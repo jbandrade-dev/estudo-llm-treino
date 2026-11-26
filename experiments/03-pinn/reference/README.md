@@ -52,6 +52,13 @@ Casos fora das hipóteses físicas são explicitamente classificados como `BLOCK
 - **Escopo das heurísticas**: $L/h \ge 10$ e os limites de deflexão/rotação são heurísticas do modelo; não há verificação de tensão, escoamento, flambagem/estabilidade, resistência ou ligações. `VALID` não prova nenhuma dessas propriedades.
 - Carga negativa é admitida matematicamente e exige apoios bilaterais idealizados (reação negativa); um rolete unilateral sem ancoragem não é representado.
 
+### Envelope numérico float64 explícito (revisão REV13-R2)
+
+- Toda magnitude não nula entre $L$, $E$, $I$, $EI$, $|q|$, $b$, $h$ deve estar em `[NUMERICAL_ENVELOPE_MIN, NUMERICAL_ENVELOPE_MAX] = [1e-30, 1e30]` (unidades SI; $q = \pm 0$ é admitido). Fora disso: `NUMERICAL_DOMAIN_VIOLATION` (não removível). Dentro do envelope, o pior produto intermediário (≈ $q^2 L^5$ contra $384\,\pi^5 EI$) fica em ≈ $10^{\pm 250}$, longe de overflow e de underflow normal; assim, nem oráculo nem Navier/BVP podem gerar `inf` ou falso zero. Exemplo bloqueado: `BeamSpec(1, 7e305, 1, 1e150)` (antes `max_deflection_m()` e Navier retornavam `0.0`). É um envelope numérico, não uma afirmação de plausibilidade física.
+- O validador verifica também as mesmas expressões usadas pelo oráculo e pelos solvers (incluindo $384EI$, $24EI$, $240EI$, $\pi^5 EI$, $\pi^3 EI$), como defesa em profundidade.
+- Consultas pontuais exigem $x = 0$ ou $x/L \ge$ `MIN_INTERIOR_QUERY_XI` $= 10^{-100}$. Como salvaguarda final, qualquer saída cujo valor exato é não nulo (p.ex. $w$, $w''$, $M$ em $(0, L)$ com $q \ne 0$) e que resulte abaixo do menor float64 normal levanta `DomainValidationError` em vez de retornar zero.
+- `build_separated_grids` exige $L$ no envelope e reverifica as malhas **físicas** após $x = \xi L$: pontos estritamente em $(0, L)$, sem duplicatas, e separação colocação/avaliação $\ge \tfrac12 \cdot$ separação em $\xi$ $\cdot L$ (`GridBundle.min_separation_x_m`).
+
 ## Separação entre Collocation e Avaliação (`grids.py`)
 
 - **Pontos de colocação (`collocation_xi`)**: estritamente no interior $(0, 1)$ (estratégias `uniform_interior`, `chebyshev_interior`, `stratified_seeded`).
@@ -65,10 +72,15 @@ Casos fora das hipóteses físicas são explicitamente classificados como `BLOCK
 
 - `relative_l2_error` é a norma euclidiana **discreta e não ponderada** nos pontos fornecidos (não é a norma $L^2$ integral em malhas não uniformes, que exigiria pesos de quadratura). Usa `math.hypot` escalado; overflow, underflow silencioso de erro não nulo e resultados não finitos levantam `ValueError`.
 - `peak_magnitude_relative_error` (alias legado `max_deflection_relative_error`) compara apenas magnitudes de pico: é insensível a sinal/posição (predição invertida dá 0 com L2 relativo 2) e não deve ser usada como gate isolado.
+- Política única de razões (`_finite_ratio`) em todas as métricas, inclusive `normalized_residual_norms` (por elemento e RMS) e `boundary_violation_metrics`: operandos não finitos, escala $\le 0$, overflow e qualquer resultado não nulo abaixo do menor float64 normal (zero ou subnormal) levantam `ValueError`; numerador exatamente zero retorna 0. Escalas de `BeamScales` precisam ser 0 (normalização indefinida → `None`, caso $q = 0$) ou float normal $> 0$.
 
 ## Fixtures (`fixtures.py`)
 
-O loader é fail-closed: JSON estrito (sem `NaN`/`Infinity`, sem chaves duplicadas), conjuntos exatos de chaves, números finitos tipados, enum de split (`in_domain`, `ood_parametric`, `edge_case`), `case_id` único, fingerprint de parâmetros físicos canonicalizados (12 dígitos significativos, excluindo id/notas/material) único entre os casos válidos, metadados de malha validados e coerência de cada caso com o validador de domínio. O formato continua provisório e local; não antecipa schemas de outras issues.
+O loader é fail-closed: JSON estrito (sem `NaN`/`Infinity`, sem chaves duplicadas), conjuntos exatos de chaves, números finitos tipados, enum de split (`in_domain`, `ood_parametric`, `edge_case`), `case_id` único, identidade física única entre os casos válidos, metadados de malha validados e coerência de cada caso com o validador de domínio. O formato continua provisório e local; não antecipa schemas de outras issues.
+
+- **Identidade física da tarefa (REV13-R2-2)**: a resposta Euler–Bernoulli depende só de $(L, EI, q)$. Dois casos válidos são duplicatas se $L$, $E \cdot I$ e $q$ coincidem com `PHYSICAL_IDENTITY_REL_TOL = 1e-12` (comparação por tolerância, sem efeito de arredondamento de dígitos; $+0{,}0 \equiv -0{,}0$), em qualquer split. Atributos não determinantes (`case_id`, split, notas, material, `width_m`, `height_m`, `section_type`) são ignorados: seção retangular implícita/explícita, `generic_prismatic`, carga $\pm 0$ e troca $E/I$ com mesmo produto não escondem duplicatas. `physical_parameter_fingerprint` é o SHA-256 de $(L, EI, q)$ canonicalizados (12 dígitos, zero sem sinal). Isso é distinto do colapso adimensional universal em $\hat w(\xi)$, que é limitação científica do desenho dos splits, não duplicata.
+- **SI e sinais exatos (REV13-R2-5)**: `units` deve ser exatamente `FIXTURE_SI_UNITS` (`m`, `Pa`, `m^4`, `N/m`, `rad`, `m^-1`, `N*m`, `N`, `J`) e `sign_convention` exatamente a convenção declarada; qualquer outro rótulo é rejeitado (os campos numéricos são lidos como SI).
+- **Expectativas sem ground truth circular**: cada `expected` é recalculado em aritmética racional exata (`fractions.Fraction`) por `exact_rational_expected_summaries`, implementação independente do oráculo (sem código compartilhado nem arredondamento float64): $|q|L^4/EI$, $5qL^4/(384EI)$, $w(L/4) = 57qL^4/(6144EI)$, $qL^3/(24EI)$, $qL^2/8$, $qL/2$, $-qL^2/(8EI)$, $q^2L^5/(240EI)$. Exige igualdade com tolerância relativa $10^{-12}$ (zero exato quando o valor exato é zero). O oráculo float64 continua sendo testado contra a fixture.
 
 ## Estênceis independentes
 

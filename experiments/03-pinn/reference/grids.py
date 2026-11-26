@@ -20,6 +20,7 @@ import random
 from typing import Any, Mapping, Sequence
 
 from .euler_bernoulli import BeamSpec
+from .hypotheses import NUMERICAL_ENVELOPE_MAX, NUMERICAL_ENVELOPE_MIN, is_within_numerical_envelope
 
 
 DEFAULT_GRID_SEED = 3407
@@ -77,6 +78,8 @@ class GridBundle:
     evaluation_x_m: tuple[float, ...]
     min_separation_xi: float
     sha256_fingerprint: str
+    # Observed physical separation between collocation and evaluation points after x = xi * L.
+    min_separation_x_m: float
 
 
 def uniform_interior_xi(num_points: int) -> tuple[float, ...]:
@@ -214,9 +217,19 @@ def build_separated_grids(
     seed: int = DEFAULT_GRID_SEED,
     min_separation_xi: float = DEFAULT_MIN_SEPARATION_XI,
 ) -> GridBundle:
-    """Construct verified, strictly separated collocation, boundary, and eval grids."""
-    if spec.length_m <= 0.0 or not math.isfinite(spec.length_m):
-        raise ValueError(f"spec.length_m must be finite and > 0 (got {spec.length_m!r}).")
+    """Construct verified, strictly separated collocation, boundary, and eval grids.
+
+    The length must lie in the numerical envelope, and the separation guarantees are
+    re-verified on the PHYSICAL grids after the x = xi * L mapping: every point strictly
+    inside (0, L), no duplicate physical points, and collocation/evaluation separation
+    of at least half the observed xi separation times L (rounding margin).
+    """
+    span = spec.length_m
+    if not is_within_numerical_envelope(span) or not span > 0.0:
+        raise ValueError(
+            f"spec.length_m must be finite, > 0 and within the numerical envelope "
+            f"[{NUMERICAL_ENVELOPE_MIN:g}, {NUMERICAL_ENVELOPE_MAX:g}] m (got {span!r})."
+        )
 
     collocation_xi, evaluation_xi = _generate_xi_grids(
         n_collocation=n_collocation,
@@ -233,10 +246,10 @@ def build_separated_grids(
     )
 
     boundary_xi = (0.0, 1.0)
-    span = spec.length_m
     collocation_x = tuple(xi * span for xi in collocation_xi)
     boundary_x = (0.0, span)
     evaluation_x = tuple(xi * span for xi in evaluation_xi)
+    observed_sep_x = _verify_physical_grids(collocation_x, evaluation_x, span, observed_sep)
     fingerprint = _fingerprint_grids(collocation_xi, boundary_xi, evaluation_xi)
 
     return GridBundle(
@@ -253,7 +266,31 @@ def build_separated_grids(
         evaluation_x_m=evaluation_x,
         min_separation_xi=observed_sep,
         sha256_fingerprint=fingerprint,
+        min_separation_x_m=observed_sep_x,
     )
+
+
+def _verify_physical_grids(
+    collocation_x: tuple[float, ...],
+    evaluation_x: tuple[float, ...],
+    span: float,
+    observed_sep_xi: float,
+) -> float:
+    """Re-check interior placement, uniqueness, and separation after mapping to [0, L]."""
+    for label, points in (("collocation_x_m", collocation_x), ("evaluation_x_m", evaluation_x)):
+        for idx, x in enumerate(points):
+            if not (math.isfinite(x) and 0.0 < x < span):
+                raise ValueError(f"{label}[{idx}] = {x!r} is not strictly inside (0, {span!r}).")
+        if len(set(points)) != len(points):
+            raise ValueError(f"{label} contains duplicate physical points after x = xi * L.")
+    sep_x = min_grid_separation(collocation_x, evaluation_x)
+    required = 0.5 * observed_sep_xi * span
+    if not (sep_x > 0.0 and sep_x >= required):
+        raise ValueError(
+            f"Physical grids are not separated after mapping: min |x_c - x_e| = {sep_x!r} m "
+            f"(required >= {required!r} m)."
+        )
+    return sep_x
 
 
 def validate_grid_config(config: Mapping[str, Any]) -> dict[str, Any]:

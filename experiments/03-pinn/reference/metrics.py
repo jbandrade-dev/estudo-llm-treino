@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import sys
 from typing import Sequence
 
 from .euler_bernoulli import BeamScales
@@ -57,14 +58,23 @@ def _finite_differences(predicted: Sequence[float], reference: Sequence[float]) 
 
 
 def _finite_ratio(numerator: float, denominator: float, label: str) -> float:
-    """numerator / denominator, rejecting overflow and silent underflow to zero."""
+    """numerator / denominator under one documented policy for every metric ratio.
+
+    Rejects (ValueError) non-finite operands, a non-positive denominator, overflow, and
+    any nonzero result below the smallest normal float64 (underflow to 0.0 or to a
+    precision-losing subnormal). An exactly-zero numerator returns exactly 0.0.
+    """
     if not math.isfinite(numerator) or not math.isfinite(denominator):
         raise ValueError(f"{label}: norm overflows float64 (outside supported range).")
+    if not denominator > 0.0:
+        raise ValueError(f"{label}: normalization scale must be > 0 (got {denominator!r}).")
     ratio = numerator / denominator
     if not math.isfinite(ratio):
         raise ValueError(f"{label}: ratio overflows float64 (outside supported range).")
-    if ratio == 0.0 and numerator != 0.0:
-        raise ValueError(f"{label}: nonzero error underflows to 0.0 (outside supported range).")
+    if numerator != 0.0 and abs(ratio) < sys.float_info.min:
+        raise ValueError(
+            f"{label}: nonzero value underflows to {ratio!r} (outside supported range)."
+        )
     return ratio
 
 
@@ -124,28 +134,46 @@ def normalized_residual_norms(
     residuals_n_per_m: Sequence[float],
     distributed_load_n_per_m: float,
 ) -> NormalizedResidualMetrics:
-    """Compute RMS L2 and Linf norms of (E*I*w'''' - q) / |q|."""
+    """Compute RMS L2 and Linf norms of (E*I*w'''' - q) / |q|.
+
+    Every ratio follows the _finite_ratio policy: a nonzero residual whose normalized
+    value (or RMS) overflows or underflows below the smallest normal float64 raises
+    ValueError instead of being reported as 0 or inf.
+    """
     if len(residuals_n_per_m) == 0:
         raise ValueError("residuals_n_per_m must not be empty.")
-    if not math.isfinite(distributed_load_n_per_m) or distributed_load_n_per_m == 0.0:
+    if (
+        isinstance(distributed_load_n_per_m, bool)
+        or not isinstance(distributed_load_n_per_m, (int, float))
+        or not math.isfinite(distributed_load_n_per_m)
+        or distributed_load_n_per_m == 0.0
+    ):
         raise ValueError(
             "distributed_load_n_per_m must be finite and non-zero for normalization."
         )
     abs_q = abs(distributed_load_n_per_m)
     normed = []
     for idx, res in enumerate(residuals_n_per_m):
-        if not math.isfinite(res):
+        if isinstance(res, bool) or not isinstance(res, (int, float)) or not math.isfinite(res):
             raise ValueError(f"Non-finite residual at index {idx}: {res!r}.")
-        value = res / abs_q
-        if not math.isfinite(value):
-            raise ValueError(f"Normalized residual overflows float64 at index {idx}.")
-        normed.append(value)
+        normed.append(_finite_ratio(res, abs_q, f"normalized residual[{idx}]"))
     # Scaled norm: avoids overflow/underflow of the sum of squares.
-    rms_l2 = math.hypot(*normed) / math.sqrt(len(normed))
-    if not math.isfinite(rms_l2):
-        raise ValueError("Residual RMS norm overflows float64 (outside supported range).")
+    rms_l2 = _finite_ratio(math.hypot(*normed), math.sqrt(len(normed)), "residual RMS")
     linf = max(abs(v) for v in normed)
     return NormalizedResidualMetrics(rms_l2=rms_l2, linf=linf)
+
+
+def _normalization_scale(value: object, name: str) -> float | None:
+    """Validate a BeamScales normalization entry: exactly 0 (undefined) or normal > 0."""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0.0
+        or (value != 0.0 and value < sys.float_info.min)
+    ):
+        raise ValueError(f"scales.{name} must be 0 or a finite normal float > 0 (got {value!r}).")
+    return None if value == 0.0 else float(value)
 
 
 def boundary_violation_metrics(
@@ -156,14 +184,22 @@ def boundary_violation_metrics(
     w2_right_inv_m: float,
     scales: BeamScales,
 ) -> BoundaryViolationMetrics:
-    """Evaluate absolute and scale-normalized boundary condition residuals."""
+    """Evaluate absolute and scale-normalized boundary condition residuals.
+
+    Normalized values are None when the corresponding scale is zero (q = 0); otherwise
+    they follow the _finite_ratio policy (overflow/underflow raise ValueError).
+    """
+    if not isinstance(scales, BeamScales):
+        raise TypeError(f"scales must be BeamScales (got {type(scales).__name__}).")
+    w_scale = _normalization_scale(scales.deflection_scale_m, "deflection_scale_m")
+    w2_scale = _normalization_scale(scales.curvature_scale_inv_m, "curvature_scale_inv_m")
     for name, val in (
         ("w_left_m", w_left_m),
         ("w_right_m", w_right_m),
         ("w2_left_inv_m", w2_left_inv_m),
         ("w2_right_inv_m", w2_right_inv_m),
     ):
-        if not math.isfinite(val):
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
             raise ValueError(f"{name} must be finite (got {val!r}).")
 
     w0_abs = abs(w_left_m)
@@ -172,13 +208,13 @@ def boundary_violation_metrics(
     w2_L_abs = abs(w2_right_inv_m)
 
     w_norm = (
-        max(w0_abs, wL_abs) / scales.deflection_scale_m
-        if scales.deflection_scale_m > 0.0
+        _finite_ratio(max(w0_abs, wL_abs), w_scale, "deflection boundary violation")
+        if w_scale is not None
         else None
     )
     w2_norm = (
-        max(w2_0_abs, w2_L_abs) / scales.curvature_scale_inv_m
-        if scales.curvature_scale_inv_m > 0.0
+        _finite_ratio(max(w2_0_abs, w2_L_abs), w2_scale, "curvature boundary violation")
+        if w2_scale is not None
         else None
     )
 

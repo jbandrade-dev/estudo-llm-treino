@@ -6,14 +6,26 @@ are established. Do NOT publish as an interoperable manifest.
 
 The loader is fail-closed: strict JSON (no NaN/Infinity constants, no duplicate
 keys), exact key sets, typed finite numbers, a closed split enum, unique case IDs,
-unique physical-parameter fingerprints across valid splits, validated grid metadata,
-and self-consistency of every case with the domain validator. Split separation is a
-precondition for future evaluation; no training is performed or implied here.
+no two valid cases with the same physical task identity, the exact SI unit vocabulary
+and sign convention, validated grid metadata, self-consistency of every case with the
+domain validator, and every expected summary re-derived in exact rational arithmetic.
+Split separation is a precondition for future evaluation; no training is performed or
+implied here.
+
+Physical task identity policy (REV13-R2-2): the Euler-Bernoulli response is fully
+determined by (L, EI, q). Two valid cases are duplicates when L, E*I and q agree within
+PHYSICAL_IDENTITY_REL_TOL (signed zeros compare equal). Non-determining attributes
+(case_id, split, notes, material_tag, width_m, height_m, section_type) are ignored, so
+implicit/explicit rectangular declarations, generic_prismatic relabels, +0.0/-0.0 loads,
+and E/I trades with the same product cannot hide a duplicate. This is distinct from the
+universal dimensionless collapse of all cases onto w_hat(xi), which is a scientific
+limitation of the split design, not a duplicate.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from fractions import Fraction
 import hashlib
 import json
 import math
@@ -75,6 +87,28 @@ EXPECTED_SUMMARY_KEYS: frozenset[str] = frozenset(
         "strain_energy_j",
     }
 )
+
+# Exact SI vocabulary: the numeric fields are read as SI, so any other label is rejected.
+FIXTURE_SI_UNITS: Mapping[str, str] = {
+    "length": "m",
+    "youngs_modulus": "Pa",
+    "moment_of_inertia": "m^4",
+    "distributed_load": "N/m",
+    "deflection": "m",
+    "slope": "rad",
+    "curvature": "m^-1",
+    "bending_moment": "N*m",
+    "shear_force": "N",
+    "strain_energy": "J",
+}
+FIXTURE_SIGN_CONVENTION = (
+    "positive distributed_load_n_per_m downward; positive deflection_m downward"
+)
+
+# Relative tolerance for physical task identity (L, EI, q) between valid cases.
+PHYSICAL_IDENTITY_REL_TOL = 1e-12
+# Relative tolerance between a fixture expectation and its exact rational value.
+EXPECTED_SUMMARY_REL_TOL = 1e-12
 
 VALID_CASE_KEYS_REQUIRED = _SPEC_REQUIRED_KEYS | {"split", "expected"}
 BLOCKED_CASE_KEYS_REQUIRED = _SPEC_REQUIRED_KEYS | {"expected_violation_codes"}
@@ -182,27 +216,83 @@ def _spec_from_entry(entry: Mapping[str, Any]) -> BeamSpec:
     )
 
 
-def physical_parameter_fingerprint(spec: BeamSpec) -> str:
-    """SHA-256 of canonicalized physical parameters (12 significant digits).
+def _canonical_float(value: float) -> float:
+    """float(value) with signed zero collapsed to +0.0."""
+    value = float(value)
+    return 0.0 if value == 0.0 else value
 
-    Excludes case_id, notes, and material_tag so that relabeled copies of the same
-    physical case are detected as duplicates across splits.
+
+def physical_parameter_fingerprint(spec: BeamSpec) -> str:
+    """SHA-256 of the canonical physical task identity (L, EI, q), 12 significant digits.
+
+    Signed zero is canonicalized (+0.0 == -0.0). Non-determining attributes (case_id,
+    notes, material_tag, width_m, height_m, section_type) are excluded; see the module
+    docstring. Duplicate detection itself uses physically_equivalent (tolerance based),
+    so rounding at the 12th digit cannot split a duplicate into two fingerprints.
     """
 
-    def canon(value: float | None) -> str | None:
-        return None if value is None else f"{float(value):.12e}"
+    def canon(value: float) -> str:
+        return f"{_canonical_float(value):.12e}"
 
     payload = {
         "length_m": canon(spec.length_m),
-        "youngs_modulus_pa": canon(spec.youngs_modulus_pa),
-        "moment_of_inertia_m4": canon(spec.moment_of_inertia_m4),
+        "flexural_rigidity_nm2": canon(spec.flexural_rigidity_nm2),
         "distributed_load_n_per_m": canon(spec.distributed_load_n_per_m),
-        "width_m": canon(spec.width_m),
-        "height_m": canon(spec.height_m),
-        "section_type": spec.section_type,
     }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
+
+
+def physically_equivalent(a: BeamSpec, b: BeamSpec) -> bool:
+    """True if a and b define the same Euler-Bernoulli task: (L, EI, q) within tolerance."""
+    return all(
+        math.isclose(
+            _canonical_float(x), _canonical_float(y), rel_tol=PHYSICAL_IDENTITY_REL_TOL, abs_tol=0.0
+        )
+        for x, y in (
+            (a.length_m, b.length_m),
+            (a.flexural_rigidity_nm2, b.flexural_rigidity_nm2),
+            (a.distributed_load_n_per_m, b.distributed_load_n_per_m),
+        )
+    )
+
+
+def exact_rational_expected_summaries(spec: BeamSpec) -> dict[str, Fraction]:
+    """Expected summaries in exact rational arithmetic from the fixture inputs.
+
+    Independent of EulerBernoulliOracle (no shared code path, no float64 rounding):
+    closed-form values from integrating E*I*w'''' = q with w = w'' = 0 at both ends,
+    evaluated on Fraction(L), Fraction(E) * Fraction(I) and Fraction(q). Used only to
+    verify fixture expectations; the oracle is then tested against the fixture.
+    """
+    span = Fraction(spec.length_m)
+    ei = Fraction(spec.youngs_modulus_pa) * Fraction(spec.moment_of_inertia_m4)
+    q = Fraction(spec.distributed_load_n_per_m)
+    return {
+        "deflection_scale_m": abs(q) * span**4 / ei,
+        "max_deflection_m": 5 * q * span**4 / (384 * ei),
+        # w(L/4) = q (L/4) (L^3 - 2 L (L/4)^2 + (L/4)^3) / (24 EI) = 57 q L^4 / (6144 EI)
+        "quarter_span_deflection_m": 57 * q * span**4 / (6144 * ei),
+        "end_slope_rad": q * span**3 / (24 * ei),
+        "max_bending_moment_nm": q * span**2 / 8,
+        "support_reaction_n": q * span / 2,
+        "midspan_curvature_inv_m": -q * span**2 / (8 * ei),
+        "strain_energy_j": q * q * span**5 / (240 * ei),
+    }
+
+
+def _verify_expected_summaries(spec: BeamSpec, expected: Mapping[str, float]) -> None:
+    for key, exact in exact_rational_expected_summaries(spec).items():
+        value = expected[key]
+        if exact == 0:
+            ok = value == 0.0
+        else:
+            ok = math.isclose(value, float(exact), rel_tol=EXPECTED_SUMMARY_REL_TOL, abs_tol=0.0)
+        if not ok:
+            raise ValueError(
+                f"Case {spec.case_id!r} expected[{key!r}]={value!r} disagrees with the exact "
+                f"rational value {float(exact)!r} (rel_tol={EXPECTED_SUMMARY_REL_TOL:g})."
+            )
 
 
 def _parse_valid_case(item: Any) -> ValidCaseFixture:
@@ -223,6 +313,7 @@ def _parse_valid_case(item: Any) -> ValidCaseFixture:
     if not report.is_valid:
         codes = sorted({v.code for v in report.violations})
         raise ValueError(f"Valid case {spec.case_id!r} is BLOCKED by domain guards: {codes}.")
+    _verify_expected_summaries(spec, expected)
     return ValidCaseFixture(
         spec=spec,
         split=split,
@@ -289,10 +380,15 @@ def load_provisional_fixtures(
         raise ValueError("Fixture must set structural_certification=false.")
     if payload.get("fabrication_authorized") is not False:
         raise ValueError("Fixture must set fabrication_authorized=false.")
-    if not isinstance(payload["units"], Mapping):
-        raise ValueError("Fixture 'units' must be a JSON object.")
-    if not isinstance(payload["sign_convention"], str):
-        raise ValueError("Fixture 'sign_convention' must be a string.")
+    if not isinstance(payload["units"], Mapping) or dict(payload["units"]) != dict(FIXTURE_SI_UNITS):
+        raise ValueError(
+            f"Fixture 'units' must be exactly the SI vocabulary {dict(FIXTURE_SI_UNITS)!r} "
+            f"(got {payload['units']!r})."
+        )
+    if payload["sign_convention"] != FIXTURE_SIGN_CONVENTION:
+        raise ValueError(
+            f"Fixture 'sign_convention' must be exactly {FIXTURE_SIGN_CONVENTION!r}."
+        )
 
     default_grids = validate_grid_config(payload["default_grids"])
 
@@ -309,16 +405,18 @@ def load_provisional_fixtures(
             raise ValueError(f"Duplicate case_id {case.spec.case_id!r} in fixture.")
         seen_ids.add(case.spec.case_id)
 
-    seen_fingerprints: dict[str, ValidCaseFixture] = {}
-    for case in valid_cases:
-        prior = seen_fingerprints.get(case.physical_fingerprint)
-        if prior is not None:
-            raise ValueError(
-                f"Valid cases {prior.spec.case_id!r} ({prior.split}) and "
-                f"{case.spec.case_id!r} ({case.split}) share identical physical parameters; "
-                "cross-split duplication is not allowed."
-            )
-        seen_fingerprints[case.physical_fingerprint] = case
+    for idx, case in enumerate(valid_cases):
+        for prior in valid_cases[:idx]:
+            if (
+                prior.physical_fingerprint == case.physical_fingerprint
+                or physically_equivalent(prior.spec, case.spec)
+            ):
+                raise ValueError(
+                    f"Valid cases {prior.spec.case_id!r} ({prior.split}) and "
+                    f"{case.spec.case_id!r} ({case.split}) share identical physical parameters "
+                    f"(L, EI, q within rel_tol={PHYSICAL_IDENTITY_REL_TOL:g}); "
+                    "duplication within or across splits is not allowed."
+                )
 
     metadata = {
         "schema_status": payload["schema_status"],

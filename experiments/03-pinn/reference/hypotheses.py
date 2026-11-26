@@ -27,6 +27,19 @@ DEFAULT_MAX_SLOPE_RAD = 0.05
 # Relative tolerance for I == b * h^3 / 12 when a rectangular section is declared/implied.
 RECTANGULAR_INERTIA_REL_TOL = 1e-9
 
+# Explicit float64 numerical envelope (REV13-R2-1). Every nonzero magnitude among
+# L, E, I, EI, |q|, b, h must lie in [NUMERICAL_ENVELOPE_MIN, NUMERICAL_ENVELOPE_MAX].
+# Then every intermediate product used by the oracle and the independent solvers
+# (at worst ~|q|^2 * L^5 against 384 * pi^5 * EI) stays within about 1e+-250, far from
+# float64 overflow (~1.8e308) and the normal-underflow limit (~2.2e-308): no closed form
+# can overflow to inf or silently underflow to a false zero. This is a numerical
+# reference envelope, not a claim of physical plausibility.
+NUMERICAL_ENVELOPE_MIN = 1e-30
+NUMERICAL_ENVELOPE_MAX = 1e30
+# Interior query points need x / L >= MIN_INTERIOR_QUERY_XI (or x == 0) so that tiny
+# coordinates cannot underflow intermediate products inside the envelope.
+MIN_INTERIOR_QUERY_XI = 1e-100
+
 SCOPE_DISCLAIMERS: Mapping[str, object] = {
     "schema_status": "PROVISIONAL_LOCAL_ONLY",
     "format_version": PROVISIONAL_FORMAT_VERSION,
@@ -288,6 +301,27 @@ def _is_finite_number(value: object) -> bool:
     )
 
 
+def is_within_numerical_envelope(value: object, *, allow_zero: bool = False) -> bool:
+    """True if value is a finite real whose magnitude lies in the numerical envelope.
+
+    allow_zero admits an exact (signed) zero, e.g. for the distributed load q.
+    """
+    if not _is_finite_number(value):
+        return False
+    magnitude = abs(float(value))  # type: ignore[arg-type]
+    if magnitude == 0.0:
+        return allow_zero
+    return NUMERICAL_ENVELOPE_MIN <= magnitude <= NUMERICAL_ENVELOPE_MAX
+
+
+def is_resolvable_query(x_m: float, length_m: float) -> bool:
+    """True if x == 0 or x / L >= MIN_INTERIOR_QUERY_XI (no underflow of tiny coordinates).
+
+    Tests x itself for zero: x / L may round to 0.0 although x > 0.
+    """
+    return x_m == 0.0 or x_m / length_m >= MIN_INTERIOR_QUERY_XI
+
+
 def _is_numerically_degenerate(value: float, *, load_is_nonzero: bool) -> bool:
     """Non-finite, or zero/subnormal although q != 0 (silent underflow)."""
     if not math.isfinite(value):
@@ -312,8 +346,10 @@ def validate_physical_parameters(
     """Check mathematical well-posedness and Euler-Bernoulli physical hypotheses.
 
     Fail-closed policy: the material must be an exact member of ALLOWED_MATERIAL_TAGS,
-    validation thresholds must be finite and > 0, and EI plus every characteristic
-    scale must be finite and (for q != 0) non-underflowing. A VALID status only means
+    validation thresholds must be finite and > 0, every input magnitude and EI must lie
+    in the explicit numerical envelope [NUMERICAL_ENVELOPE_MIN, NUMERICAL_ENVELOPE_MAX]
+    (q may be exactly zero), and every characteristic scale must be finite and (for
+    q != 0) non-underflowing. A VALID status only means
     the idealized model is internally consistent and inside its heuristic regime; it
     is not a stress, stability, strength, or certification check.
     """
@@ -509,10 +545,27 @@ def validate_physical_parameters(
         load_is_nonzero = abs_q > 0.0
         ei = youngs_modulus_pa * moment_of_inertia_m4
         degenerate: list[str] = []
-        if not math.isfinite(ei) or ei < sys.float_info.min:
-            degenerate.append(f"EI={ei!r}")
-        else:
-            # Same operation order as EulerBernoulliOracle so the checked values are the used ones.
+        # Primary guarantee: explicit envelope on every input magnitude and on EI.
+        envelope_inputs: list[tuple[str, object, bool]] = [
+            ("length_m", length_m, False),
+            ("youngs_modulus_pa", youngs_modulus_pa, False),
+            ("moment_of_inertia_m4", moment_of_inertia_m4, False),
+            ("EI", ei, False),
+            ("distributed_load_n_per_m", distributed_load_n_per_m, True),
+        ]
+        if width_ok:
+            envelope_inputs.append(("width_m", width_m, False))
+        if height_ok:
+            envelope_inputs.append(("height_m", height_m, False))
+        degenerate.extend(
+            f"{name}={value!r} outside envelope "
+            f"[{NUMERICAL_ENVELOPE_MIN:g}, {NUMERICAL_ENVELOPE_MAX:g}]"
+            for name, value, allow_zero in envelope_inputs
+            if not is_within_numerical_envelope(value, allow_zero=allow_zero)
+        )
+        if not degenerate:
+            # Defense in depth: the exact expressions used by EulerBernoulliOracle and the
+            # Navier solvers (same operation order), checked for overflow/underflow.
             try:
                 candidates = {
                     "deflection_scale": (abs_q * (length_m**4)) / ei,
@@ -522,7 +575,15 @@ def validate_physical_parameters(
                     "fourth_derivative_scale": abs_q / ei,
                     "moment_scale": abs_q * (length_m**2),
                     "shear_scale": abs_q * length_m,
+                    "max_deflection": (5.0 * abs_q * (length_m**4)) / (384.0 * ei),
+                    "end_slope": (abs_q * (length_m**3)) / (24.0 * ei),
                     "strain_energy": (abs_q * abs_q * (length_m**5)) / (240.0 * ei),
+                    "navier_deflection_prefactor": (
+                        (4.0 * abs_q * (length_m**4)) / ((math.pi**5) * ei)
+                    ),
+                    "navier_curvature_prefactor": (
+                        (4.0 * abs_q * (length_m**2)) / ((math.pi**3) * ei)
+                    ),
                 }
             except (OverflowError, ZeroDivisionError) as exc:
                 degenerate.append(f"{type(exc).__name__}: {exc}")
@@ -538,8 +599,8 @@ def validate_physical_parameters(
                     code="NUMERICAL_DOMAIN_VIOLATION",
                     hypothesis_id="EB-H4",
                     message=(
-                        "Inputs are finite but EI or derived scales overflow/underflow in "
-                        f"float64: {', '.join(degenerate)}."
+                        "Inputs are outside the float64 numerical envelope or EI/derived "
+                        f"scales overflow/underflow: {', '.join(degenerate)}."
                     ),
                 )
             )
@@ -547,9 +608,9 @@ def validate_physical_parameters(
             scales_ok = True
 
     if scales_ok:
-        max_w = (5.0 * candidates["deflection_scale"]) / 384.0
+        max_w = candidates["max_deflection"]
         max_deflection_over_span = max_w / length_m
-        max_slope_abs_rad = candidates["slope_scale"] / 24.0
+        max_slope_abs_rad = candidates["end_slope"]
 
         if (
             thresholds_ok["max_deflection_to_span_ratio"]
