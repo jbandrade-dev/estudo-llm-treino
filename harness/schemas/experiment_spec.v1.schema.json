@@ -11,7 +11,22 @@
     "model_revision", "config_hash", "baseline", "budget", "gates"
   ],
   "$defs": {
-    "text": { "type": "string", "minLength": 1, "pattern": "[^\\s\\u200b-\\u200d\\u2060\\ufeff]" },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "[^\\u0000-\\u001f\\u007f-\\u009f\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u2800\\ufdd0-\\ufdef\\ufffe\\uffff]",
+      "allOf": [
+        { "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069\\ufdd0-\\ufdef\\ufffe\\uffff]*$" }
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "[^\\u0000-\\u001f\\u007f-\\u009f\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u2800\\ufdd0-\\ufdef\\ufffe\\uffff]",
+      "allOf": [
+        { "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\ufdd0-\\ufdef\\ufffe\\uffff]*$" }
+      ]
+    },
     "limit": { "type": "number", "minimum": 0 },
     "count": { "type": "integer", "minimum": 0 }
   },
@@ -22,15 +37,15 @@
     "phase": { "enum": ["P0", "P1", "P2", "P3", "P4", "P5", "P6"] },
     "legacy_checkpoint": { "enum": ["C0", "C1", "C2", "C3", "C4", "C5", "C6"] },
     "hypothesis": { "$ref": "#/$defs/text" },
-    "dataset_revision": { "$ref": "#/$defs/text" },
-    "model_revision": { "$ref": "#/$defs/text" },
+    "dataset_revision": { "$ref": "#/$defs/name" },
+    "model_revision": { "$ref": "#/$defs/name" },
     "config_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "baseline": {
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "description"],
       "properties": {
-        "name": { "$ref": "#/$defs/text" },
+        "name": { "$ref": "#/$defs/name" },
         "description": { "$ref": "#/$defs/text" }
       }
     },
@@ -55,7 +70,7 @@
         "additionalProperties": false,
         "required": ["metric", "comparator", "threshold", "source"],
         "properties": {
-          "metric": { "$ref": "#/$defs/text" },
+          "metric": { "$ref": "#/$defs/name" },
           "comparator": { "enum": ["<=", "<", ">=", ">", "=="] },
           "threshold": { "type": "number" },
           "source": { "$ref": "#/$defs/text" }

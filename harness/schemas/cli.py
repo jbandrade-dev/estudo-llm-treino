@@ -25,6 +25,15 @@ def _build_parser():
     return parser
 
 
+def _text_writer(out):
+    encoding = getattr(out, "encoding", None) or "utf-8"
+
+    def write(line):
+        # Surrogate isolado ou caractere fora da codificação do stdout vira escape \uXXXX, nunca traceback.
+        out.write(line.encode(encoding, "backslashreplace").decode(encoding))
+    return write
+
+
 def main(argv=None, out=None):
     out = out or sys.stdout
     args = _build_parser().parse_args(argv)
@@ -36,11 +45,13 @@ def main(argv=None, out=None):
         **result,
     }
     if args.format == "json":
-        out.write(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+        # ensure_ascii: saída ASCII serializável em qualquer stdout (inclusive surrogates); Unicode válido volta igual no parse.
+        out.write(json.dumps(report, ensure_ascii=True, indent=2, sort_keys=True) + "\n")
     else:
-        out.write("%s %s (%s)\n" % (report["status"], args.file, report["kind"]))
+        write = _text_writer(out)
+        write("%s %s (%s)\n" % (report["status"], args.file, report["kind"]))
         for err in report["errors"]:
-            out.write("  %s %s: %s\n" % (err["code"], err["path"], err["message"]))
+            write("  %s %s: %s\n" % (err["code"], err["path"], err["message"]))
         for reason in report["pending"]:
-            out.write("  PENDENTE: %s\n" % reason)
+            write("  PENDENTE: %s\n" % reason)
     return _EXIT[report["status"]]

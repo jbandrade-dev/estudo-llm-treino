@@ -8,14 +8,42 @@
   "patternProperties": { "^x-": {} },
   "required": ["schema_version", "run_id", "reviewed_commit", "reviewer", "executor", "verdict", "evidence", "limitations"],
   "$defs": {
-    "text": { "type": "string", "minLength": 1, "pattern": "[^\\s\\u200b-\\u200d\\u2060\\ufeff]" },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "[^\\u0000-\\u001f\\u007f-\\u009f\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u2800\\ufdd0-\\ufdef\\ufffe\\uffff]",
+      "allOf": [
+        { "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069\\ufdd0-\\ufdef\\ufffe\\uffff]*$" }
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "[^\\u0000-\\u001f\\u007f-\\u009f\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u2800\\ufdd0-\\ufdef\\ufffe\\uffff]",
+      "allOf": [
+        { "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\ufdd0-\\ufdef\\ufffe\\uffff]*$" }
+      ]
+    },
+    "path": {
+      "description": "Caminho repo-relative portátil: só '/', sem absoluto, '.', '..', segmento vazio, aliases nem nomes reservados do Windows.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "[^\\u0000-\\u001f\\u007f-\\u009f\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u2800\\ufdd0-\\ufdef\\ufffe\\uffff]",
+      "allOf": [
+        { "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\ufdd0-\\ufdef\\ufffe\\uffff\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\"*:<>?\\\\|]*$" },
+        { "pattern": "^[^/]+(?:/[^/]+)*$" },
+        { "pattern": "^(?!(?:[^/]*/)*[^/]*(?:[. ](?:/|$)|~[0-9]))" },
+        { "pattern": "^(?!(?:[^/]*/)*(?:[Cc][Oo][Nn](?:[Ii][Nn]\\$|[Oo][Uu][Tt]\\$)?|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|(?:[Cc][Oo][Mm]|[Ll][Pp][Tt])[0-9\\u00b9\\u00b2\\u00b3])(?:[. ][^/]*)?(?:/|$))" }
+      ]
+    },
     "actor": {
       "type": "object",
       "additionalProperties": false,
       "required": ["identity", "model"],
       "properties": {
-        "identity": { "$ref": "#/$defs/text" },
-        "model": { "$ref": "#/$defs/text" }
+        "identity": { "$ref": "#/$defs/name" },
+        "model": { "$ref": "#/$defs/name" }
       }
     }
   },
@@ -36,7 +64,7 @@
         "required": ["description", "path", "sha256"],
         "properties": {
           "description": { "$ref": "#/$defs/text" },
-          "path": { "$ref": "#/$defs/text" },
+          "path": { "$ref": "#/$defs/path" },
           "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
         }
       }

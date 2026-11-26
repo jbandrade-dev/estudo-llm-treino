@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -88,6 +89,71 @@ class CliTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["status"], "OK")
+
+    def _ascii_subprocess(self, doc_text, fmt):
+        """Roda a CLI com stdout ASCII estrito: qualquer caractere não ASCII na saída viraria UnicodeEncodeError."""
+        env = dict(os.environ, PYTHONIOENCODING="ascii", PYTHONDONTWRITEBYTECODE="1")
+        env.pop("PYTHONUTF8", None)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "doc.json"
+            path.write_text(doc_text, encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, "-m", "harness.schemas", "validate-run", "--format", fmt, str(path)],
+                cwd=str(ROOT), env=env, capture_output=True, timeout=60,
+            )
+        self.assertEqual(proc.stderr, b"")  # sem traceback
+        return proc.returncode, proc.stdout.decode("ascii")  # falha se não for ASCII puro
+
+    def _manifest_with(self, old, new):
+        text = (FIXTURES / "valid" / "run_manifest_completed.json").read_text(encoding="utf-8")
+        self.assertEqual(text.count(old), 1, old)
+        return text.replace(old, new)
+
+    def test_surrogate_report_is_structured_json_on_ascii_stdout(self):
+        """F07/R2-02: surrogate isolado em chave desconhecida ou métrica dá exit 1 e JSON parseável, não traceback."""
+        cases = [
+            ('"issue": 3,', '"issue": 3, "\\ud800": 1,', "/\ud800"),
+            ('"metric_a",\n    "metric_b"\n  ],\n  "observed"', '"\\ud800",\n    "metric_b"\n  ],\n  "observed"',
+             "/metrics_planned/0"),
+            ('"fixture: sem autorização real"', '"\\ud800"', "/authorization/source"),
+            ('"x-provisional": true,', '"x-provisional": true, "x-note": "\\udfff",', "/x-note"),
+        ]
+        for old, new, pointer in cases:
+            with self.subTest(pointer):
+                code, out = self._ascii_subprocess(self._manifest_with(old, new), "json")
+                self.assertEqual(code, cli.EXIT_FAIL)
+                report = json.loads(out)
+                self.assertEqual(report["status"], "FAIL")
+                self.assertIn(("E_INVALID_UNICODE", pointer), [(e["code"], e["path"]) for e in report["errors"]])
+
+    def test_surrogate_report_in_text_format_on_ascii_stdout(self):
+        code, out = self._ascii_subprocess(self._manifest_with('"issue": 3,', '"issue": 3, "\\ud800": 1,'), "text")
+        self.assertEqual(code, cli.EXIT_FAIL)
+        self.assertTrue(out.startswith("FAIL "))
+        self.assertIn("E_INVALID_UNICODE /\\ud800", out)
+
+    def test_common_error_keeps_unicode_through_ascii_stdout(self):
+        """Mensagens em português (não ASCII) saem escapadas e voltam idênticas no parse; nada se perde."""
+        code, out = self._ascii_subprocess(
+            (FIXTURES / "invalid" / "run_manifest_missing_hash.json").read_text(encoding="utf-8"), "json")
+        self.assertEqual(code, cli.EXIT_FAIL)
+        err = json.loads(out)["errors"][0]
+        self.assertEqual((err["code"], err["path"]), ("E_MISSING_HASH", "/config/sha256"))
+        self.assertEqual(err["message"], "campo obrigatório ausente: sha256")
+        code, out = self._ascii_subprocess(
+            self._manifest_with('"fixture: sem autorização real"', '"fixture \\ud83d\\ude00 válido"'), "json")
+        self.assertEqual(code, cli.EXIT_OK)
+        self.assertEqual(json.loads(out)["errors"], [])
+
+    def test_in_process_writer_never_raises_on_surrogate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "doc.json"
+            path.write_text(self._manifest_with('"issue": 3,', '"issue": 3, "\\ud800": 1,'), encoding="utf-8")
+            for fmt in ("json", "text"):
+                with self.subTest(fmt):
+                    code, out = run("validate-run", "--format", fmt, str(path))
+                    self.assertEqual(code, cli.EXIT_FAIL)
+                    self.assertTrue(out.isascii() if fmt == "json" else "\\ud800" in out)
 
 
 if __name__ == "__main__":

@@ -2,9 +2,14 @@
 
 import copy
 import json
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 try:  # opcional: só para paridade diferencial com o draft 2020-12
@@ -71,6 +76,46 @@ M = "run_manifest_completed.json"
 F = "run_manifest_failed.json"
 S = "experiment_spec.json"
 R = "review_pass.json"
+TRAIN_PATH = "harness/tests/fixtures/artifacts/train.jsonl"
+
+
+def _holdout_path(path):
+    return _set("dataset", "files", 1, "path", path)
+
+
+# Caminhos fora da política repo-relative portátil (todos E_INVALID_PATH), aplicados ao holdout da fixture.
+PATH_REJECTIONS = [
+    ("ponto final (alias Windows)", TRAIN_PATH + "."),
+    ("espaço final (alias Windows)", TRAIN_PATH + " "),
+    ("ponto e espaço finais", TRAIN_PATH + ". ."),
+    ("segmento intermediário com ponto final", "harness./tests/fixtures/artifacts/train.jsonl"),
+    ("absoluto POSIX", "/" + TRAIN_PATH),
+    ("absoluto Windows", "D:/" + TRAIN_PATH),
+    ("relativo a drive", "D:" + TRAIN_PATH),
+    ("UNC", "//server/share/train.jsonl"),
+    ("prefixo de dispositivo Windows", "\\\\?\\D:\\train.jsonl"),
+    ("barra invertida", TRAIN_PATH.replace("/", "\\")),
+    ("alias '.\\' com barra invertida e caixa", ".\\" + TRAIN_PATH.upper().replace("/", "\\")),
+    ("segmento '.'", "./" + TRAIN_PATH),
+    ("segmento '..'", "harness/../" + TRAIN_PATH),
+    ("só '..'", ".."),
+    ("segmento vazio", TRAIN_PATH.replace("/", "//", 1)),
+    ("barra final", "harness/tests/"),
+    ("NUL", TRAIN_PATH + "\u0000"),
+    ("ZWSP", TRAIN_PATH.replace("train", "tr\u200bain")),
+    ("NBSP", TRAIN_PATH.replace("train", "train\u00a0")),
+    ("RLO", TRAIN_PATH.replace("train", "\u202etrain")),
+    ("fluxo alternativo NTFS", TRAIN_PATH + ":stream"),
+    ("caractere reservado Windows", "harness/a<b>.jsonl"),
+    ("dispositivo NUL", "harness/nul"),
+    ("dispositivo com extensão", "harness/AUX.txt"),
+    ("dispositivo COM1", "harness/com1.jsonl"),
+    ("dispositivo LPT sobrescrito", "harness/LPT\u00b9"),
+    ("dispositivo CONOUT$", "harness/CONOUT$"),
+    ("dispositivo com espaço antes da extensão", "harness/nul .txt"),
+    ("nome curto 8.3", "harness/tests/fixtures/artifacts/TRAIN~1.JSO"),
+    ("só espaço", " "),
+]
 
 # (nome, fixture-base, mutação, código esperado)
 MUTATIONS = [
@@ -185,10 +230,66 @@ MUTATIONS = [
      _set("dataset", "files", 1, "sha256", load("valid", M)["dataset"]["files"][0]["sha256"]), "E_HOLDOUT_TRAINING"),
     ("holdout com mesmo caminho do treino", M,
      _set("dataset", "files", 1, "path", load("valid", M)["dataset"]["files"][0]["path"]), "E_HOLDOUT_TRAINING"),
-    ("holdout com caminho do treino normalizado", M,
-     _set("dataset", "files", 1, "path", ".\\" + load("valid", M)["dataset"]["files"][0]["path"].upper().replace("/", "\\")), "E_HOLDOUT_TRAINING"),
+    ("holdout com caminho do treino só em outra caixa", M, _holdout_path(TRAIN_PATH.upper()), "E_HOLDOUT_TRAINING"),
+    ("holdout com caminho do treino em largura total (NFKC)", M,
+     _holdout_path(TRAIN_PATH.replace("train", "ｔｒａｉｎ")), "E_HOLDOUT_TRAINING"),
+    ("holdout com caminho do treino em NFD", M,
+     _multi(_set("dataset", "files", 0, "path", "harness/dados/ação.jsonl"),
+            _holdout_path(unicodedata.normalize("NFD", "harness/dados/ação.jsonl"))), "E_HOLDOUT_TRAINING"),
     ("cópia do treino adicionada como holdout", M,
      lambda d: d["dataset"]["files"].append(dict(d["dataset"]["files"][0], role="holdout")), "E_HOLDOUT_TRAINING"),
+    # política de caminho portátil em todos os campos de caminho
+    *[("caminho do holdout: " + name, M, _holdout_path(path), "E_INVALID_PATH") for name, path in PATH_REJECTIONS],
+    ("config.path com ponto final", M, _set("config", "path", "harness/tests/fixtures/artifacts/config.json."), "E_INVALID_PATH"),
+    ("metrics.path com barra invertida", M, _set("metrics", "path", "harness\\metrics.json"), "E_INVALID_PATH"),
+    ("artefato com caminho absoluto", M, _set("artifacts", 0, "path", "/tmp/log.txt"), "E_INVALID_PATH"),
+    ("caminho longo demais", M, _set("artifacts", 0, "path", "a/" * 2048 + "b"), "E_SIZE"),
+    ("evidência com caminho absoluto Windows", R, _set("evidence", 0, "path", "C:/log.txt"), "E_INVALID_PATH"),
+    ("evidência com espaço final", R, _set("evidence", 0, "path", "harness/tests/fixtures/artifacts/log.txt "), "E_INVALID_PATH"),
+    # texto sem conteúdo significativo (controles, formato, ignoráveis) e controles proibidos
+    ("authorization.source só NUL", M, _set("authorization", "source", "\u0000"), "E_MISSING_AUTHORIZATION"),
+    ("authorization.source só BEL", M, _set("authorization", "source", "\u0007"), "E_MISSING_AUTHORIZATION"),
+    ("authorization.source só soft hyphen", M, _set("authorization", "source", "\u00ad"), "E_MISSING_AUTHORIZATION"),
+    ("authorization.source só RLO", M, _set("authorization", "source", "\u202e"), "E_MISSING_AUTHORIZATION"),
+    ("authorization.source só MVS", M, _set("authorization", "source", "\u180e"), "E_MISSING_AUTHORIZATION"),
+    ("authorization.source só NEL (U+0085)", M, _set("authorization", "source", "\u0085"), "E_MISSING_AUTHORIZATION"),
+    ("authorization.source só U+001C", M, _set("authorization", "source", "\u001c"), "E_MISSING_AUTHORIZATION"),
+    ("authorization.source só seletor de variação e CGJ", M, _set("authorization", "source", "\ufe0f\u034f"), "E_MISSING_AUTHORIZATION"),
+    ("authorization.source só preenchedor Hangul", M, _set("authorization", "source", "\u3164"), "E_MISSING_AUTHORIZATION"),
+    ("authorization.source só braille em branco", M, _set("authorization", "source", "\u2800"), "E_MISSING_AUTHORIZATION"),
+    ("authorization.source com NUL embutido", M, _set("authorization", "source", "fixture\u0000"), "E_INVALID_FORMAT"),
+    ("authorization.source com RLO embutido", M, _set("authorization", "source", "fixture \u202eabc"), "E_INVALID_FORMAT"),
+    ("authorization.source com isolate bidi", M, _set("authorization", "source", "fixture \u2066abc\u2069"), "E_INVALID_FORMAT"),
+    ("authorization.source com NEL embutido", M, _set("authorization", "source", "a\u0085b"), "E_INVALID_FORMAT"),
+    ("authorization.source com U+001C embutido", M, _set("authorization", "source", "a\u001cb"), "E_INVALID_FORMAT"),
+    ("spec.hypothesis com BEL", S, _set("hypothesis", "fixture\u0007"), "E_INVALID_FORMAT"),
+    ("reviewer.identity só NUL", R, _set("reviewer", "identity", "\u0000"), "E_SIZE"),
+    ("reviewer.identity só soft hyphen", R, _set("reviewer", "identity", "\u00ad"), "E_SIZE"),
+    ("reviewer.identity só RLO", R, _set("reviewer", "identity", "\u202e"), "E_SIZE"),
+    ("reviewer.identity só MVS", R, _set("reviewer", "identity", "\u180e"), "E_SIZE"),
+    ("metrics_planned só MVS", M, _set("metrics_planned", ["\u180e"]), "E_MISSING_METRIC"),
+    ("spec gate metric só soft hyphen", S, _set("gates", 0, "metric", "\u00ad"), "E_SIZE"),
+    # gramática de nomes/identificadores: nenhum controle, formato ou ignorável, mesmo embutido
+    ("reviewer.identity com ZWSP embutido", R, _set("reviewer", "identity", "fixture-\u200bexecutor"), "E_INVALID_FORMAT"),
+    ("reviewer.identity com NUL embutido", R, _set("reviewer", "identity", "fixture-\u0000executor"), "E_INVALID_FORMAT"),
+    ("reviewer.identity com tab", R, _set("reviewer", "identity", "fixture\treviewer"), "E_INVALID_FORMAT"),
+    ("reviewer.identity com seletor de variação", R, _set("reviewer", "identity", "fixture-executor\ufe0f"), "E_INVALID_FORMAT"),
+    ("executor.model com BOM", R, _set("executor", "model", "\ufefffixture-model-b"), "E_INVALID_FORMAT"),
+    ("metrics_planned com NUL", M, _set("metrics_planned", ["metric_a\u0000"]), "E_INVALID_FORMAT"),
+    ("metrics.names com BOM", M, _set("metrics", "names", ["metric_a", "\ufeffmetric_b"]), "E_INVALID_FORMAT"),
+    ("dataset.revision com quebra de linha interna", M, _set("dataset", "revision", "r0\nr1"), "E_INVALID_FORMAT"),
+    # canonicalização também remove ignoráveis fora do BMP, que o pattern (só BMP) não cobre
+    ("revisor igual ao executor (tag Unicode fora do BMP)", R,
+     _set("reviewer", "identity", "fixture-\U000e0041executor"), "E_REVIEWER_NOT_INDEPENDENT"),
+    ("revisor igual ao executor (seletor de variação suplementar)", R,
+     _set("reviewer", "identity", "fixture-executor\U000e0100"), "E_REVIEWER_NOT_INDEPENDENT"),
+    # surrogate isolado (Unicode inválido) pela API, em chave, valor, métrica, identidade e extensão
+    ("surrogate: chave desconhecida", M, _set("\ud800", 1), "E_INVALID_UNICODE"),
+    ("surrogate: métrica planejada", M, _set("metrics_planned", ["\ud800"]), "E_INVALID_UNICODE"),
+    ("surrogate: source", M, _set("authorization", "source", "\ud800"), "E_INVALID_UNICODE"),
+    ("surrogate: extensão x-", M, _set("x-note", {"k": "a\udfff"}), "E_INVALID_UNICODE"),
+    ("surrogate: chave de extensão", M, _set("x-\udc00", 1), "E_INVALID_UNICODE"),
+    ("surrogate: reviewer.identity", R, _set("reviewer", "identity", "fixture-\udbffexecutor"), "E_INVALID_UNICODE"),
 ]
 
 # (nome, fixture-base, mutação, status esperado): variações que devem continuar válidas.
@@ -215,6 +316,14 @@ ACCEPTED = [
     ("holdout e treino com hash e caminho distintos", M, _set("dataset", "files", 1, "sha256", "d5" * 32), v.STATUS_OK),
     ("mesmo hash em validation e treino não é colisão com holdout", M,
      _multi(_set("dataset", "files", 1, "role", "validation"), _set("dataset", "files", 1, "sha256", load("valid", M)["dataset"]["files"][0]["sha256"])), v.STATUS_OK),
+    # caminhos portáveis legítimos continuam aceitos (a política não é só lista de bloqueio genérica)
+    *[("caminho aceito: " + p, M, _holdout_path(p), v.STATUS_OK) for p in (
+        "harness/dados/ação.jsonl", "harness/.holdout.jsonl", "harness/a.b/c.d.jsonl", "harness/a b/c.jsonl",
+        "harness/console.txt", "harness/nul_x.txt", "harness/com10.txt", "harness/auxiliar", "harness/a~b.jsonl",
+        "harness/train.jsonl.bak")],
+    # Unicode válido: par de surrogates (emoji), texto fora do BMP e identidade com acento
+    ("Unicode válido fora do BMP", M, _set("authorization", "source", "autorização declarada \U0001F600 𝔸"), v.STATUS_OK),
+    ("identidade distinta com acento", R, _set("reviewer", "identity", "revisora-joão"), v.STATUS_OK),
 ]
 
 # Divergências deliberadas em relação ao draft/jsonschema, fora da paridade diferencial.
@@ -308,11 +417,117 @@ class MutationTests(unittest.TestCase):
                 self.assertEqual(result["status"], v.STATUS_FAIL)
                 self.assertEqual(result["errors"][0]["code"], "E_INVALID_JSON", text)
 
-    def test_finite_extremes_still_load(self):
-        # underflow vira 0.0 e o maior double finito continuam números finitos válidos
-        doc = v.load_json_strict(self._write_tmp('{"a": 1e-999, "b": 1.7976931348623157e308, "c": -0.0}'))
-        self.assertEqual(doc["a"], 0.0)
-        self.assertEqual(doc["b"], 1.7976931348623157e308)
+    def test_number_range_policy_is_exact_without_rounding(self):
+        # Política (R2-01): número do JSON bruto é Decimal exato, limitado à faixa de double normal. Underflow não vira
+        # 0.0 em silêncio (1e-999 > 0 = max_cost seria aceito por consumidor float): é rejeitado, como o overflow.
+        for text in ("1.7976931348623157e308", "-1.7976931348623157e308", "2.2250738585072014e-308",
+                     "-2.2250738585072014e-308", "-0.0", "0E-999", "1e-300", "9007199254740993.0"):
+            with self.subTest(text):
+                value = v.load_json_strict(self._write_tmp('{"a": %s}' % text))["a"]
+                self.assertIsInstance(value, Decimal)
+                self.assertEqual(value, Decimal(text))  # sem arredondamento binário
+        self.assertNotEqual(v.load_json_strict(self._write_tmp('{"a": 1e-300}'))["a"], 0)
+        for text in ("1e-999", "-1e-999", "5e-324", "-5e-324", "2.225073858507201e-308",
+                     "1.7976931348623158e308",  # float arredonda para DBL_MAX; o valor exato excede
+                     "900." + "0" * 400):  # limite de recurso: mais de 400 caracteres, mesmo valendo 900
+            with self.subTest(text):
+                result = self._validate_text('{"a": %s}' % text)
+                self.assertEqual(result["errors"][0]["code"], "E_INVALID_JSON", text)
+
+    def _raw(self, fixture, *replacements):
+        text = (FIXTURES / "valid" / fixture).read_text(encoding="utf-8")
+        for old, new in replacements:
+            self.assertEqual(text.count(old), 1, old)  # a substituição realmente ocorre, uma vez
+            text = text.replace(old, new)
+        return text
+
+    def test_raw_json_limits_and_counters_are_exact(self):
+        """R2-01 via JSON bruto (não dict float): limites, contadores, sinal e seed sem perda numérica."""
+        obs_cost = lambda c: ('"seconds": 0\n', '"seconds": 0,\n    "cost": %s\n' % c)  # noqa: E731
+        cases = [
+            ("cost 1e-999 com max_cost 0", M, [obs_cost("1e-999")], "E_INVALID_JSON"),
+            ("max_cost -1e-999", M, [('"max_cost": 0', '"max_cost": -1e-999')], "E_INVALID_JSON"),
+            ("observed.steps -1e-999", M, [('"steps": 0', '"steps": -1e-999')], "E_INVALID_JSON"),
+            ("seed -1e-999", M, [('"seed": 3407', '"seed": -1e-999')], "E_INVALID_JSON"),
+            ("threshold 1e-999 não vira zero", S, [('"threshold": 1', '"threshold": 1e-999')], "E_INVALID_JSON"),
+            ("steps 0.99999999999999999", M, [('"steps": 0', '"steps": 0.99999999999999999')], "E_TYPE"),
+            ("steps 30.000000000000001", M, [('"steps": 0', '"steps": 30.000000000000001')], "E_TYPE"),
+            ("max_steps 30.000000000000001", M, [('"max_steps": 30', '"max_steps": 30.000000000000001')], "E_TYPE"),
+            ("seed 3407.0000000000000001", M, [('"seed": 3407', '"seed": 3407.0000000000000001')], "E_TYPE"),
+            ("seed -0.5", M, [('"seed": 3407', '"seed": -0.5')], "E_TYPE"),
+            ("seconds 900.00000000000001 > 900", M, [('"seconds": 0', '"seconds": 900.00000000000001')],
+             "E_BUDGET_EXCEEDED"),
+            ("cost 1e-19 > max_cost 0", M, [obs_cost("1e-19")], "E_BUDGET_EXCEEDED"),
+            ("steps 3.1e1 > 30", M, [('"steps": 0', '"steps": 3.1e1')], "E_BUDGET_EXCEEDED"),
+            ("max_cost -1e-19", M, [('"max_cost": 0', '"max_cost": -1e-19')], "E_RANGE"),
+        ]
+        for name, base, repl, code in cases:
+            with self.subTest(name):
+                result = self._validate_text(self._raw(base, *repl))
+                self.assertEqual(result["status"], v.STATUS_FAIL)
+                self.assertIn(code, [e["code"] for e in result["errors"]])
+
+    def test_raw_json_integral_and_boundary_values_accepted(self):
+        cases = [
+            ("issue 3.0 (draft)", M, [('"issue": 3,', '"issue": 3.0,')], v.STATUS_OK),
+            ("max_steps 30.000", M, [('"max_steps": 30', '"max_steps": 30.000')], v.STATUS_OK),
+            ("steps 3e1 igual ao limite", M, [('"steps": 0', '"steps": 3e1')], v.STATUS_OK),
+            ("seconds 900.0 igual ao limite", M, [('"seconds": 0', '"seconds": 900.0')], v.STATUS_OK),
+            ("max_cost -0.0", M, [('"max_cost": 0', '"max_cost": -0.0')], v.STATUS_OK),
+            ("seed 9007199254740993.0", M, [('"seed": 3407', '"seed": 9007199254740993.0')], v.STATUS_OK),
+            ("threshold 1e-300", S, [('"threshold": 1', '"threshold": 1e-300')], v.STATUS_OK),
+        ]
+        for name, base, repl, status in cases:
+            with self.subTest(name):
+                result = self._validate_text(self._raw(base, *repl))
+                self.assertEqual(result["errors"], [])
+                self.assertEqual(result["status"], status)
+        seed = v.load_json_strict(self._write_tmp(self._raw(M, ('"seed": 3407', '"seed": 9007199254740993.0'))))["seed"]
+        self.assertEqual(seed, 9007199254740993)  # float daria 9007199254740992
+        self.assertNotEqual(seed, 9007199254740992)
+
+    def test_api_numbers_are_checked_like_raw_json(self):
+        """Documento montado pela API (Decimal/float) segue a mesma política do JSON bruto."""
+        cases = [
+            ("Decimal steps fracionário", _set("observed", "steps", Decimal("30.000000000000001")), "E_TYPE"),
+            ("Decimal seconds acima", _set("observed", "seconds", Decimal("900.00000000000001")), "E_BUDGET_EXCEEDED"),
+            ("Decimal cost mínimo positivo", _set("observed", "cost", Decimal("1e-19")), "E_BUDGET_EXCEEDED"),
+            ("Decimal underflow", _set("authorization", "max_cost", Decimal("1e-999")), "E_RANGE"),
+            ("Decimal underflow negativo", _set("seed", Decimal("-1e-999")), "E_RANGE"),
+            ("float subnormal", _set("authorization", "max_seconds", 5e-324), "E_RANGE"),
+            ("Decimal overflow", _set("authorization", "max_seconds", Decimal("1e999")), "E_RANGE"),
+            ("int overflow", _set("authorization", "max_tokens", 10 ** 400), "E_RANGE"),
+            ("Decimal NaN", _set("authorization", "max_cost", Decimal("NaN")), "E_NON_FINITE"),
+            ("Decimal Infinity em x-", _set("x-note", [Decimal("-Infinity")]), "E_NON_FINITE"),
+        ]
+        for name, mutate, code in cases:
+            with self.subTest(name):
+                doc = copy.deepcopy(load("valid", M))
+                mutate(doc)
+                self.assertIn(code, [e["code"] for e in v.validate_document(doc)["errors"]])
+        doc = copy.deepcopy(load("valid", M))
+        doc["authorization"]["max_steps"] = Decimal("30.0")
+        doc["seed"] = Decimal("9007199254740993.0")
+        self.assertEqual(v.validate_document(doc)["status"], v.STATUS_OK)
+
+    def test_isolated_surrogates_rejected_in_raw_json(self):
+        """F07/R2-02: surrogate isolado (escape JSON) em chave, valor, métrica e extensão é FAIL estruturado."""
+        cases = [
+            ("chave desconhecida", '"issue": 3,', '"issue": 3, "\\ud800": 1,', "/\ud800"),
+            ("métrica planejada", '"metric_a",\n    "metric_b"\n  ],\n  "observed"',
+             '"\\ud800",\n    "metric_b"\n  ],\n  "observed"', "/metrics_planned/0"),
+            ("source", '"fixture: sem autorização real"', '"fixture \\ud800"', "/authorization/source"),
+            ("extensão x-", '"x-provisional": true,', '"x-provisional": true, "x-note": "\\udfff",', "/x-note"),
+            ("chave de extensão", '"x-provisional": true,', '"x-provisional": true, "x-\\udc00": 1,', "/x-\udc00"),
+        ]
+        for name, old, new, path in cases:
+            with self.subTest(name):
+                result = self._validate_text(self._raw(M, (old, new)))
+                self.assertEqual(result["status"], v.STATUS_FAIL)
+                self.assertIn(("E_INVALID_UNICODE", path), [(e["code"], e["path"]) for e in result["errors"]])
+        # par de surrogates válido (emoji) é Unicode válido e continua aceito
+        ok = self._validate_text(self._raw(M, ('"fixture: sem autorização real"', '"fixture \\ud83d\\ude00 ok"')))
+        self.assertEqual((ok["status"], ok["errors"]), (v.STATUS_OK, []))
 
     def _write_tmp(self, text):
         d = tempfile.TemporaryDirectory()
@@ -443,6 +658,71 @@ class ContractTests(unittest.TestCase):
             defs = v.load_schema(kind)["$defs"]
             self.assertEqual(defs["count"], {"type": "integer", "minimum": 0}, kind)
             self.assertEqual(defs["limit"]["type"], "number", kind)
+
+    def test_text_name_path_patterns_match_published_constants(self):
+        for kind in v.SCHEMA_FILES:
+            defs = v.load_schema(kind)["$defs"]
+            self.assertEqual(defs["text"]["allOf"], [{"pattern": v.TEXT_CHARS_PATTERN}], kind)
+            self.assertEqual((defs["name"]["pattern"], defs["name"]["minLength"]), (v.NONBLANK_PATTERN, 1), kind)
+            self.assertEqual(defs["name"]["allOf"], [{"pattern": v.NAME_CHARS_PATTERN}], kind)
+        for kind in ("run_manifest", "review"):
+            path = v.load_schema(kind)["$defs"]["path"]
+            self.assertEqual(path["pattern"], v.NONBLANK_PATTERN, kind)
+            self.assertEqual([p["pattern"] for p in path["allOf"]], list(v.PATH_PATTERNS), kind)
+            self.assertEqual(path["maxLength"], v.PATH_MAX_LENGTH, kind)
+
+    def test_patterns_use_only_ecma_and_python_identical_syntax(self):
+        """R2-06: sem \\s, \\d, \\w, \\b, \\p nem '.' fora de classe, cujo significado difere entre ECMA-262 e Python re.
+
+        Só escapes \\uXXXX (BMP), \\\\ e \\$; o conjunto de caracteres de cada classe fica explícito no contrato.
+        """
+        allowed_escape = re.compile(r"\\(?:u[0-9a-f]{4}|\\|\$)")
+
+        def patterns(node):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key == "pattern":
+                        yield value
+                    elif key == "patternProperties":
+                        yield from value
+                        yield from patterns(value)
+                    else:
+                        yield from patterns(value)
+            elif isinstance(node, list):
+                for value in node:
+                    yield from patterns(value)
+
+        for kind in v.SCHEMA_FILES:
+            found = list(patterns(v.load_schema(kind)))
+            self.assertTrue(found, kind)
+            for pattern in found:
+                i, in_class = 0, False
+                while i < len(pattern):
+                    ch = pattern[i]
+                    if ch == "\\":
+                        m = allowed_escape.match(pattern, i)
+                        self.assertIsNotNone(m, "%s: escape não portátil em %r" % (kind, pattern[i:i + 6]))
+                        i = m.end()
+                        continue
+                    if ch == "[":
+                        in_class = True
+                    elif ch == "]":
+                        in_class = False
+                    elif ch == "." and not in_class:
+                        self.fail("%s: '.' fora de classe em %r" % (kind, pattern))
+                    i += 1
+
+    def test_ecma_whitespace_differences_are_explicit(self):
+        """U+0085 e U+001C não são \\s no ECMA-262, mas são em Python: o contrato os lista explicitamente."""
+        for ch in ("\u0085", "\u001c", "᠎", "﻿", "​"):
+            with self.subTest(hex(ord(ch))):
+                self.assertIsNone(re.search(v.NONBLANK_PATTERN, ch))
+                self.assertIsNone(re.search(minischema._ecma_pattern(v.NAME_CHARS_PATTERN), "a" + ch + "b"))
+        for ch in ("\u0085", "\u001c"):
+            self.assertIsNone(re.search(minischema._ecma_pattern(v.TEXT_CHARS_PATTERN), "a" + ch + "b"))
+        # tab/LF/CR continuam permitidos em texto livre, não em nomes
+        self.assertIsNotNone(re.search(minischema._ecma_pattern(v.TEXT_CHARS_PATTERN), "a\tb\nc\r\nd"))
+        self.assertIsNone(re.search(minischema._ecma_pattern(v.NAME_CHARS_PATTERN), "a\tb"))
 
     def test_error_codes_documented(self):
         for code in ("E_NON_FINITE", "E_HOLDOUT_TRAINING", "E_INVALID_JSON"):

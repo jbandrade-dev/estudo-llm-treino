@@ -2,13 +2,16 @@
 
 Implementa apenas as palavras-chave usadas pelos schemas de harness/schemas/.
 Palavra-chave desconhecida levanta SchemaError: nunca é ignorada em silêncio.
+Números podem ser int, float ou Decimal (exato); comparações entre eles não arredondam.
 """
 
 import json
 import math
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 
+_NUMBER = (int, float, Decimal)
 _ANNOTATIONS = {"$schema", "$id", "$comment", "$defs", "title", "description", "default", "examples"}
 _KEYWORDS = {
     "$ref", "type", "enum", "const", "minLength", "maxLength", "pattern",
@@ -86,7 +89,7 @@ def _canon(value):
     """Forma hashável para uniqueItems: 1 e 1.0 são iguais; True e 1 são distintos."""
     if isinstance(value, bool):
         return ("b", value)
-    if isinstance(value, (int, float)):
+    if isinstance(value, _NUMBER):  # hash/igualdade numéricos são consistentes entre int, float e Decimal
         return ("n", value)
     if isinstance(value, list):
         return ("l", tuple(_canon(v) for v in value))
@@ -96,7 +99,20 @@ def _canon(value):
 
 
 def _finite(value):
+    if isinstance(value, Decimal):
+        return value.is_finite()
     return not isinstance(value, float) or math.isfinite(value)
+
+
+def _integral(value):
+    if isinstance(value, float):
+        return math.isfinite(value) and value.is_integer()
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            return False
+        _, digits, exponent = value.as_tuple()
+        return exponent >= 0 or not any(digits[exponent:])  # 30.000 sim; 30.000000000000001 não
+    return isinstance(value, int)
 
 
 def _pointer(path, token):
@@ -116,11 +132,9 @@ def _is_type(value, name):
         return value is None
     # Como no draft, 3.0 é integer. NaN/Infinity não são números válidos aqui (JSON não os define).
     if name == "integer":
-        if isinstance(value, bool):
-            return False
-        return isinstance(value, int) or (isinstance(value, float) and math.isfinite(value) and value.is_integer())
+        return not isinstance(value, bool) and _integral(value)
     if name == "number":
-        return isinstance(value, (int, float)) and not isinstance(value, bool) and _finite(value)
+        return isinstance(value, _NUMBER) and not isinstance(value, bool) and _finite(value)
     raise SchemaError("tipo desconhecido: %r" % (name,))
 
 
@@ -168,7 +182,7 @@ def _check(value, schema, root, path, out):
         if "pattern" in schema and not re.search(_ecma_pattern(schema["pattern"]), value):
             out.append(Violation(path, "pattern", "não casa com %s" % schema["pattern"], schema["pattern"]))
 
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and _finite(value):
+    if isinstance(value, _NUMBER) and not isinstance(value, bool) and _finite(value):
         if "minimum" in schema and value < schema["minimum"]:
             out.append(Violation(path, "minimum", "menor que %s" % schema["minimum"]))
         if "maximum" in schema and value > schema["maximum"]:

@@ -6,8 +6,10 @@ confunde com run_state, review_verdict, promotion ou issue_state (CONVENTIONS.md
 
 import json
 import math
-import posixpath
+import re
+import sys
 import unicodedata
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
@@ -29,8 +31,10 @@ SCHEMA_FILES = {
 
 # Catálogo versionado: código estável -> descrição. Mudança de significado exige nova versão do catálogo.
 ERROR_CODES = {
-    "E_INVALID_JSON": "arquivo ausente, ilegível ou JSON inválido (inclui chave duplicada, NaN/Infinity e overflow como 1e999)",
+    "E_INVALID_JSON": "arquivo ausente, ilegível ou JSON inválido (inclui chave duplicada, NaN/Infinity, número com mais de "
+                      "400 caracteres e número fora da faixa finita de double: overflow como 1e999, underflow como 1e-999)",
     "E_NON_FINITE": "número não finito (NaN, Infinity) em documento já carregado, inclusive em extensões x-*",
+    "E_INVALID_UNICODE": "texto ou chave com surrogate isolado (Unicode inválido), em qualquer posição, inclusive extensões x-*",
     "E_KIND_MISMATCH": "schema_version do documento não corresponde ao tipo esperado",
     "E_UNSUPPORTED_SCHEMA_VERSION": "versão de schema desconhecida",
     "E_MISSING_HASH": "hash ou commit obrigatório ausente",
@@ -39,26 +43,72 @@ ERROR_CODES = {
     "E_MISSING_METRIC": "métrica planejada ou reportada ausente",
     "E_MISSING_FIELD": "outro campo obrigatório ausente",
     "E_INVALID_HASH": "hash ou commit com formato inválido",
-    "E_INVALID_FORMAT": "valor fora do formato esperado",
+    "E_INVALID_PATH": "caminho fora da política repo-relative portátil (absoluto, '\\', '.'/'..', segmento vazio, "
+                      "alias ou nome reservado do Windows, caractere proibido)",
+    "E_INVALID_FORMAT": "valor fora do formato esperado (inclui caractere de controle não permitido em texto ou nome)",
     "E_TYPE": "tipo incorreto",
     "E_VALUE_NOT_ALLOWED": "valor fora do vocabulário ou da constante permitida",
-    "E_RANGE": "número fora do intervalo",
+    "E_RANGE": "número fora do intervalo (inclui, em documento já carregado, fora da faixa de double normal)",
     "E_SIZE": "tamanho de texto ou lista inválido",
     "E_UNKNOWN_FIELD": "campo não previsto no schema",
     "E_HOLDOUT_TRAINING": "holdout declarado como usado em treino, ou mesmo hash/caminho em arquivos de treino e holdout",
     "E_GPU_NOT_AUTHORIZED": "dispositivo CUDA sem autorização de GPU",
     "E_BUDGET_EXCEEDED": "consumo observado acima do limite autorizado",
-    "E_REVIEWER_NOT_INDEPENDENT": "revisor igual ao executor",
+    "E_REVIEWER_NOT_INDEPENDENT": "identidade declarada do revisor equivalente à do executor (canonicalizada; não autentica)",
 }
 
-# Mesmo pattern de $defs/text nos três schemas: ao menos um caractere que não seja espaço Unicode
-# nem invisível comum (ZWSP/ZWNJ/ZWJ, word joiner, BOM). Verificado em test_schemas.
-NONBLANK_PATTERN = "[^\\s\\u200b-\\u200d\\u2060\\ufeff]"
+# Classes de caracteres explícitas (\uXXXX, só BMP), idênticas em Python re e ECMA-262 com ou sem flag u:
+# nada de \s, \d, \w, \p nem '.'. Os schemas repetem estes textos literalmente (verificado em test_schemas).
+_C0_C1 = "\\u0000-\\u001f\\u007f-\\u009f"
+_C0_C1_EXCEPT_TAB_LF_CR = "\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f"
+_SPACES = "\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000"  # Zs
+_NON_ASCII_SPACES = "\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000"
+_LINE_SEPARATORS = "\\u2028\\u2029"  # Zl, Zp
+_BIDI_CONTROLS = "\\u202a-\\u202e\\u2066-\\u2069"  # embedding, override, isolate
+# Cf do BMP + ignoráveis por padrão do BMP (CGJ, preenchedores Hangul, Khmer, seletores de variação, U+2065, U+FFF0-FFF8)
+_FORMAT_AND_IGNORABLE = (
+    "\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5"
+    "\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb"
+)
+_NONCHARACTERS = "\\ufdd0-\\ufdef\\ufffe\\uffff"
 
+# Texto significativo: ao menos um caractere fora de controles, espaços, separadores, formato/ignoráveis,
+# braille em branco e não caracteres.
+NONBLANK_PATTERN = "[^" + _C0_C1 + _SPACES + _LINE_SEPARATORS + _FORMAT_AND_IGNORABLE + "\\u2800" + _NONCHARACTERS + "]"
+# Texto livre: tab/LF/CR permitidos; demais C0/C1, controles bidi e não caracteres proibidos.
+TEXT_CHARS_PATTERN = "^[^" + _C0_C1_EXCEPT_TAB_LF_CR + _BIDI_CONTROLS + _NONCHARACTERS + "]*$"
+# Nome/identificador (identidade, modelo, métrica, revisão): nenhum controle, separador, formato ou ignorável.
+NAME_CHARS_PATTERN = "^[^" + _C0_C1 + _LINE_SEPARATORS + _FORMAT_AND_IGNORABLE + _NONCHARACTERS + "]*$"
+# Caminho repo-relative portátil, só '/' como separador.
+PATH_CHARS_PATTERN = ("^[^" + _C0_C1 + _LINE_SEPARATORS + _FORMAT_AND_IGNORABLE + _NONCHARACTERS + _NON_ASCII_SPACES
+                      + '"*:<>?\\\\|]*$')
+PATH_SEGMENTS_PATTERN = "^[^/]+(?:/[^/]+)*$"  # não absoluto, sem segmento vazio nem '/' final
+# Nenhum segmento termina com '.' ou ' ' (cobre '.', '..' e aliases que o Windows remove) nem contém nome curto 8.3 (~N).
+PATH_ALIASES_PATTERN = "^(?!(?:[^/]*/)*[^/]*(?:[. ](?:/|$)|~[0-9]))"
+# Nenhum segmento é dispositivo reservado do Windows (com ou sem extensão, qualquer caixa).
+PATH_DEVICES_PATTERN = (
+    "^(?!(?:[^/]*/)*(?:[Cc][Oo][Nn](?:[Ii][Nn]\\$|[Oo][Uu][Tt]\\$)?|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]"
+    "|(?:[Cc][Oo][Mm]|[Ll][Pp][Tt])[0-9\\u00b9\\u00b2\\u00b3])(?:[. ][^/]*)?(?:/|$))"
+)
+PATH_PATTERNS = (PATH_CHARS_PATTERN, PATH_SEGMENTS_PATTERN, PATH_ALIASES_PATTERN, PATH_DEVICES_PATTERN)
+PATH_MAX_LENGTH = 4096
+
+# Números do JSON bruto: valor decimal exato (sem arredondar para double), limitado em tamanho e à faixa finita de
+# double normal, para que limites, contadores e gates signifiquem o mesmo em qualquer consumidor.
+MAX_NUMBER_CHARS = 400
+_DBL_MAX = Decimal(sys.float_info.max)
+_DBL_MIN = Decimal(sys.float_info.min)  # menor double normal
+
+_SURROGATE = re.compile("[\\ud800-\\udfff]")
 _HASH_FIELDS = {"sha256", "manifest_sha256", "config_hash", "commit", "reviewed_commit"}
 _OBSERVED_LIMITS = (
     ("steps", "max_steps"), ("tokens", "max_tokens"), ("seconds", "max_seconds"),
     ("retries", "max_retries"), ("cost", "max_cost"),
+)
+# Ignoráveis por padrão (Default_Ignorable_Code_Point) além de Cc/Cf, inclusive fora do BMP.
+_DEFAULT_IGNORABLE = (
+    (0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x2060, 0x206F), (0x3164, 0x3164),
+    (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF),
 )
 
 
@@ -81,32 +131,87 @@ def _no_constant(name):
     raise ValueError("constante não permitida: %s" % name)
 
 
-def _finite_float(text):
-    value = float(text)
-    if not math.isfinite(value):  # 1e999 / -1e999 estouram para ±inf
-        raise ValueError("número não finito (overflow): %s" % text)
+def _magnitude(value):
+    return value.copy_abs() if isinstance(value, Decimal) else abs(value)  # copy_abs não arredonda pelo contexto
+
+
+def _range_problem(value):
+    """None se o número finito é zero ou está na faixa de double normal; senão 'overflow' ou 'underflow'."""
+    magnitude = _magnitude(value)
+    if magnitude > _DBL_MAX:
+        return "overflow"
+    if magnitude and magnitude < _DBL_MIN:
+        return "underflow"
+    return None
+
+
+def _number_token(text):
+    if len(text) > MAX_NUMBER_CHARS:
+        raise ValueError("número com mais de %d caracteres" % MAX_NUMBER_CHARS)
+
+
+def _exact_decimal(text):
+    _number_token(text)
+    value = Decimal(text)  # exato: 30.000000000000001 continua fracionário, 1e-999 continua > 0
+    problem = _range_problem(value)
+    if problem:
+        raise ValueError("número fora da faixa finita de double (%s): %s" % (problem, text))
+    return value
+
+
+def _bounded_int(text):
+    _number_token(text)
+    value = int(text)
+    if _range_problem(value):
+        raise ValueError("número fora da faixa finita de double (overflow): %d dígitos" % len(text.lstrip("-")))
     return value
 
 
 def load_json_strict(path):
-    """Lê JSON rejeitando chaves duplicadas, NaN/Infinity e overflow (1e999). Levanta ValueError/OSError."""
+    """Lê JSON rejeitando chaves duplicadas, NaN/Infinity, números longos demais ou fora da faixa de double.
+
+    Números com fração ou expoente viram Decimal exato (3.0 continua inteiro, como no draft); inteiros viram int.
+    Levanta ValueError/OSError.
+    """
     text = Path(path).read_bytes().decode("utf-8-sig")
     return json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant,
-                      parse_float=_finite_float)
+                      parse_float=_exact_decimal, parse_int=_bounded_int)
 
 
-def _non_finite_paths(doc):
-    """Caminhos (JSON Pointer) de floats não finitos em qualquer posição, inclusive extensões x-*."""
+def _is_finite(value):
+    if isinstance(value, Decimal):
+        return value.is_finite()
+    return not isinstance(value, float) or math.isfinite(value)
+
+
+def _pointer(path, token):
+    return "%s/%s" % (path, str(token).replace("~", "~0").replace("/", "~1"))
+
+
+def _value_errors(doc):
+    """Números não finitos ou fora da faixa e surrogates isolados em qualquer posição, inclusive chaves e extensões x-*."""
     found, stack = [], [("", doc)]
     while stack:
         path, node = stack.pop()
-        if isinstance(node, float) and not math.isfinite(node):
-            found.append(path or "/")
+        if isinstance(node, bool) or node is None:
+            continue
+        if isinstance(node, str):
+            if _SURROGATE.search(node):
+                found.append(_err("E_INVALID_UNICODE", path or "/", "texto com surrogate isolado (Unicode inválido)"))
+        elif isinstance(node, (int, float, Decimal)):
+            if not _is_finite(node):
+                found.append(_err("E_NON_FINITE", path or "/", "número não finito (NaN/Infinity)"))
+            elif _range_problem(node):
+                found.append(_err("E_RANGE", path or "/", "número fora da faixa finita de double (%s)" % _range_problem(node)))
         elif isinstance(node, dict):
-            stack.extend(("%s/%s" % (path, str(k).replace("~", "~0").replace("/", "~1")), x) for k, x in node.items())
+            for key, child in node.items():
+                child_path = _pointer(path, key)
+                if isinstance(key, str) and _SURROGATE.search(key):
+                    found.append(_err("E_INVALID_UNICODE", child_path, "chave com surrogate isolado (Unicode inválido)"))
+                stack.append((child_path, child))
         elif isinstance(node, list):
-            stack.extend(("%s/%d" % (path, i), x) for i, x in enumerate(node))
-    return sorted(found)
+            stack.extend((_pointer(path, i), x) for i, x in enumerate(node))
+    return sorted(found, key=lambda e: (e["path"], e["code"]))
 
 
 def _err(code, path, message):
@@ -131,9 +236,11 @@ def _classify(v):
     if kw == "pattern":
         if last in _HASH_FIELDS:
             return "E_INVALID_HASH"
+        if v.expected in PATH_PATTERNS:
+            return "E_INVALID_PATH"
         if v.expected != NONBLANK_PATTERN:
             return "E_INVALID_FORMAT"
-        # texto só com espaços/invisíveis equivale a vazio: mesma classificação de minLength
+        # texto só com espaços/invisíveis/controles equivale a vazio: mesma classificação de minLength
         for prefix, code in (("/metrics", "E_MISSING_METRIC"), ("/dataset", "E_MISSING_DATASET"),
                              ("/authorization", "E_MISSING_AUTHORIZATION")):
             if path.startswith(prefix):
@@ -162,7 +269,11 @@ def _classify(v):
 
 
 def _norm_path(path):
-    return posixpath.normpath(unicodedata.normalize("NFKC", path).replace("\\", "/")).casefold()
+    """Chave de colisão de caminho já aceito pela gramática portátil (sem '\\', '.', '..', aliases do Windows).
+
+    NFKC + casefold: sistemas sem distinção de caixa e normalização Unicode (NFC/NFD) não separam essas grafias.
+    """
+    return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", path).casefold())
 
 
 def _holdout_collisions(files):
@@ -191,6 +302,7 @@ def _holdout_collisions(files):
 def _semantic_manifest(doc):
     errors = _holdout_collisions(doc["dataset"]["files"])
     # observed ausente/parcial = não informado (desconhecido), nunca zero nem prova de orçamento respeitado.
+    # Comparação exata: int, float e Decimal se comparam sem arredondamento.
     auth, obs = doc["authorization"], doc.get("observed", {})
     for obs_key, limit_key in _OBSERVED_LIMITS:
         if obs_key in obs and obs[obs_key] > auth[limit_key]:
@@ -203,11 +315,25 @@ def _semantic_manifest(doc):
     return errors
 
 
+def _ignorable(ch):
+    cp = ord(ch)
+    return unicodedata.category(ch) in ("Cc", "Cf") or any(lo <= cp <= hi for lo, hi in _DEFAULT_IGNORABLE)
+
+
+def _identity_key(text):
+    """Forma canônica de uma identidade DECLARADA: NFKC, espaços colapsados, ignoráveis removidos, casefold.
+
+    Igualdade da chave indica declarações equivalentes; diferença não prova pessoas ou agentes distintos.
+    """
+    words = ("".join(ch for ch in word if not _ignorable(ch)) for word in unicodedata.normalize("NFKC", text).split())
+    return unicodedata.normalize("NFKC", " ".join(w for w in words if w).casefold())
+
+
 def _semantic_review(doc):
     # Compara declarações, não autentica ninguém. NFKC unifica formas largas/compatíveis (ex.: "ＡＢ" == "AB").
-    norm = lambda s: " ".join(unicodedata.normalize("NFKC", s).split()).casefold()  # noqa: E731
-    if norm(doc["reviewer"]["identity"]) == norm(doc["executor"]["identity"]):
-        return [_err("E_REVIEWER_NOT_INDEPENDENT", "/reviewer/identity", "revisor deve ser diferente do executor")]
+    if _identity_key(doc["reviewer"]["identity"]) == _identity_key(doc["executor"]["identity"]):
+        return [_err("E_REVIEWER_NOT_INDEPENDENT", "/reviewer/identity",
+                     "identidade declarada do revisor equivale à do executor (comparação de declaração, não autenticação)")]
     return []
 
 
@@ -239,8 +365,7 @@ def validate_document(doc, kind=None):
                                      "versão %r não suportada; suportadas: %s" % (version, ", ".join(sorted(SCHEMA_FILES[kind])))))
         return result
 
-    for path in _non_finite_paths(doc):
-        result["errors"].append(_err("E_NON_FINITE", path, "número não finito (NaN/Infinity)"))
+    result["errors"].extend(_value_errors(doc))
     if result["errors"]:
         return result
 
