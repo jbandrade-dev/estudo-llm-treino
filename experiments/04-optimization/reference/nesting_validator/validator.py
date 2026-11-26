@@ -51,7 +51,9 @@ from .contract import (
     Unit,
     Violation,
     ViolationCode,
+    _CANONICAL_ID_DESCRIPTION,
     _int_domain_error,
+    _is_canonical_id,
     _safe_detail,
     _safe_repr,
     canonicalize_decimal,
@@ -198,10 +200,6 @@ def _validate_enum_and_flags(
     return ok
 
 
-def _is_non_empty_str(value: Any) -> bool:
-    return isinstance(value, str) and bool(value.strip())
-
-
 def _is_sequence(value: Any) -> bool:
     return isinstance(value, (tuple, list))
 
@@ -292,7 +290,7 @@ def _validate_sheet_domain(sheet: SheetSpec, label: str, violations: list[Violat
 
 def _validate_part_domain(part: PartSpec, label: str, violations: list[Violation]) -> bool:
     """Validate that every numeric field on a `PartSpec` lies inside the exact domain."""
-    part_id = part.part_id if _is_non_empty_str(part.part_id) else None
+    part_id = part.part_id if _is_canonical_id(part.part_id) else None
     ok = _validate_enum_and_flags(
         label,
         part.grain,
@@ -347,11 +345,11 @@ def validate_problem_spec(problem: ProblemSpec) -> list[Violation]:
                     details={"value": _safe_detail(problem.unit)},
                 )
             )
-        if not _is_non_empty_str(problem.problem_id):
+        if not _is_canonical_id(problem.problem_id):
             violations.append(
                 Violation(
                     code=ViolationCode.INVALID_CONTRACT,
-                    message="Problem problem_id must be a non-empty string.",
+                    message=f"Problem problem_id must be a {_CANONICAL_ID_DESCRIPTION}.",
                 )
             )
         if not _is_sequence(problem.sheets) or not _is_sequence(problem.parts):
@@ -425,12 +423,13 @@ def validate_problem_spec(problem: ProblemSpec) -> list[Violation]:
                         )
                     )
                     continue
-                if not _is_non_empty_str(sheet.sheet_id):
+                if not _is_canonical_id(sheet.sheet_id):
                     violations.append(
                         Violation(
                             code=ViolationCode.INVALID_CONTRACT,
                             message=(
-                                f"problem.sheets[{s_idx}].sheet_id must be a non-empty string, "
+                                f"problem.sheets[{s_idx}].sheet_id must be a "
+                                f"{_CANONICAL_ID_DESCRIPTION}, "
                                 f"got {_safe_repr(sheet.sheet_id)}."
                             ),
                         )
@@ -527,12 +526,13 @@ def validate_problem_spec(problem: ProblemSpec) -> list[Violation]:
                         )
                     )
                     continue
-                if not _is_non_empty_str(part.part_id):
+                if not _is_canonical_id(part.part_id):
                     violations.append(
                         Violation(
                             code=ViolationCode.INVALID_CONTRACT,
                             message=(
-                                f"problem.parts[{p_idx}].part_id must be a non-empty string, "
+                                f"problem.parts[{p_idx}].part_id must be a "
+                                f"{_CANONICAL_ID_DESCRIPTION}, "
                                 f"got {_safe_repr(part.part_id)}."
                             ),
                         )
@@ -1114,11 +1114,11 @@ def _validate_solution_structure(solution: Any) -> list[Violation]:
                 details={"value": _safe_detail(solution.unit)},
             )
         )
-    if not _is_non_empty_str(solution.solution_id):
+    if not _is_canonical_id(solution.solution_id):
         violations.append(
             Violation(
                 code=ViolationCode.INVALID_CONTRACT,
-                message="Solution solution_id must be a non-empty string.",
+                message=f"Solution solution_id must be a {_CANONICAL_ID_DESCRIPTION}.",
             )
         )
     if not _is_sequence(solution.sheets):
@@ -1219,14 +1219,17 @@ def _validate_solution_structure(solution: Any) -> list[Violation]:
 
     for s_idx, layout in enumerate(solution.sheets):
         ctx = f"solution.sheets[{s_idx}]"
-        inst_id = layout.sheet_instance_id if _is_non_empty_str(layout.sheet_instance_id) else None
+        inst_id = layout.sheet_instance_id if _is_canonical_id(layout.sheet_instance_id) else None
         for attr in ("sheet_instance_id", "sheet_id"):
             value = getattr(layout, attr)
-            if not _is_non_empty_str(value):
+            if not _is_canonical_id(value):
                 violations.append(
                     Violation(
                         code=ViolationCode.INVALID_CONTRACT,
-                        message=f"{ctx}.{attr} must be a non-empty string, got {_safe_repr(value)}.",
+                        message=(
+                            f"{ctx}.{attr} must be a {_CANONICAL_ID_DESCRIPTION}, "
+                            f"got {_safe_repr(value)}."
+                        ),
                         sheet_instance_id=inst_id,
                     )
                 )
@@ -1246,12 +1249,12 @@ def _validate_solution_structure(solution: Any) -> list[Violation]:
                 continue
             for attr in ("placement_id", "part_id"):
                 value = getattr(placement, attr)
-                if not _is_non_empty_str(value):
+                if not _is_canonical_id(value):
                     violations.append(
                         Violation(
                             code=ViolationCode.INVALID_CONTRACT,
                             message=(
-                                f"{p_ctx}.{attr} must be a non-empty string, got "
+                                f"{p_ctx}.{attr} must be a {_CANONICAL_ID_DESCRIPTION}, got "
                                 f"{_safe_repr(value)}."
                             ),
                             sheet_instance_id=inst_id,
@@ -1268,12 +1271,12 @@ def _validate_solution_structure(solution: Any) -> list[Violation]:
                     )
                 )
                 continue
-            if cut.cut_id is not None and not _is_non_empty_str(cut.cut_id):
+            if cut.cut_id is not None and not _is_canonical_id(cut.cut_id):
                 violations.append(
                     Violation(
                         code=ViolationCode.INVALID_CUT,
                         message=(
-                            f"{c_ctx}.cut_id must be None or a non-empty string, got "
+                            f"{c_ctx}.cut_id must be None or a {_CANONICAL_ID_DESCRIPTION}, got "
                             f"{_safe_repr(cut.cut_id)}."
                         ),
                         sheet_instance_id=inst_id,

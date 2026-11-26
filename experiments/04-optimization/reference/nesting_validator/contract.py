@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import (
     Clamped,
     Context,
     Decimal,
+    DecimalException,
     DivisionByZero,
     Inexact,
     InvalidOperation,
@@ -45,6 +47,10 @@ _MAX_RAW_ADJ_EXP = 9  # Every UNIT_TO_MM factor >= 1, so adj_exp > 9 => |val_mm|
 MAX_SCALE_MM = 32
 _MAX_RAW_FRACTIONAL_DIGITS = MAX_SCALE_MM + 3  # Largest unit factor shift is 10^3 (m -> mm)
 MAX_NUMERIC_STRING_LENGTH = 512
+# REV15-R3-01: a textual numeral is exactly representable only if its stored exponent lies
+# within +/-MAX_LITERAL_EXPONENT (mirrors Emax/-Emin of the exact contexts). Zero is not
+# exempt: `0e1000000` is rejected rather than silently clamped to 0.
+MAX_LITERAL_EXPONENT = 999999
 
 MAX_SHEET_SPECS = 100_000
 MAX_PART_SPECS = 100_000
@@ -627,10 +633,51 @@ class OversizedNumericLiteral:
     length: int
 
 
-def _parse_json_float_token(token: str) -> Decimal | OversizedNumericLiteral:
+@dataclass(frozen=True)
+class UnrepresentableNumericLiteral:
+    """Placeholder produced by `load_json_exact` for a syntactically valid JSON number token
+    (within the lexical limit) that is not exactly representable: the decimal library cannot
+    construct it, or its stored exponent lies outside +/-`MAX_LITERAL_EXPONENT`.
+
+    The parsers reject it with a structured violation (`UNREPRESENTABLE_NUMERIC_LITERAL`),
+    so the loader never raises on numerals and problem-first precedence holds (REV15-R3-01).
+    """
+
+    length: int
+
+
+# Syntax of an exponent numeral; only used to classify a string that failed construction.
+_EXPONENT_NUMERAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)[eE][+-]?[0-9]+")
+
+
+def _decimal_from_text(text: str) -> Decimal | None:
+    """Construct an exact Decimal from numeral text, or `None` if it is malformed or unrepresentable.
+
+    Construction runs in a fresh private context, so ambient traps are never consulted and
+    ambient flags are never set (REV15-R3-01). `Decimal(str)` never rounds; the context only
+    receives the conversion signal, which is trapped and caught here.
+    """
+    try:
+        with exact_geometry_context():
+            value = Decimal(text)
+    except DecimalException:
+        return None
+    if value.is_finite():
+        exponent = value.as_tuple().exponent
+        if exponent > MAX_LITERAL_EXPONENT or exponent < -MAX_LITERAL_EXPONENT:
+            return None
+    return value
+
+
+def _parse_json_float_token(
+    token: str,
+) -> Decimal | OversizedNumericLiteral | UnrepresentableNumericLiteral:
     if len(token) > MAX_NUMERIC_STRING_LENGTH:
         return OversizedNumericLiteral(length=len(token))
-    return Decimal(token)
+    value = _decimal_from_text(token)
+    if value is None:
+        return UnrepresentableNumericLiteral(length=len(token))
+    return value
 
 
 def _parse_json_int_token(token: str) -> int | OversizedNumericLiteral:
@@ -645,7 +692,9 @@ def load_json_exact(path: str | Path) -> Any:
     """Load JSON parsing number tokens exactly (floats as Decimal, integers as int).
 
     Number tokens longer than `MAX_NUMERIC_STRING_LENGTH` characters become
-    `OversizedNumericLiteral` placeholders, rejected later as structured violations.
+    `OversizedNumericLiteral` placeholders and exactly unrepresentable float tokens become
+    `UnrepresentableNumericLiteral` placeholders, both rejected later as structured
+    violations. Only malformed JSON raises; the ambient decimal context is not touched.
     """
     text = Path(path).read_text(encoding="utf-8")
     return json.loads(text, parse_float=_parse_json_float_token, parse_int=_parse_json_int_token)
@@ -668,6 +717,28 @@ def _literal_length_violation(
             **_domain_violation_details(field_name),
             "literal_length": length,
             "max_literal_length": MAX_NUMERIC_STRING_LENGTH,
+        },
+    )
+
+
+def _unrepresentable_literal_violation(
+    field_name: str,
+    length: int,
+    code: ViolationCode,
+    sheet_instance_id: str | None,
+) -> Violation:
+    return Violation(
+        code=code,
+        message=(
+            f"{field_name}: numeric literal ({length} characters) is not exactly representable; "
+            f"its exponent lies outside +/-{MAX_LITERAL_EXPONENT}."
+        ),
+        sheet_instance_id=sheet_instance_id,
+        details={
+            "reason": "UNREPRESENTABLE_NUMERIC_LITERAL",
+            "field": field_name,
+            "literal_length": length,
+            "max_literal_exponent": MAX_LITERAL_EXPONENT,
         },
     )
 
@@ -749,6 +820,11 @@ def _parse_decimal(
             _literal_length_violation(field_name, raw_value.length, code, sheet_instance_id)
         )
         return None
+    if isinstance(raw_value, UnrepresentableNumericLiteral):
+        violations.append(
+            _unrepresentable_literal_violation(field_name, raw_value.length, code, sheet_instance_id)
+        )
+        return None
     try:
         if isinstance(raw_value, Decimal):
             val = raw_value
@@ -770,7 +846,10 @@ def _parse_decimal(
         elif isinstance(raw_value, float):
             if not math.isfinite(raw_value):
                 raise InvalidOperation("non-finite float")
-            val = Decimal(str(raw_value))
+            parsed_float = _decimal_from_text(str(raw_value))
+            if parsed_float is None:
+                raise InvalidOperation("unrepresentable float")
+            val = parsed_float
         elif isinstance(raw_value, str):
             stripped = raw_value.strip()
             if not stripped:
@@ -780,7 +859,18 @@ def _parse_decimal(
                     _literal_length_violation(field_name, len(stripped), code, sheet_instance_id)
                 )
                 return None
-            val = Decimal(stripped)
+            parsed_text = _decimal_from_text(stripped)
+            if parsed_text is None:
+                if _EXPONENT_NUMERAL.fullmatch(stripped):
+                    # Same structured violation as the equivalent JSON number token.
+                    violations.append(
+                        _unrepresentable_literal_violation(
+                            field_name, len(stripped), code, sheet_instance_id
+                        )
+                    )
+                    return None
+                raise InvalidOperation("malformed numeric string")
+            val = parsed_text
         else:
             raise InvalidOperation("unsupported type")
     except (ArithmeticError, ValueError):
@@ -856,6 +946,11 @@ def _parse_int(
     if isinstance(raw_value, OversizedNumericLiteral):
         violations.append(
             _literal_length_violation(field_name, raw_value.length, code, sheet_instance_id)
+        )
+        return None
+    if isinstance(raw_value, UnrepresentableNumericLiteral):
+        violations.append(
+            _unrepresentable_literal_violation(field_name, raw_value.length, code, sheet_instance_id)
         )
         return None
     parsed: int | None = None
@@ -946,20 +1041,40 @@ def _parse_bool(
     return raw_value
 
 
-def _parse_non_empty_str(
+_CANONICAL_ID_DESCRIPTION = "non-empty string without leading/trailing whitespace"
+
+
+def _is_canonical_id(value: Any) -> bool:
+    """Single identifier policy shared by the parsers and the direct API (REV15-R3-02).
+
+    An ID is canonical iff it is a non-empty `str` equal to its own `strip()`. IDs are never
+    normalized: identity, duplicate detection, and references compare exact strings, so
+    `"s"` and `" s "` can never alias (the latter is rejected at every entry point).
+    """
+    return isinstance(value, str) and bool(value) and value == value.strip()
+
+
+def _parse_canonical_id(
     raw_value: Any,
     field_name: str,
     violations: list[Violation],
+    code: ViolationCode = ViolationCode.INVALID_CONTRACT,
+    sheet_instance_id: str | None = None,
 ) -> str | None:
-    if not isinstance(raw_value, str) or not raw_value.strip():
+    if not _is_canonical_id(raw_value):
         violations.append(
             Violation(
-                code=ViolationCode.INVALID_CONTRACT,
-                message=f"{field_name}: expected non-empty string, got {_safe_repr(raw_value)}.",
+                code=code,
+                message=(
+                    f"{field_name}: expected {_CANONICAL_ID_DESCRIPTION}, "
+                    f"got {_safe_repr(raw_value)}."
+                ),
+                sheet_instance_id=sheet_instance_id,
+                details={"reason": "NON_CANONICAL_ID", "field": field_name},
             )
         )
         return None
-    return raw_value.strip()
+    return raw_value
 
 
 def _parse_trim(
@@ -1012,15 +1127,9 @@ def parse_problem(raw: Any) -> ProblemSpec:
             )
 
         unit = _parse_unit(raw.get("unit"), "problem", violations)
-        problem_id = raw.get("problem_id", "unnamed")
-        if not isinstance(problem_id, str) or not problem_id.strip():
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_CONTRACT,
-                    message="problem.problem_id: expected non-empty string.",
-                )
-            )
-            problem_id = "unnamed"
+        problem_id = _parse_canonical_id(
+            raw.get("problem_id", "unnamed"), "problem.problem_id", violations
+        )
 
         raw_sheets = raw.get("sheets")
         raw_parts = raw.get("parts")
@@ -1091,7 +1200,7 @@ def parse_problem(raw: Any) -> ProblemSpec:
                     )
                 )
                 continue
-            sheet_id = _parse_non_empty_str(item.get("sheet_id"), f"{ctx}.sheet_id", violations)
+            sheet_id = _parse_canonical_id(item.get("sheet_id"), f"{ctx}.sheet_id", violations)
             if sheet_id is not None:
                 if sheet_id in seen_sheet_ids:
                     violations.append(
@@ -1187,7 +1296,7 @@ def parse_problem(raw: Any) -> ProblemSpec:
                     )
                 )
                 continue
-            part_id = _parse_non_empty_str(item.get("part_id"), f"{ctx}.part_id", violations)
+            part_id = _parse_canonical_id(item.get("part_id"), f"{ctx}.part_id", violations)
             if part_id is not None:
                 if part_id in seen_part_ids:
                     violations.append(
@@ -1247,14 +1356,14 @@ def parse_problem(raw: Any) -> ProblemSpec:
                     )
                 )
 
-        if violations:
+        if violations or problem_id is None:
             raise ContractValidationError(violations)
 
         return ProblemSpec(
             unit=unit,
             sheets=tuple(sheets),
             parts=tuple(parts),
-            problem_id=problem_id.strip(),
+            problem_id=problem_id,
         )
 
 
@@ -1341,21 +1450,23 @@ def _parse_cut(
         panel_box_mm = (coords[0], coords[1], coords[2], coords[3])
 
     cut_id = raw_cut.get("cut_id")
-    if cut_id is not None and (not isinstance(cut_id, str) or not cut_id.strip()):
-        violations.append(
-            Violation(
-                code=ViolationCode.INVALID_CUT,
-                message=f"{context}.cut_id: expected non-empty string when provided.",
-                sheet_instance_id=sheet_instance_id,
-            )
+    if cut_id is not None and (
+        _parse_canonical_id(
+            cut_id,
+            f"{context}.cut_id",
+            violations,
+            code=ViolationCode.INVALID_CUT,
+            sheet_instance_id=sheet_instance_id,
         )
+        is None
+    ):
         return None
 
     return GuillotineCut(
         orientation=orientation,
         position_mm=position_mm,
         panel_box_mm=panel_box_mm,
-        cut_id=cut_id.strip() if isinstance(cut_id, str) else None,
+        cut_id=cut_id,
     )
 
 
@@ -1374,15 +1485,9 @@ def parse_solution(raw: Any) -> SolutionSpec:
             )
 
         unit = _parse_unit(raw.get("unit"), "solution", violations)
-        solution_id = raw.get("solution_id", "unnamed")
-        if not isinstance(solution_id, str) or not solution_id.strip():
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_CONTRACT,
-                    message="solution.solution_id: expected non-empty string.",
-                )
-            )
-            solution_id = "unnamed"
+        solution_id = _parse_canonical_id(
+            raw.get("solution_id", "unnamed"), "solution.solution_id", violations
+        )
 
         raw_sheets = raw.get("sheets")
         if not isinstance(raw_sheets, list):
@@ -1429,7 +1534,7 @@ def parse_solution(raw: Any) -> SolutionSpec:
                 )
                 continue
 
-            instance_id = _parse_non_empty_str(
+            instance_id = _parse_canonical_id(
                 item.get("sheet_instance_id", f"sheet_{s_idx + 1}"),
                 f"{ctx}.sheet_instance_id",
                 violations,
@@ -1444,7 +1549,12 @@ def parse_solution(raw: Any) -> SolutionSpec:
                     )
                 seen_instance_ids.add(instance_id)
 
-            sheet_id = _parse_non_empty_str(item.get("sheet_id"), f"{ctx}.sheet_id", violations)
+            sheet_id = _parse_canonical_id(
+                item.get("sheet_id"),
+                f"{ctx}.sheet_id",
+                violations,
+                sheet_instance_id=instance_id,
+            )
 
             layout_unit = unit
             if "unit" in item and item["unit"] is not None:
@@ -1495,10 +1605,11 @@ def parse_solution(raw: Any) -> SolutionSpec:
                         )
                     )
                     continue
-                placement_id = _parse_non_empty_str(
+                placement_id = _parse_canonical_id(
                     p_item.get("placement_id", f"{instance_id or f'sheet_{s_idx + 1}'}_p{p_idx + 1}"),
                     f"{p_ctx}.placement_id",
                     violations,
+                    sheet_instance_id=instance_id,
                 )
                 if placement_id is not None:
                     if placement_id in seen_placement_ids:
@@ -1511,8 +1622,11 @@ def parse_solution(raw: Any) -> SolutionSpec:
                         )
                     seen_placement_ids.add(placement_id)
 
-                part_id = _parse_non_empty_str(
-                    p_item.get("part_id"), f"{p_ctx}.part_id", violations
+                part_id = _parse_canonical_id(
+                    p_item.get("part_id"),
+                    f"{p_ctx}.part_id",
+                    violations,
+                    sheet_instance_id=instance_id,
                 )
                 x_mm = _parse_length_mm(
                     p_item.get("x"),
@@ -1615,11 +1729,11 @@ def parse_solution(raw: Any) -> SolutionSpec:
                     )
                 )
 
-        if violations:
+        if violations or solution_id is None:
             raise ContractValidationError(violations)
 
         return SolutionSpec(
             unit=unit,
             sheets=tuple(sheet_layouts),
-            solution_id=solution_id.strip(),
+            solution_id=solution_id,
         )
