@@ -3,6 +3,9 @@
 Supports the diagnostic metrics defined in docs/ENGMATH_RESEARCH_ROADMAP.md
 (section 03 — PINN): relative L2 error, maximum deflection error, normalized
 PDE residuals, and boundary condition violations.
+
+These are discrete, unweighted sample norms evaluated on a supplied grid; they are
+diagnostics, not evidence that any model was trained or validated.
 """
 
 from __future__ import annotations
@@ -45,29 +48,60 @@ def _validate_pair(predicted: Sequence[float], reference: Sequence[float]) -> No
             raise ValueError(f"Non-finite value at index {idx}: pred={p!r}, ref={r!r}.")
 
 
+def _finite_differences(predicted: Sequence[float], reference: Sequence[float]) -> list[float]:
+    diffs = [p - r for p, r in zip(predicted, reference)]
+    for idx, d in enumerate(diffs):
+        if not math.isfinite(d):
+            raise ValueError(f"Difference overflows float64 at index {idx}.")
+    return diffs
+
+
+def _finite_ratio(numerator: float, denominator: float, label: str) -> float:
+    """numerator / denominator, rejecting overflow and silent underflow to zero."""
+    if not math.isfinite(numerator) or not math.isfinite(denominator):
+        raise ValueError(f"{label}: norm overflows float64 (outside supported range).")
+    ratio = numerator / denominator
+    if not math.isfinite(ratio):
+        raise ValueError(f"{label}: ratio overflows float64 (outside supported range).")
+    if ratio == 0.0 and numerator != 0.0:
+        raise ValueError(f"{label}: nonzero error underflows to 0.0 (outside supported range).")
+    return ratio
+
+
 def relative_l2_error(predicted: Sequence[float], reference: Sequence[float]) -> float:
-    """Compute ||predicted - reference||_2 / ||reference||_2."""
+    """Compute ||predicted - reference||_2 / ||reference||_2.
+
+    Discrete, unweighted Euclidean norm over the given samples (not an integral L2
+    norm on non-uniform grids, which would need quadrature weights). Norms use the
+    scaled math.hypot, so sums of squares neither overflow nor underflow; results
+    that are not finite, or nonzero errors that underflow to 0.0, raise ValueError.
+    """
     _validate_pair(predicted, reference)
-    ref_norm_sq = sum(r * r for r in reference)
-    if ref_norm_sq == 0.0:
+    ref_norm = math.hypot(*reference)
+    if ref_norm == 0.0:
         raise ValueError(
             "Reference L2 norm is zero; relative L2 error is undefined (use absolute error)."
         )
-    err_norm_sq = sum((p - r) ** 2 for p, r in zip(predicted, reference))
-    return math.sqrt(err_norm_sq / ref_norm_sq)
+    err_norm = math.hypot(*_finite_differences(predicted, reference))
+    return _finite_ratio(err_norm, ref_norm, "relative_l2_error")
 
 
 def max_absolute_error(predicted: Sequence[float], reference: Sequence[float]) -> float:
     """Compute L-infinity error max_i |predicted_i - reference_i|."""
     _validate_pair(predicted, reference)
-    return max(abs(p - r) for p, r in zip(predicted, reference))
+    return max(abs(d) for d in _finite_differences(predicted, reference))
 
 
-def max_deflection_relative_error(
+def peak_magnitude_relative_error(
     predicted: Sequence[float],
     reference: Sequence[float],
 ) -> float:
-    """Compute |max(|predicted|) - max(|reference|)| / max(|reference|)."""
+    """Compute |max(|predicted|) - max(|reference|)| / max(|reference|).
+
+    Convention: compares peak MAGNITUDES only; it is sign- and location-insensitive
+    (a sign-inverted prediction scores 0 while its relative L2 error is 2). Never use
+    it as an isolated acceptance gate; pair it with relative_l2_error.
+    """
     _validate_pair(predicted, reference)
     ref_peak = max(abs(r) for r in reference)
     if ref_peak == 0.0:
@@ -75,7 +109,15 @@ def max_deflection_relative_error(
             "Reference peak deflection is zero; relative peak error is undefined."
         )
     pred_peak = max(abs(p) for p in predicted)
-    return abs(pred_peak - ref_peak) / ref_peak
+    return _finite_ratio(abs(pred_peak - ref_peak), ref_peak, "peak_magnitude_relative_error")
+
+
+def max_deflection_relative_error(
+    predicted: Sequence[float],
+    reference: Sequence[float],
+) -> float:
+    """Backward-compatible name for peak_magnitude_relative_error (same convention)."""
+    return peak_magnitude_relative_error(predicted, reference)
 
 
 def normalized_residual_norms(
@@ -94,8 +136,14 @@ def normalized_residual_norms(
     for idx, res in enumerate(residuals_n_per_m):
         if not math.isfinite(res):
             raise ValueError(f"Non-finite residual at index {idx}: {res!r}.")
-        normed.append(res / abs_q)
-    rms_l2 = math.sqrt(sum(v * v for v in normed) / len(normed))
+        value = res / abs_q
+        if not math.isfinite(value):
+            raise ValueError(f"Normalized residual overflows float64 at index {idx}.")
+        normed.append(value)
+    # Scaled norm: avoids overflow/underflow of the sum of squares.
+    rms_l2 = math.hypot(*normed) / math.sqrt(len(normed))
+    if not math.isfinite(rms_l2):
+        raise ValueError("Residual RMS norm overflows float64 (outside supported range).")
     linf = max(abs(v) for v in normed)
     return NormalizedResidualMetrics(rms_l2=rms_l2, linf=linf)
 

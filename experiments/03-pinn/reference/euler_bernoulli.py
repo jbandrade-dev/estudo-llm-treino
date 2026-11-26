@@ -34,6 +34,14 @@ from .hypotheses import (
 )
 
 
+def _require_finite_result(value: float, name: str) -> float:
+    if not math.isfinite(value):
+        raise DomainValidationError(
+            f"{name} evaluated to non-finite {value!r}; outside the float64 reference envelope."
+        )
+    return value
+
+
 def _require_finite(value: float, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError(f"{name} must be a finite real number (got {value!r}).")
@@ -142,6 +150,9 @@ class BeamSpec:
     material_tag: str = "isotropic_linear_elastic_reference"
     case_id: str = "unnamed_beam"
     notes: str = ""
+    # None: rectangular is implied when both width_m and height_m are given.
+    # "generic_prismatic": b/h are envelope dimensions; I is not derived from them.
+    section_type: str | None = None
 
     @property
     def flexural_rigidity_nm2(self) -> float:
@@ -180,6 +191,7 @@ class BeamSpec:
             material_tag=material_tag,
             case_id=case_id,
             notes=notes,
+            section_type="rectangular",
         )
 
 
@@ -231,10 +243,45 @@ def validate_beam_spec(
         width_m=spec.width_m,
         height_m=spec.height_m,
         material_tag=spec.material_tag,
+        section_type=spec.section_type,
         min_slenderness_ratio=min_slenderness_ratio,
         max_deflection_to_span_ratio=max_deflection_to_span_ratio,
         max_slope_rad=max_slope_rad,
     )
+
+
+def require_admissible_spec(
+    spec: BeamSpec,
+    *,
+    enforce_physical_regime: bool = True,
+    min_slenderness_ratio: float = DEFAULT_MIN_SLENDERNESS_RATIO,
+    max_deflection_to_span_ratio: float = DEFAULT_MAX_DEFLECTION_TO_SPAN_RATIO,
+    max_slope_rad: float = DEFAULT_MAX_SLOPE_RAD,
+) -> ValidityReport:
+    """Fail-closed gate shared by the oracle and the independent solvers.
+
+    Hard violations (invalid parameters, non-allowlisted or blocked materials,
+    numerical overflow/underflow, inconsistent sections, invalid thresholds) always
+    raise. enforce_physical_regime=False relaxes only the heuristic regime checks
+    (L/h, small deflection, small slope) for mathematical studies; the returned
+    report still says BLOCKED in that case.
+    """
+    if not isinstance(spec, BeamSpec):
+        raise TypeError(f"spec must be a BeamSpec (got {type(spec).__name__}).")
+    report = validate_beam_spec(
+        spec,
+        min_slenderness_ratio=min_slenderness_ratio,
+        max_deflection_to_span_ratio=max_deflection_to_span_ratio,
+        max_slope_rad=max_slope_rad,
+    )
+    blocking = report.violations if enforce_physical_regime else report.hard_violations
+    if blocking:
+        reasons = "; ".join(f"[{v.code}] {v.message}" for v in blocking)
+        raise DomainValidationError(
+            f"Beam case {spec.case_id!r} is BLOCKED: {reasons}",
+            report=report,
+        )
+    return report
 
 
 class EulerBernoulliOracle:
@@ -249,30 +296,16 @@ class EulerBernoulliOracle:
         max_deflection_to_span_ratio: float = DEFAULT_MAX_DEFLECTION_TO_SPAN_RATIO,
         max_slope_rad: float = DEFAULT_MAX_SLOPE_RAD,
     ) -> None:
-        self._spec = spec
-        self._report = validate_beam_spec(
+        # Material exclusion and numerical well-posedness are never bypassable.
+        self._report = require_admissible_spec(
             spec,
+            enforce_physical_regime=enforce_physical_regime,
             min_slenderness_ratio=min_slenderness_ratio,
             max_deflection_to_span_ratio=max_deflection_to_span_ratio,
             max_slope_rad=max_slope_rad,
         )
-
-        # Always enforce mathematical well-posedness and material exclusion.
-        if enforce_physical_regime:
-            if not self._report.is_valid:
-                reasons = "; ".join(
-                    f"[{v.code}] {v.message}" for v in self._report.violations
-                )
-                raise DomainValidationError(
-                    f"Beam case {spec.case_id!r} is BLOCKED: {reasons}",
-                    report=self._report,
-                )
-        else:
-            _require_positive(spec.length_m, "length_m")
-            _require_positive(spec.youngs_modulus_pa, "youngs_modulus_pa")
-            _require_positive(spec.moment_of_inertia_m4, "moment_of_inertia_m4")
-            _require_finite(spec.distributed_load_n_per_m, "distributed_load_n_per_m")
-
+        self._spec = spec
+        self._regime_enforced = enforce_physical_regime
         self._scales = self._compute_scales(spec)
 
     @staticmethod
@@ -283,7 +316,7 @@ class EulerBernoulliOracle:
         abs_q = abs(q)
         signed_w = (q * (span**4)) / ei
         abs_w = (abs_q * (span**4)) / ei
-        return BeamScales(
+        scales = BeamScales(
             length_scale_m=span,
             deflection_scale_m=abs_w,
             signed_deflection_scale_m=signed_w,
@@ -295,6 +328,9 @@ class EulerBernoulliOracle:
             shear_scale_n=abs_q * span,
             load_scale_n_per_m=abs_q,
         )
+        for name, value in vars(scales).items():
+            _require_finite_result(value, name)
+        return scales
 
     @property
     def spec(self) -> BeamSpec:
@@ -303,6 +339,11 @@ class EulerBernoulliOracle:
     @property
     def validity_report(self) -> ValidityReport:
         return self._report
+
+    @property
+    def regime_enforced(self) -> bool:
+        """False when heuristic regime checks were relaxed (mathematical study only)."""
+        return self._regime_enforced
 
     @property
     def scales(self) -> BeamScales:
@@ -341,8 +382,9 @@ class EulerBernoulliOracle:
         span = self._spec.length_m
         u = span - x
         ei = self._spec.flexural_rigidity_nm2
-        return (self._spec.distributed_load_n_per_m * x * u * (span * span + x * u)) / (
-            24.0 * ei
+        return _require_finite_result(
+            (self._spec.distributed_load_n_per_m * x * u * (span * span + x * u)) / (24.0 * ei),
+            "deflection",
         )
 
     def deflection_expanded_form(self, x_m: float) -> float:
@@ -350,11 +392,15 @@ class EulerBernoulliOracle:
         x = self._validate_x(x_m)
         span = self._spec.length_m
         ei = self._spec.flexural_rigidity_nm2
-        return (
-            self._spec.distributed_load_n_per_m
-            * x
-            * ((span**3) - 2.0 * span * (x**2) + (x**3))
-        ) / (24.0 * ei)
+        return _require_finite_result(
+            (
+                self._spec.distributed_load_n_per_m
+                * x
+                * ((span**3) - 2.0 * span * (x**2) + (x**3))
+            )
+            / (24.0 * ei),
+            "deflection_expanded_form",
+        )
 
     def slope(self, x_m: float) -> float:
         """Exact first derivative w'(x) in radians (antisymmetric centered form)."""
@@ -362,8 +408,10 @@ class EulerBernoulliOracle:
         span = self._spec.length_m
         s = x - 0.5 * span
         ei = self._spec.flexural_rigidity_nm2
-        return (self._spec.distributed_load_n_per_m * s * (4.0 * s * s - 3.0 * span * span)) / (
-            24.0 * ei
+        return _require_finite_result(
+            (self._spec.distributed_load_n_per_m * s * (4.0 * s * s - 3.0 * span * span))
+            / (24.0 * ei),
+            "slope",
         )
 
     def curvature(self, x_m: float) -> float:
@@ -371,61 +419,96 @@ class EulerBernoulliOracle:
         x = self._validate_x(x_m)
         span = self._spec.length_m
         ei = self._spec.flexural_rigidity_nm2
-        return -(self._spec.distributed_load_n_per_m * x * (span - x)) / (2.0 * ei)
+        return _require_finite_result(
+            -(self._spec.distributed_load_n_per_m * x * (span - x)) / (2.0 * ei),
+            "curvature",
+        )
 
     def third_derivative(self, x_m: float) -> float:
         """Exact third derivative w'''(x) in m^-2."""
         x = self._validate_x(x_m)
         span = self._spec.length_m
         ei = self._spec.flexural_rigidity_nm2
-        return (self._spec.distributed_load_n_per_m * (x - 0.5 * span)) / ei
+        return _require_finite_result(
+            (self._spec.distributed_load_n_per_m * (x - 0.5 * span)) / ei,
+            "third_derivative",
+        )
 
     def fourth_derivative(self, x_m: float) -> float:
         """Exact fourth derivative w''''(x) = q / (E*I) in m^-3."""
         self._validate_x(x_m)
-        return self._spec.distributed_load_n_per_m / self._spec.flexural_rigidity_nm2
+        return _require_finite_result(
+            self._spec.distributed_load_n_per_m / self._spec.flexural_rigidity_nm2,
+            "fourth_derivative",
+        )
 
     def bending_moment(self, x_m: float) -> float:
         """Bending moment M(x) = -E*I*w''(x) = (q/2)*x*(L - x) in N*m."""
         x = self._validate_x(x_m)
-        return 0.5 * self._spec.distributed_load_n_per_m * x * (self._spec.length_m - x)
+        return _require_finite_result(
+            0.5 * self._spec.distributed_load_n_per_m * x * (self._spec.length_m - x),
+            "bending_moment",
+        )
 
     def shear_force(self, x_m: float) -> float:
         """Shear force V(x) = -E*I*w'''(x) = q*(L/2 - x) in N."""
         x = self._validate_x(x_m)
-        return self._spec.distributed_load_n_per_m * (0.5 * self._spec.length_m - x)
+        return _require_finite_result(
+            self._spec.distributed_load_n_per_m * (0.5 * self._spec.length_m - x),
+            "shear_force",
+        )
 
     def ode_residual(self, x_m: float) -> float:
         """PDE residual E*I*w''''(x) - q in N/m (identically 0 for exact solution)."""
         ei = self._spec.flexural_rigidity_nm2
-        return ei * self.fourth_derivative(x_m) - self._spec.distributed_load_n_per_m
+        return _require_finite_result(
+            ei * self.fourth_derivative(x_m) - self._spec.distributed_load_n_per_m,
+            "ode_residual",
+        )
 
     def max_deflection_m(self) -> float:
         """Signed midspan deflection w(L/2) = 5*q*L^4 / (384*E*I) in meters."""
-        return (
-            5.0 * self._spec.distributed_load_n_per_m * (self._spec.length_m**4)
-        ) / (384.0 * self._spec.flexural_rigidity_nm2)
+        return _require_finite_result(
+            (5.0 * self._spec.distributed_load_n_per_m * (self._spec.length_m**4))
+            / (384.0 * self._spec.flexural_rigidity_nm2),
+            "max_deflection_m",
+        )
 
     def max_bending_moment_nm(self) -> float:
         """Signed midspan bending moment M(L/2) = q*L^2 / 8 in N*m."""
-        return (self._spec.distributed_load_n_per_m * (self._spec.length_m**2)) / 8.0
+        return _require_finite_result(
+            (self._spec.distributed_load_n_per_m * (self._spec.length_m**2)) / 8.0,
+            "max_bending_moment_nm",
+        )
 
     def end_slope_rad(self) -> float:
         """Signed slope at left support w'(0) = q*L^3 / (24*E*I) in rad."""
-        return (
-            self._spec.distributed_load_n_per_m * (self._spec.length_m**3)
-        ) / (24.0 * self._spec.flexural_rigidity_nm2)
+        return _require_finite_result(
+            (self._spec.distributed_load_n_per_m * (self._spec.length_m**3))
+            / (24.0 * self._spec.flexural_rigidity_nm2),
+            "end_slope_rad",
+        )
 
     def support_reactions_n(self) -> tuple[float, float]:
-        """Upward vertical reaction forces (R_left, R_right) in N."""
-        reaction = 0.5 * self._spec.distributed_load_n_per_m * self._spec.length_m
+        """Upward vertical reaction forces (R_left, R_right) in N.
+
+        Negative values (q < 0) require idealized bilateral supports that can pull
+        the beam down; a unilateral roller without anchorage would lift off.
+        """
+        reaction = _require_finite_result(
+            0.5 * self._spec.distributed_load_n_per_m * self._spec.length_m,
+            "support_reaction",
+        )
         return (reaction, reaction)
 
     def strain_energy_j(self) -> float:
         """Elastic bending strain energy U = q^2 * L^5 / (240 * E * I) in Joules."""
         q = self._spec.distributed_load_n_per_m
         span = self._spec.length_m
-        return (q * q * (span**5)) / (240.0 * self._spec.flexural_rigidity_nm2)
+        return _require_finite_result(
+            (q * q * (span**5)) / (240.0 * self._spec.flexural_rigidity_nm2),
+            "strain_energy_j",
+        )
 
     def evaluate_at(self, x_m: float) -> BeamEvaluation:
         """Evaluate deflection, all derivatives up to 4th order, M, V, and residual."""
@@ -438,7 +521,7 @@ class EulerBernoulliOracle:
         w4 = self.fourth_derivative(x)
         moment = self.bending_moment(x)
         shear = self.shear_force(x)
-        residual = self._spec.flexural_rigidity_nm2 * w4 - self._spec.distributed_load_n_per_m
+        residual = self.ode_residual(x)
         return BeamEvaluation(
             x_m=x,
             xi=xi,

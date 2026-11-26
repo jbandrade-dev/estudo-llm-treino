@@ -43,12 +43,38 @@ $$\hat{w}(\xi) = \frac{w(L\xi)}{W_0} = \frac{1}{24}\xi(1 - 2\xi^2 + \xi^3), \qqu
 
 Casos fora das hipóteses físicas são explicitamente classificados como `BLOCKED` via `validate_beam_spec()` e rejeitados por padrão em `EulerBernoulliOracle(spec)`.
 
+### Política fail-closed (revisão REV13)
+
+- **Material por allowlist exata** (`ALLOWED_MATERIAL_TAGS`): somente `isotropic_linear_elastic_reference`, `isotropic_linear_elastic_steel_reference` e `isotropic_linear_elastic_aluminum_reference`. Tags vazias, desconhecidas, com variação de caixa/espaço, compósitos ou não lineares retornam `UNSUPPORTED_MATERIAL_NOT_ALLOWLISTED`; a denylist (tokens e substrings, p.ex. `MDF18mm`, `medium density fiberboard`, `*_composite`) retorna `UNSUPPORTED_MATERIAL_NON_ISOTROPIC_CREEP`. Essas tags representam materiais idealizados, não graus de material certificados.
+- **Violações não removíveis** (`HARD_VIOLATION_CODES`): parâmetro inválido, material, domínio numérico (EI ou escalas derivadas com overflow/underflow float64, inclusive subnormais com $q \ne 0$), seção inconsistente e limiares de validação não finitos/não positivos. `enforce_physical_regime=False` relaxa **apenas** as heurísticas de regime (`RELAXABLE_REGIME_VIOLATION_CODES`: $L/h$, pequenas deflexões/rotações) para estudo matemático; o relatório continua `BLOCKED`.
+- O mesmo contrato (`require_admissible_spec`) vale para o oráculo e para os solvers independentes (Navier e BVP por diferenças finitas), que também rejeitam `x` não finito.
+- **Seção**: `b` e `h` juntos implicam seção retangular e exigem $I = b h^3/12$ (tolerância relativa $10^{-9}$); para outra seção, declarar `section_type="generic_prismatic"`. Sem `h`, a esbeltez fica `UNVERIFIED_HEIGHT_NOT_PROVIDED` (não comprovada).
+- **Escopo das heurísticas**: $L/h \ge 10$ e os limites de deflexão/rotação são heurísticas do modelo; não há verificação de tensão, escoamento, flambagem/estabilidade, resistência ou ligações. `VALID` não prova nenhuma dessas propriedades.
+- Carga negativa é admitida matematicamente e exige apoios bilaterais idealizados (reação negativa); um rolete unilateral sem ancoragem não é representado.
+
 ## Separação entre Collocation e Avaliação (`grids.py`)
 
 - **Pontos de colocação (`collocation_xi`)**: estritamente no interior $(0, 1)$ (estratégias `uniform_interior`, `chebyshev_interior`, `stratified_seeded`).
 - **Pontos de contorno (`boundary_xi`)**: `(0.0, 1.0)`, separados dos pontos interiores.
 - **Malha de avaliação (`evaluation_xi`)**: estritamente disjunta dos pontos de colocação (`assert_disjoint_grids`), verificada por distância mínima `min_separation_xi` e fingerprint SHA-256 determinístico.
-  - Por padrão, `uniform_interior(64)` ($k/65$) e `midpoint_interior(100)` ($(2j+1)/200$) são matematicamente disjuntos (denominador ímpar vs. par com numerador ímpar).
+  - Por padrão, `uniform_interior(64)` ($k/65$) e `midpoint_interior(100)` ($(2j+1)/200$) são matematicamente disjuntos: $200k = 65(2j+1)$ exigiria par = ímpar; a distância mínima é $5/13000 = 1/2600$.
+  - `min_separation_xi` precisa ser finito e $> 0$ (NaN/Inf/zero são rejeitados, inclusive na fixture via `validate_grid_config`).
+- **Disjunção espacial não é holdout de parâmetros**: todos os casos válidos colapsam para a mesma curva $\hat{w}(\xi)$, então o split `ood_parametric` difere apenas dimensionalmente, não em física. A separação de malhas e splits é pré-condição para avaliação futura; nenhum treino ocorreu nesta issue.
+
+## Métricas (`metrics.py`)
+
+- `relative_l2_error` é a norma euclidiana **discreta e não ponderada** nos pontos fornecidos (não é a norma $L^2$ integral em malhas não uniformes, que exigiria pesos de quadratura). Usa `math.hypot` escalado; overflow, underflow silencioso de erro não nulo e resultados não finitos levantam `ValueError`.
+- `peak_magnitude_relative_error` (alias legado `max_deflection_relative_error`) compara apenas magnitudes de pico: é insensível a sinal/posição (predição invertida dá 0 com L2 relativo 2) e não deve ser usada como gate isolado.
+
+## Fixtures (`fixtures.py`)
+
+O loader é fail-closed: JSON estrito (sem `NaN`/`Infinity`, sem chaves duplicadas), conjuntos exatos de chaves, números finitos tipados, enum de split (`in_domain`, `ood_parametric`, `edge_case`), `case_id` único, fingerprint de parâmetros físicos canonicalizados (12 dígitos significativos, excluindo id/notas/material) único entre os casos válidos, metadados de malha validados e coerência de cada caso com o validador de domínio. O formato continua provisório e local; não antecipa schemas de outras issues.
+
+## Estênceis independentes
+
+- 4ª derivada central `[1, -4, 6, -4, 1]/h^4`: erro $O(h^2)$, exata até grau 5.
+- 2ª derivada unilateral `[35, -104, 114, -56, 11]/(12h^2)`: exata até grau 4, mas de **terceira ordem** ($O(h^3)$; para $x^5$ em $0$ retorna $100h^3$).
+- A 4ª derivada da série de Navier não converge uniformemente nas extremidades; não usá-la como prova pontual da EDO no contorno.
 
 ## Estrutura dos Arquivos
 

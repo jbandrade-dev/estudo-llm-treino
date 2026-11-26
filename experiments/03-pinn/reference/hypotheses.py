@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 import re
+import sys
 from typing import Mapping
 
 
@@ -23,6 +24,9 @@ DEFAULT_MIN_SLENDERNESS_RATIO = 10.0
 DEFAULT_MAX_DEFLECTION_TO_SPAN_RATIO = 0.01
 DEFAULT_MAX_SLOPE_RAD = 0.05
 
+# Relative tolerance for I == b * h^3 / 12 when a rectangular section is declared/implied.
+RECTANGULAR_INERTIA_REL_TOL = 1e-9
+
 SCOPE_DISCLAIMERS: Mapping[str, object] = {
     "schema_status": "PROVISIONAL_LOCAL_ONLY",
     "format_version": PROVISIONAL_FORMAT_VERSION,
@@ -30,14 +34,29 @@ SCOPE_DISCLAIMERS: Mapping[str, object] = {
     "structural_certification": False,
     "fabrication_authorized": False,
     "mdf_applicable": False,
+    "regime_checks_heuristic_only": True,
     "summary": (
         "Research-only analytical reference for an idealized simply supported "
         "Euler-Bernoulli beam in SI units. NOT applicable to MDF, particleboard, "
         "or wood composites (anisotropy, creep, moisture sensitivity, and "
         "non-ideal joints require empirical testing and licensed engineering "
-        "review). NOT structural certification and NOT fabrication authorization."
+        "review). NOT structural certification and NOT fabrication authorization. "
+        "Regime checks (L/h, small deflection/slope) are heuristics of the "
+        "mathematical model only: no stress, yield, stability/buckling, strength, "
+        "or connection checks are performed, and a VALID status proves none of them."
     ),
 }
+
+# Positive (fail-closed) material domain: only these exact tags are admissible.
+# They denote idealized isotropic linear-elastic reference materials, not certified
+# real-world material grades.
+ALLOWED_MATERIAL_TAGS: frozenset[str] = frozenset(
+    {
+        "isotropic_linear_elastic_reference",
+        "isotropic_linear_elastic_steel_reference",
+        "isotropic_linear_elastic_aluminum_reference",
+    }
+)
 
 BLOCKED_MATERIAL_TAGS: frozenset[str] = frozenset(
     {
@@ -47,6 +66,8 @@ BLOCKED_MATERIAL_TAGS: frozenset[str] = frozenset(
         "aglomerado",
         "particleboard",
         "chipboard",
+        "fiberboard",
+        "fibreboard",
         "plywood",
         "compensado",
         "osb",
@@ -54,11 +75,48 @@ BLOCKED_MATERIAL_TAGS: frozenset[str] = frozenset(
         "timber",
         "madeira",
         "wood_composite",
+        "composite",
+        "laminate",
+        "laminated",
+        "glulam",
+        "bamboo",
+        "fiber",
+        "fibre",
+        "frp",
+        "polymer",
+        "plastic",
         "orthotropic",
         "anisotropic",
         "viscoelastic",
+        "nonlinear",
+        "creep",
     }
 )
+
+# Violations that enforce_physical_regime=False may relax (model-regime heuristics only).
+RELAXABLE_REGIME_VIOLATION_CODES: frozenset[str] = frozenset(
+    {
+        "SLENDERNESS_VIOLATION_TIMOSHENKO_REGIME",
+        "SMALL_DEFLECTION_HYPOTHESIS_VIOLATED",
+        "SMALL_SLOPE_HYPOTHESIS_VIOLATED",
+    }
+)
+
+# Violations that are never removable (well-posedness, material domain, numerics, section).
+HARD_VIOLATION_CODES: frozenset[str] = frozenset(
+    {
+        "INVALID_PHYSICAL_PARAMETER",
+        "UNSUPPORTED_MATERIAL_NON_ISOTROPIC_CREEP",
+        "UNSUPPORTED_MATERIAL_NOT_ALLOWLISTED",
+        "NUMERICAL_DOMAIN_VIOLATION",
+        "SECTION_GEOMETRY_INCONSISTENT",
+        "INVALID_VALIDATION_THRESHOLD",
+    }
+)
+
+ALL_VIOLATION_CODES: frozenset[str] = HARD_VIOLATION_CODES | RELAXABLE_REGIME_VIOLATION_CODES
+
+SECTION_TYPES: frozenset[str] = frozenset({"rectangular", "generic_prismatic"})
 
 
 @dataclass(frozen=True)
@@ -81,7 +139,10 @@ PHYSICAL_HYPOTHESES: tuple[PhysicalHypothesis, ...] = (
             "remain plane and perpendicular after bending; transverse shear "
             "deformation and rotary inertia are neglected."
         ),
-        mathematical_form="L / h >= 10 when section height h is specified",
+        mathematical_form=(
+            "L / h >= 10 when section height h is specified (heuristic; "
+            "slenderness is UNVERIFIED, not proven, when h is omitted)"
+        ),
         failure_mode="Deep/thick beams require Timoshenko beam theory or 2D/3D elasticity.",
     ),
     PhysicalHypothesis(
@@ -160,6 +221,13 @@ class ValidityReport:
     violations: tuple[ValidityViolation, ...]
     diagnostics: Mapping[str, float | str | None]
 
+    @property
+    def hard_violations(self) -> tuple[ValidityViolation, ...]:
+        """Violations that can never be relaxed (anything not an explicit regime heuristic)."""
+        return tuple(
+            v for v in self.violations if v.code not in RELAXABLE_REGIME_VIOLATION_CODES
+        )
+
 
 class DomainValidationError(ValueError):
     """Raised when a beam case or query point lies outside reliable reference scope."""
@@ -178,13 +246,53 @@ def _tokenize_material_tag(material_tag: str) -> set[str]:
     return tokens
 
 
+def _collapse_alnum(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", text.lower())
+
+
 def find_blocked_material_match(material_tag: str) -> str | None:
-    """Return the matched blocked material token if material_tag is disallowed."""
+    """Return the matched blocked material term if material_tag names a denylisted material.
+
+    Matches whole tokens and also substrings of the alphanumeric-collapsed tag, so
+    aliases such as 'MDF18mm' or 'medium density fiberboard' are caught. The denylist
+    is defense in depth only: admissibility is decided by ALLOWED_MATERIAL_TAGS.
+    """
+    if not isinstance(material_tag, str):
+        return None
     tokens = _tokenize_material_tag(material_tag)
-    matches = sorted(tokens.intersection(BLOCKED_MATERIAL_TAGS))
+    matches = set(tokens.intersection(BLOCKED_MATERIAL_TAGS))
+    collapsed = _collapse_alnum(material_tag)
+    for term in BLOCKED_MATERIAL_TAGS:
+        collapsed_term = _collapse_alnum(term)
+        if collapsed_term and collapsed_term in collapsed:
+            matches.add(term)
     if matches:
-        return matches[0]
+        return sorted(matches)[0]
     return None
+
+
+def is_allowed_material_tag(material_tag: object) -> bool:
+    """True only for an exact member of ALLOWED_MATERIAL_TAGS that is not denylisted."""
+    return (
+        isinstance(material_tag, str)
+        and material_tag in ALLOWED_MATERIAL_TAGS
+        and find_blocked_material_match(material_tag) is None
+    )
+
+
+def _is_finite_number(value: object) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _is_numerically_degenerate(value: float, *, load_is_nonzero: bool) -> bool:
+    """Non-finite, or zero/subnormal although q != 0 (silent underflow)."""
+    if not math.isfinite(value):
+        return True
+    return load_is_nonzero and abs(value) < sys.float_info.min
 
 
 def validate_physical_parameters(
@@ -196,15 +304,36 @@ def validate_physical_parameters(
     width_m: float | None = None,
     height_m: float | None = None,
     material_tag: str = "isotropic_linear_elastic_reference",
+    section_type: str | None = None,
     min_slenderness_ratio: float = DEFAULT_MIN_SLENDERNESS_RATIO,
     max_deflection_to_span_ratio: float = DEFAULT_MAX_DEFLECTION_TO_SPAN_RATIO,
     max_slope_rad: float = DEFAULT_MAX_SLOPE_RAD,
 ) -> ValidityReport:
-    """Check mathematical well-posedness and Euler-Bernoulli physical hypotheses."""
+    """Check mathematical well-posedness and Euler-Bernoulli physical hypotheses.
+
+    Fail-closed policy: the material must be an exact member of ALLOWED_MATERIAL_TAGS,
+    validation thresholds must be finite and > 0, and EI plus every characteristic
+    scale must be finite and (for q != 0) non-underflowing. A VALID status only means
+    the idealized model is internally consistent and inside its heuristic regime; it
+    is not a stress, stability, strength, or certification check.
+    """
     violations: list[ValidityViolation] = []
 
-    def _is_finite_number(value: object) -> bool:
-        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    thresholds_ok: dict[str, bool] = {}
+    for name, value, hyp_id in (
+        ("min_slenderness_ratio", min_slenderness_ratio, "EB-H1"),
+        ("max_deflection_to_span_ratio", max_deflection_to_span_ratio, "EB-H2"),
+        ("max_slope_rad", max_slope_rad, "EB-H2"),
+    ):
+        thresholds_ok[name] = _is_finite_number(value) and value > 0.0
+        if not thresholds_ok[name]:
+            violations.append(
+                ValidityViolation(
+                    code="INVALID_VALIDATION_THRESHOLD",
+                    hypothesis_id=hyp_id,
+                    message=f"{name} must be a finite number > 0 (got {value!r}).",
+                )
+            )
 
     if not _is_finite_number(length_m) or length_m <= 0.0:
         violations.append(
@@ -268,8 +397,75 @@ def validate_physical_parameters(
                 ),
             )
         )
+    elif not is_allowed_material_tag(material_tag):
+        violations.append(
+            ValidityViolation(
+                code="UNSUPPORTED_MATERIAL_NOT_ALLOWLISTED",
+                hypothesis_id="EB-H3",
+                message=(
+                    f"Material tag {material_tag!r} is not an exact member of the "
+                    f"allowlist {sorted(ALLOWED_MATERIAL_TAGS)}; unknown, empty, "
+                    "composite, or nonlinear materials are blocked (fail closed)."
+                ),
+            )
+        )
+
+    # --- Cross-section declaration and geometric consistency (EB-H4) ---
+    width_ok = width_m is not None and _is_finite_number(width_m) and width_m > 0.0
+    height_ok = height_m is not None and _is_finite_number(height_m) and height_m > 0.0
+    inertia_ok = _is_finite_number(moment_of_inertia_m4) and moment_of_inertia_m4 > 0.0
+    effective_section: str | None = section_type
+    rectangular_inertia: float | None = None
+    if section_type is not None and section_type not in SECTION_TYPES:
+        violations.append(
+            ValidityViolation(
+                code="SECTION_GEOMETRY_INCONSISTENT",
+                hypothesis_id="EB-H4",
+                message=(
+                    f"section_type {section_type!r} is unknown; expected one of "
+                    f"{sorted(SECTION_TYPES)} or None."
+                ),
+            )
+        )
+        effective_section = None
+    elif section_type is None and width_m is not None and height_m is not None:
+        # b and h together imply a rectangular section unless another type is declared.
+        effective_section = "rectangular"
+
+    if effective_section == "rectangular":
+        if width_m is None or height_m is None:
+            violations.append(
+                ValidityViolation(
+                    code="SECTION_GEOMETRY_INCONSISTENT",
+                    hypothesis_id="EB-H4",
+                    message="Rectangular section requires both width_m and height_m.",
+                )
+            )
+        elif width_ok and height_ok and inertia_ok:
+            try:
+                rectangular_inertia = (width_m * (height_m**3)) / 12.0
+            except OverflowError:
+                rectangular_inertia = math.inf
+            if not math.isfinite(rectangular_inertia) or not math.isclose(
+                moment_of_inertia_m4,
+                rectangular_inertia,
+                rel_tol=RECTANGULAR_INERTIA_REL_TOL,
+                abs_tol=0.0,
+            ):
+                violations.append(
+                    ValidityViolation(
+                        code="SECTION_GEOMETRY_INCONSISTENT",
+                        hypothesis_id="EB-H4",
+                        message=(
+                            f"moment_of_inertia_m4={moment_of_inertia_m4!r} does not match "
+                            f"rectangular b*h^3/12={rectangular_inertia!r}; declare "
+                            "section_type='generic_prismatic' if b/h are not a solid rectangle."
+                        ),
+                    )
+                )
 
     slenderness: float | None = None
+    slenderness_status = "UNVERIFIED_HEIGHT_NOT_PROVIDED"
     max_deflection_over_span: float | None = None
     max_slope_abs_rad: float | None = None
 
@@ -278,33 +474,87 @@ def validate_physical_parameters(
         and length_m > 0.0
         and _is_finite_number(youngs_modulus_pa)
         and youngs_modulus_pa > 0.0
-        and _is_finite_number(moment_of_inertia_m4)
-        and moment_of_inertia_m4 > 0.0
+        and inertia_ok
         and _is_finite_number(distributed_load_n_per_m)
     )
 
-    if has_positive_core and height_m is not None and _is_finite_number(height_m) and height_m > 0.0:
+    if has_positive_core and height_ok:
         slenderness = length_m / height_m
-        if slenderness < min_slenderness_ratio:
+        if not math.isfinite(slenderness):
+            slenderness_status = "NUMERICAL_DOMAIN_VIOLATION"
             violations.append(
                 ValidityViolation(
-                    code="SLENDERNESS_VIOLATION_TIMOSHENKO_REGIME",
+                    code="NUMERICAL_DOMAIN_VIOLATION",
                     hypothesis_id="EB-H1",
+                    message=f"Slenderness L/h overflows (L={length_m!r}, h={height_m!r}).",
+                )
+            )
+        elif thresholds_ok["min_slenderness_ratio"]:
+            slenderness_status = "HEURISTIC_CHECKED"
+            if slenderness < min_slenderness_ratio:
+                violations.append(
+                    ValidityViolation(
+                        code="SLENDERNESS_VIOLATION_TIMOSHENKO_REGIME",
+                        hypothesis_id="EB-H1",
+                        message=(
+                            f"Slenderness ratio L/h = {slenderness:.3f} is below minimum "
+                            f"{min_slenderness_ratio:.1f}; shear deformation cannot be neglected."
+                        ),
+                    )
+                )
+
+    scales_ok = False
+    if has_positive_core:
+        abs_q = abs(distributed_load_n_per_m)
+        load_is_nonzero = abs_q > 0.0
+        ei = youngs_modulus_pa * moment_of_inertia_m4
+        degenerate: list[str] = []
+        if not math.isfinite(ei) or ei < sys.float_info.min:
+            degenerate.append(f"EI={ei!r}")
+        else:
+            # Same operation order as EulerBernoulliOracle so the checked values are the used ones.
+            try:
+                candidates = {
+                    "deflection_scale": (abs_q * (length_m**4)) / ei,
+                    "slope_scale": (abs_q * (length_m**3)) / ei,
+                    "curvature_scale": (abs_q * (length_m**2)) / ei,
+                    "third_derivative_scale": (abs_q * length_m) / ei,
+                    "fourth_derivative_scale": abs_q / ei,
+                    "moment_scale": abs_q * (length_m**2),
+                    "shear_scale": abs_q * length_m,
+                    "strain_energy": (abs_q * abs_q * (length_m**5)) / (240.0 * ei),
+                }
+            except (OverflowError, ZeroDivisionError) as exc:
+                degenerate.append(f"{type(exc).__name__}: {exc}")
+            else:
+                degenerate.extend(
+                    f"{name}={value!r}"
+                    for name, value in candidates.items()
+                    if _is_numerically_degenerate(value, load_is_nonzero=load_is_nonzero)
+                )
+        if degenerate:
+            violations.append(
+                ValidityViolation(
+                    code="NUMERICAL_DOMAIN_VIOLATION",
+                    hypothesis_id="EB-H4",
                     message=(
-                        f"Slenderness ratio L/h = {slenderness:.3f} is below minimum "
-                        f"{min_slenderness_ratio:.1f}; shear deformation cannot be neglected."
+                        "Inputs are finite but EI or derived scales overflow/underflow in "
+                        f"float64: {', '.join(degenerate)}."
                     ),
                 )
             )
+        else:
+            scales_ok = True
 
-    if has_positive_core:
-        ei = youngs_modulus_pa * moment_of_inertia_m4
-        abs_q = abs(distributed_load_n_per_m)
-        max_w = (5.0 * abs_q * (length_m**4)) / (384.0 * ei)
+    if scales_ok:
+        max_w = (5.0 * candidates["deflection_scale"]) / 384.0
         max_deflection_over_span = max_w / length_m
-        max_slope_abs_rad = (abs_q * (length_m**3)) / (24.0 * ei)
+        max_slope_abs_rad = candidates["slope_scale"] / 24.0
 
-        if max_deflection_over_span > max_deflection_to_span_ratio:
+        if (
+            thresholds_ok["max_deflection_to_span_ratio"]
+            and max_deflection_over_span > max_deflection_to_span_ratio
+        ):
             violations.append(
                 ValidityViolation(
                     code="SMALL_DEFLECTION_HYPOTHESIS_VIOLATED",
@@ -315,7 +565,7 @@ def validate_physical_parameters(
                     ),
                 )
             )
-        if max_slope_abs_rad > max_slope_rad:
+        if thresholds_ok["max_slope_rad"] and max_slope_abs_rad > max_slope_rad:
             violations.append(
                 ValidityViolation(
                     code="SMALL_SLOPE_HYPOTHESIS_VIOLATED",
@@ -334,8 +584,15 @@ def validate_physical_parameters(
         violations=tuple(violations),
         diagnostics={
             "material_tag": material_tag,
+            "section_type": effective_section or "unspecified",
+            "rectangular_inertia_m4": rectangular_inertia,
             "slenderness_ratio": slenderness,
+            "slenderness_status": slenderness_status,
             "max_deflection_to_span_ratio": max_deflection_over_span,
             "max_slope_abs_rad": max_slope_abs_rad,
+            "regime_scope": (
+                "HEURISTIC_ONLY: no stress, yield, buckling, strength, connection, "
+                "or certification checks"
+            ),
         },
     )

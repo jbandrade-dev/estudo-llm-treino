@@ -3,6 +3,12 @@
 Per docs/CONVENTIONS.md, these fixtures use an explicitly marked local
 provisional format without compatibility guarantees until contracts #3/#5
 are established. Do NOT publish as an interoperable manifest.
+
+The loader is fail-closed: strict JSON (no NaN/Infinity constants, no duplicate
+keys), exact key sets, typed finite numbers, a closed split enum, unique case IDs,
+unique physical-parameter fingerprints across valid splits, validated grid metadata,
+and self-consistency of every case with the domain validator. Split separation is a
+precondition for future evaluation; no training is performed or implied here.
 """
 
 from __future__ import annotations
@@ -10,16 +16,68 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Any, Mapping
 
-from .euler_bernoulli import BeamSpec
-from .hypotheses import PROVISIONAL_FORMAT_VERSION
+from .euler_bernoulli import BeamSpec, validate_beam_spec
+from .grids import validate_grid_config
+from .hypotheses import ALL_VIOLATION_CODES, PROVISIONAL_FORMAT_VERSION
 
 
 DEFAULT_FIXTURE_PATH = (
     Path(__file__).resolve().parent / "data" / "provisional_beam_cases.json"
 )
+
+FIXTURE_SPLITS: tuple[str, ...] = ("in_domain", "ood_parametric", "edge_case")
+
+TOP_LEVEL_KEYS: frozenset[str] = frozenset(
+    {
+        "schema_status",
+        "format_version",
+        "issue",
+        "interoperable_manifest",
+        "compatibility_guarantee",
+        "structural_certification",
+        "fabrication_authorized",
+        "mdf_applicable",
+        "units",
+        "sign_convention",
+        "default_grids",
+        "valid_cases",
+        "blocked_cases",
+    }
+)
+
+_SPEC_REQUIRED_KEYS: frozenset[str] = frozenset(
+    {
+        "case_id",
+        "material_tag",
+        "length_m",
+        "width_m",
+        "height_m",
+        "moment_of_inertia_m4",
+        "youngs_modulus_pa",
+        "distributed_load_n_per_m",
+    }
+)
+_SPEC_OPTIONAL_KEYS: frozenset[str] = frozenset({"notes", "section_type"})
+
+EXPECTED_SUMMARY_KEYS: frozenset[str] = frozenset(
+    {
+        "deflection_scale_m",
+        "max_deflection_m",
+        "quarter_span_deflection_m",
+        "end_slope_rad",
+        "max_bending_moment_nm",
+        "support_reaction_n",
+        "midspan_curvature_inv_m",
+        "strain_energy_j",
+    }
+)
+
+VALID_CASE_KEYS_REQUIRED = _SPEC_REQUIRED_KEYS | {"split", "expected"}
+BLOCKED_CASE_KEYS_REQUIRED = _SPEC_REQUIRED_KEYS | {"expected_violation_codes"}
 
 
 @dataclass(frozen=True)
@@ -29,6 +87,7 @@ class ValidCaseFixture:
     spec: BeamSpec
     split: str
     expected: Mapping[str, float]
+    physical_fingerprint: str = ""
 
 
 @dataclass(frozen=True)
@@ -56,18 +115,144 @@ def compute_file_sha256(path: Path = DEFAULT_FIXTURE_PATH) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _spec_from_entry(entry: Mapping[str, Any]) -> BeamSpec:
-    return BeamSpec(
-        length_m=float(entry["length_m"]),
-        youngs_modulus_pa=float(entry["youngs_modulus_pa"]),
-        moment_of_inertia_m4=float(entry["moment_of_inertia_m4"]),
-        distributed_load_n_per_m=float(entry["distributed_load_n_per_m"]),
-        width_m=None if entry.get("width_m") is None else float(entry["width_m"]),
-        height_m=None if entry.get("height_m") is None else float(entry["height_m"]),
-        material_tag=str(entry["material_tag"]),
-        case_id=str(entry["case_id"]),
-        notes=str(entry.get("notes", "")),
+def _reject_json_constant(name: str) -> Any:
+    raise ValueError(f"Non-standard JSON constant {name!r} is not allowed in fixtures.")
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"Duplicate JSON key {key!r} in fixture.")
+        obj[key] = value
+    return obj
+
+
+def _parse_strict_json(text: str) -> Any:
+    return json.loads(
+        text,
+        parse_constant=_reject_json_constant,
+        object_pairs_hook=_reject_duplicate_keys,
     )
+
+
+def _require_number(entry: Mapping[str, Any], key: str, *, nullable: bool = False) -> float | None:
+    value = entry[key]
+    if value is None and nullable:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"Field {key!r} must be a finite JSON number (got {value!r}).")
+    return float(value)
+
+
+def _require_str(entry: Mapping[str, Any], key: str, *, allow_empty: bool = False) -> str:
+    value = entry[key]
+    if not isinstance(value, str) or (not allow_empty and not value.strip()):
+        raise ValueError(f"Field {key!r} must be a non-empty string (got {value!r}).")
+    return value
+
+
+def _check_keys(entry: Any, required: frozenset[str], label: str) -> None:
+    if not isinstance(entry, Mapping):
+        raise ValueError(f"{label} must be a JSON object.")
+    keys = set(entry)
+    missing = required - keys
+    unexpected = keys - required - _SPEC_OPTIONAL_KEYS
+    if missing or unexpected:
+        raise ValueError(
+            f"{label} keys mismatch: missing={sorted(missing)}, unexpected={sorted(unexpected)}."
+        )
+
+
+def _spec_from_entry(entry: Mapping[str, Any]) -> BeamSpec:
+    section_type = entry.get("section_type")
+    if section_type is not None and not isinstance(section_type, str):
+        raise ValueError(f"Field 'section_type' must be a string or null (got {section_type!r}).")
+    return BeamSpec(
+        length_m=_require_number(entry, "length_m"),
+        youngs_modulus_pa=_require_number(entry, "youngs_modulus_pa"),
+        moment_of_inertia_m4=_require_number(entry, "moment_of_inertia_m4"),
+        distributed_load_n_per_m=_require_number(entry, "distributed_load_n_per_m"),
+        width_m=_require_number(entry, "width_m", nullable=True),
+        height_m=_require_number(entry, "height_m", nullable=True),
+        material_tag=_require_str(entry, "material_tag", allow_empty=True),
+        case_id=_require_str(entry, "case_id"),
+        notes=_require_str(entry, "notes", allow_empty=True) if "notes" in entry else "",
+        section_type=section_type,
+    )
+
+
+def physical_parameter_fingerprint(spec: BeamSpec) -> str:
+    """SHA-256 of canonicalized physical parameters (12 significant digits).
+
+    Excludes case_id, notes, and material_tag so that relabeled copies of the same
+    physical case are detected as duplicates across splits.
+    """
+
+    def canon(value: float | None) -> str | None:
+        return None if value is None else f"{float(value):.12e}"
+
+    payload = {
+        "length_m": canon(spec.length_m),
+        "youngs_modulus_pa": canon(spec.youngs_modulus_pa),
+        "moment_of_inertia_m4": canon(spec.moment_of_inertia_m4),
+        "distributed_load_n_per_m": canon(spec.distributed_load_n_per_m),
+        "width_m": canon(spec.width_m),
+        "height_m": canon(spec.height_m),
+        "section_type": spec.section_type,
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _parse_valid_case(item: Any) -> ValidCaseFixture:
+    _check_keys(item, VALID_CASE_KEYS_REQUIRED, "valid case")
+    spec = _spec_from_entry(item)
+    split = item["split"]
+    if split not in FIXTURE_SPLITS:
+        raise ValueError(
+            f"Case {spec.case_id!r} has unknown split {split!r}; expected one of {FIXTURE_SPLITS}."
+        )
+    expected_raw = item["expected"]
+    if not isinstance(expected_raw, Mapping) or set(expected_raw) != EXPECTED_SUMMARY_KEYS:
+        raise ValueError(
+            f"Case {spec.case_id!r} 'expected' must have exactly keys {sorted(EXPECTED_SUMMARY_KEYS)}."
+        )
+    expected = {key: _require_number(expected_raw, key) for key in sorted(expected_raw)}
+    report = validate_beam_spec(spec)
+    if not report.is_valid:
+        codes = sorted({v.code for v in report.violations})
+        raise ValueError(f"Valid case {spec.case_id!r} is BLOCKED by domain guards: {codes}.")
+    return ValidCaseFixture(
+        spec=spec,
+        split=split,
+        expected=expected,
+        physical_fingerprint=physical_parameter_fingerprint(spec),
+    )
+
+
+def _parse_blocked_case(item: Any) -> BlockedCaseFixture:
+    _check_keys(item, BLOCKED_CASE_KEYS_REQUIRED, "blocked case")
+    spec = _spec_from_entry(item)
+    codes_raw = item["expected_violation_codes"]
+    if (
+        not isinstance(codes_raw, list)
+        or not codes_raw
+        or not all(isinstance(c, str) and c in ALL_VIOLATION_CODES for c in codes_raw)
+        or len(set(codes_raw)) != len(codes_raw)
+    ):
+        raise ValueError(
+            f"Blocked case {spec.case_id!r} expected_violation_codes must be a non-empty list "
+            f"of unique known codes (got {codes_raw!r})."
+        )
+    report = validate_beam_spec(spec)
+    observed = {v.code for v in report.violations}
+    if report.is_valid or not set(codes_raw).issubset(observed):
+        raise ValueError(
+            f"Blocked case {spec.case_id!r} does not produce expected codes "
+            f"{codes_raw!r} (observed {sorted(observed)})."
+        )
+    return BlockedCaseFixture(spec=spec, expected_violation_codes=tuple(codes_raw))
 
 
 def load_provisional_fixtures(
@@ -76,7 +261,16 @@ def load_provisional_fixtures(
     """Load and verify provisional fixture metadata and case specifications."""
     raw_bytes = path.read_bytes()
     digest = hashlib.sha256(raw_bytes).hexdigest()
-    payload = json.loads(raw_bytes.decode("utf-8"))
+    payload = _parse_strict_json(raw_bytes.decode("utf-8"))
+
+    if not isinstance(payload, Mapping):
+        raise ValueError("Fixture top level must be a JSON object.")
+    keys = set(payload)
+    if keys != TOP_LEVEL_KEYS:
+        raise ValueError(
+            f"Fixture top-level keys mismatch: missing={sorted(TOP_LEVEL_KEYS - keys)}, "
+            f"unexpected={sorted(keys - TOP_LEVEL_KEYS)}."
+        )
 
     # Enforce provisional & safety metadata guardrails.
     if payload.get("schema_status") != "PROVISIONAL_LOCAL_ONLY":
@@ -85,6 +279,8 @@ def load_provisional_fixtures(
         raise ValueError(
             f"Unexpected fixture format_version: {payload.get('format_version')!r}."
         )
+    if payload.get("issue") != 13 or isinstance(payload.get("issue"), bool):
+        raise ValueError("Fixture must declare issue=13.")
     if payload.get("interoperable_manifest") is not False:
         raise ValueError("Provisional fixture must set interoperable_manifest=false.")
     if payload.get("mdf_applicable") is not False:
@@ -93,22 +289,36 @@ def load_provisional_fixtures(
         raise ValueError("Fixture must set structural_certification=false.")
     if payload.get("fabrication_authorized") is not False:
         raise ValueError("Fixture must set fabrication_authorized=false.")
+    if not isinstance(payload["units"], Mapping):
+        raise ValueError("Fixture 'units' must be a JSON object.")
+    if not isinstance(payload["sign_convention"], str):
+        raise ValueError("Fixture 'sign_convention' must be a string.")
 
-    valid_cases = tuple(
-        ValidCaseFixture(
-            spec=_spec_from_entry(item),
-            split=str(item["split"]),
-            expected={k: float(v) for k, v in item["expected"].items()},
-        )
-        for item in payload["valid_cases"]
-    )
-    blocked_cases = tuple(
-        BlockedCaseFixture(
-            spec=_spec_from_entry(item),
-            expected_violation_codes=tuple(str(c) for c in item["expected_violation_codes"]),
-        )
-        for item in payload["blocked_cases"]
-    )
+    default_grids = validate_grid_config(payload["default_grids"])
+
+    for list_key in ("valid_cases", "blocked_cases"):
+        if not isinstance(payload[list_key], list) or not payload[list_key]:
+            raise ValueError(f"Fixture {list_key!r} must be a non-empty list.")
+
+    valid_cases = tuple(_parse_valid_case(item) for item in payload["valid_cases"])
+    blocked_cases = tuple(_parse_blocked_case(item) for item in payload["blocked_cases"])
+
+    seen_ids: set[str] = set()
+    for case in (*valid_cases, *blocked_cases):
+        if case.spec.case_id in seen_ids:
+            raise ValueError(f"Duplicate case_id {case.spec.case_id!r} in fixture.")
+        seen_ids.add(case.spec.case_id)
+
+    seen_fingerprints: dict[str, ValidCaseFixture] = {}
+    for case in valid_cases:
+        prior = seen_fingerprints.get(case.physical_fingerprint)
+        if prior is not None:
+            raise ValueError(
+                f"Valid cases {prior.spec.case_id!r} ({prior.split}) and "
+                f"{case.spec.case_id!r} ({case.split}) share identical physical parameters; "
+                "cross-split duplication is not allowed."
+            )
+        seen_fingerprints[case.physical_fingerprint] = case
 
     metadata = {
         "schema_status": payload["schema_status"],
@@ -127,7 +337,7 @@ def load_provisional_fixtures(
         source_path=path,
         sha256=digest,
         metadata=metadata,
-        default_grids=dict(payload["default_grids"]),
+        default_grids=default_grids,
         valid_cases=valid_cases,
         blocked_cases=blocked_cases,
     )
