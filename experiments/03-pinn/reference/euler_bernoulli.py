@@ -21,6 +21,7 @@ Analytical closed-form solution:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from fractions import Fraction
 import math
 import sys
 from typing import Iterable
@@ -387,9 +388,14 @@ class EulerBernoulliOracle:
         return val / self._spec.length_m
 
     def from_dimensionless_x(self, xi: float) -> float:
-        """Map dimensionless coordinate xi in [0, 1] to physical x = xi * L."""
+        """Map dimensionless coordinate xi in [0, 1] to physical x = xi * L.
+
+        The result is checked with the same query contract as deflection() and friends
+        (x == 0 or x / L >= MIN_INTERIOR_QUERY_XI), so every returned coordinate can be
+        evaluated; e.g. xi = 1e-101 raises DomainValidationError.
+        """
         val = _validate_xi(xi)
-        return val * self._spec.length_m
+        return self._validate_x(val * self._spec.length_m)
 
     def to_dimensionless_deflection(self, w_m: float) -> float:
         """Normalize physical deflection w(x) by signed characteristic scale q*L^4/(EI)."""
@@ -413,18 +419,28 @@ class EulerBernoulliOracle:
         )
 
     def deflection_expanded_form(self, x_m: float) -> float:
-        """Roadmap expanded polynomial form q*x*(L^3 - 2*L*x^2 + x^3)/(24*E*I)."""
+        """Roadmap expanded polynomial form q*x*(L^3 - 2*L*x^2 + x^3)/(24*E*I).
+
+        Evaluated in exact rational arithmetic on the binary float64 inputs (L, E, I, q, x)
+        and rounded once (REV13-R3-1): in float64 the expanded bracket cancels
+        catastrophically near x = L (condition number ~ 4L/(L - x)), giving false zeros
+        and wrong signs. The result is therefore exactly 0.0 at both supports and the
+        correctly rounded expanded polynomial elsewhere.
+        """
         x = self._validate_x(x_m)
-        span = self._spec.length_m
-        ei = self._spec.flexural_rigidity_nm2
+        span = Fraction(self._spec.length_m)
+        fx = Fraction(x)
+        ei = Fraction(self._spec.youngs_modulus_pa) * Fraction(self._spec.moment_of_inertia_m4)
+        exact = (
+            Fraction(self._spec.distributed_load_n_per_m)
+            * fx
+            * (span**3 - 2 * span * fx**2 + fx**3)
+            / (24 * ei)
+        )
         return _require_finite_result(
-            (
-                self._spec.distributed_load_n_per_m
-                * x
-                * ((span**3) - 2.0 * span * (x**2) + (x**3))
-            )
-            / (24.0 * ei),
+            float(exact),
             "deflection_expanded_form",
+            nonzero=self._interior(x),
         )
 
     def slope(self, x_m: float) -> float:

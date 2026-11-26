@@ -38,6 +38,11 @@ class BoundaryViolationMetrics:
     curvature_max_normalized: float | None
 
 
+def _is_real(value: object) -> bool:
+    """int or float, but not bool (True/False are not samples)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def _validate_pair(predicted: Sequence[float], reference: Sequence[float]) -> None:
     if len(predicted) == 0 or len(predicted) != len(reference):
         raise ValueError(
@@ -45,7 +50,7 @@ def _validate_pair(predicted: Sequence[float], reference: Sequence[float]) -> No
             "must be non-empty sequences of equal length."
         )
     for idx, (p, r) in enumerate(zip(predicted, reference)):
-        if not math.isfinite(p) or not math.isfinite(r):
+        if not _is_real(p) or not _is_real(r) or not math.isfinite(p) or not math.isfinite(r):
             raise ValueError(f"Non-finite value at index {idx}: pred={p!r}, ref={r!r}.")
 
 
@@ -157,9 +162,15 @@ def normalized_residual_norms(
         if isinstance(res, bool) or not isinstance(res, (int, float)) or not math.isfinite(res):
             raise ValueError(f"Non-finite residual at index {idx}: {res!r}.")
         normed.append(_finite_ratio(res, abs_q, f"normalized residual[{idx}]"))
-    # Scaled norm: avoids overflow/underflow of the sum of squares.
-    rms_l2 = _finite_ratio(math.hypot(*normed), math.sqrt(len(normed)), "residual RMS")
     linf = max(abs(v) for v in normed)
+    if linf == 0.0:
+        return NormalizedResidualMetrics(rms_l2=0.0, linf=0.0)
+    # Scaled by Linf before the norm: RMS <= Linf, so a representable RMS never
+    # overflows through the intermediate norm (e.g. [1e308] * 4 gives 1e308).
+    scaled_norm = math.hypot(*(v / linf for v in normed)) / math.sqrt(len(normed))
+    rms_l2 = linf * scaled_norm
+    if not math.isfinite(rms_l2) or rms_l2 < sys.float_info.min:
+        raise ValueError(f"residual RMS: value {rms_l2!r} outside supported range.")
     return NormalizedResidualMetrics(rms_l2=rms_l2, linf=linf)
 
 
@@ -187,12 +198,21 @@ def boundary_violation_metrics(
     """Evaluate absolute and scale-normalized boundary condition residuals.
 
     Normalized values are None when the corresponding scale is zero (q = 0); otherwise
-    they follow the _finite_ratio policy (overflow/underflow raise ValueError).
+    they follow the _finite_ratio policy (overflow/underflow raise ValueError). The
+    scales must be coherent with load_scale_n_per_m: all zero (q = 0) or all nonzero;
+    a zero deflection/curvature scale with a nonzero load raises ValueError instead of
+    silently reporting None.
     """
     if not isinstance(scales, BeamScales):
         raise TypeError(f"scales must be BeamScales (got {type(scales).__name__}).")
+    q_scale = _normalization_scale(scales.load_scale_n_per_m, "load_scale_n_per_m")
     w_scale = _normalization_scale(scales.deflection_scale_m, "deflection_scale_m")
     w2_scale = _normalization_scale(scales.curvature_scale_inv_m, "curvature_scale_inv_m")
+    if (w_scale is None) != (q_scale is None) or (w2_scale is None) != (q_scale is None):
+        raise ValueError(
+            "scales are inconsistent: deflection/curvature scales must be zero exactly "
+            "when load_scale_n_per_m is zero."
+        )
     for name, val in (
         ("w_left_m", w_left_m),
         ("w_right_m", w_right_m),

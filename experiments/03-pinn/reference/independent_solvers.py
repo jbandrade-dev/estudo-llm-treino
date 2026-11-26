@@ -75,6 +75,26 @@ def _require_finite_point(x: object, name: str) -> float:
     return float(x)
 
 
+def _odd_sine_series(x_m: float, span: float, num_odd_terms: int, power: int) -> float:
+    """sum_{k<N} sin(n*pi*x/L) / n^power over odd n = 2k + 1, phase-stable at supports.
+
+    Odd modes are symmetric about midspan, sin(n*pi*(1 - xi)) = sin(n*pi*xi), so the
+    phase uses the distance d = min(x, L - x) to the nearest support (REV13-R3-2).
+    L - x is exact in float64 for x in [L/2, L] (Sterbenz), and d is formed before the
+    division by L; rounding x/L near xi = 1 would otherwise inject a phase error of
+    order n*pi*2^-53, comparable to the value itself. At x = 0 and x = L the sum is
+    exactly zero. Remaining near-support error is the series truncation only.
+    """
+    distance = min(x_m, span - x_m)
+    if distance == 0.0:
+        return 0.0
+    total = 0.0
+    for k in range(num_odd_terms):
+        n = 2 * k + 1
+        total += math.sin(n * math.pi * distance / span) / (n**power)
+    return total
+
+
 @dataclass(frozen=True)
 class FiniteDifferenceBVPResult:
     """Discrete solution from the coupled 2nd-order finite-difference BVP solver."""
@@ -95,7 +115,9 @@ def navier_fourier_deflection(
     """Independent Navier Fourier sine-series deflection for uniform load q.
 
     w(x) = (4 * q * L^4) / (pi^5 * E * I) * sum_{k=0}^{N-1} sin(n*pi*x/L) / n^5,
-    where n = 2*k + 1.
+    where n = 2*k + 1. Returns exactly 0.0 at x = 0 and x = L; the sum is evaluated
+    with the distance to the nearest support (see _odd_sine_series), so
+    w(x) == w(L - x) bitwise for x in [L/2, L].
     """
     require_admissible_spec(spec, enforce_physical_regime=enforce_physical_regime)
     _require_int_at_least(num_odd_terms, "num_odd_terms", 1)
@@ -104,12 +126,11 @@ def navier_fourier_deflection(
     prefactor = (
         4.0 * spec.distributed_load_n_per_m * (span**4)
     ) / ((math.pi**5) * spec.flexural_rigidity_nm2)
-    total = 0.0
-    for k in range(num_odd_terms):
-        n = 2 * k + 1
-        total += math.sin(n * math.pi * x_m / span) / (n**5)
+    total = _odd_sine_series(x_m, span, num_odd_terms, 5)
     interior = spec.distributed_load_n_per_m != 0.0 and 0.0 < x_m < span
     _require_resolved(prefactor, "navier deflection prefactor", nonzero=spec.distributed_load_n_per_m != 0.0)
+    if x_m == 0.0 or x_m == span:
+        return 0.0
     return _require_resolved(prefactor * total, "navier_fourier_deflection", nonzero=interior)
 
 
@@ -120,7 +141,11 @@ def navier_fourier_curvature(
     num_odd_terms: int = 200,
     enforce_physical_regime: bool = True,
 ) -> float:
-    """Independent Navier Fourier sine-series curvature w''(x)."""
+    """Independent Navier Fourier sine-series curvature w''(x).
+
+    Same support handling as navier_fourier_deflection: exactly 0.0 at x = 0 and x = L,
+    and phase computed from the distance to the nearest support.
+    """
     require_admissible_spec(spec, enforce_physical_regime=enforce_physical_regime)
     _require_int_at_least(num_odd_terms, "num_odd_terms", 1)
     span = spec.length_m
@@ -128,12 +153,11 @@ def navier_fourier_curvature(
     prefactor = -(
         4.0 * spec.distributed_load_n_per_m * (span**2)
     ) / ((math.pi**3) * spec.flexural_rigidity_nm2)
-    total = 0.0
-    for k in range(num_odd_terms):
-        n = 2 * k + 1
-        total += math.sin(n * math.pi * x_m / span) / (n**3)
+    total = _odd_sine_series(x_m, span, num_odd_terms, 3)
     interior = spec.distributed_load_n_per_m != 0.0 and 0.0 < x_m < span
     _require_resolved(prefactor, "navier curvature prefactor", nonzero=spec.distributed_load_n_per_m != 0.0)
+    if x_m == 0.0 or x_m == span:
+        return 0.0
     return _require_resolved(prefactor * total, "navier_fourier_curvature", nonzero=interior)
 
 
@@ -206,7 +230,11 @@ def solve_bvp_finite_difference(
     _require_int_at_least(num_intervals, "num_intervals", 2)
     span = spec.length_m
     step_h = span / num_intervals
-    x_nodes = tuple(i * step_h for i in range(num_intervals + 1))
+    # Endpoints are pinned to the exact domain [0, L] (REV13-R3-3): N * fl(L/N) can
+    # round above (or below) L, which the oracle would then reject.
+    x_nodes = (0.0, *(i * step_h for i in range(1, num_intervals)), span)
+    if not all(a < b for a, b in zip(x_nodes, x_nodes[1:])):
+        raise ValueError("Finite-difference nodes are not strictly increasing inside [0, L].")
     m = num_intervals - 1
 
     # Step 1: Bending moment M(x)

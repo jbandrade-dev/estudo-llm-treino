@@ -223,12 +223,15 @@ def _canonical_float(value: float) -> float:
 
 
 def physical_parameter_fingerprint(spec: BeamSpec) -> str:
-    """SHA-256 of the canonical physical task identity (L, EI, q), 12 significant digits.
+    """SHA-256 of the canonical physical task identity (L, EI, q), format .12e.
 
-    Signed zero is canonicalized (+0.0 == -0.0). Non-determining attributes (case_id,
-    notes, material_tag, width_m, height_m, section_type) are excluded; see the module
-    docstring. Duplicate detection itself uses physically_equivalent (tolerance based),
-    so rounding at the 12th digit cannot split a duplicate into two fingerprints.
+    Format .12e keeps 13 significant digits (1 + 12 after the point). Signed zero is
+    canonicalized (+0.0 == -0.0). Non-determining attributes (case_id, notes,
+    material_tag, width_m, height_m, section_type) are excluded; see the module
+    docstring. The hash is a diagnostic label, not an exclusive identity: two
+    physically_equivalent specs may hash differently (digit rounding). Duplicate
+    detection rejects equal hashes or physically_equivalent pairs, so it never relies
+    on the hash alone.
     """
 
     def canon(value: float) -> str:
@@ -244,7 +247,11 @@ def physical_parameter_fingerprint(spec: BeamSpec) -> str:
 
 
 def physically_equivalent(a: BeamSpec, b: BeamSpec) -> bool:
-    """True if a and b define the same Euler-Bernoulli task: (L, EI, q) within tolerance."""
+    """True if a and b define the same Euler-Bernoulli task: (L, EI, q) within tolerance.
+
+    Pairwise relation only: tolerance-based closeness is not transitive (A ~ B and
+    B ~ C do not imply A ~ C), so it must not be used as an equivalence class or key.
+    """
     return all(
         math.isclose(
             _canonical_float(x), _canonical_float(y), rel_tol=PHYSICAL_IDENTITY_REL_TOL, abs_tol=0.0
