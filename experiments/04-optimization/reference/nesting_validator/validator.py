@@ -48,8 +48,12 @@ from .contract import (
     SheetSpec,
     SolutionSpec,
     TrimBorders,
+    Unit,
     Violation,
     ViolationCode,
+    _int_domain_error,
+    _safe_detail,
+    _safe_repr,
     canonicalize_decimal,
     check_mm_domain,
     exact_geometry_context,
@@ -177,7 +181,7 @@ def _validate_enum_and_flags(
         violations.append(
             Violation(
                 code=ViolationCode.INVALID_GRAIN,
-                message=f"{label} grain must be a Grain enum member, got {grain!r}.",
+                message=f"{label} grain must be a Grain enum member, got {_safe_repr(grain)}.",
                 part_id=part_id,
             )
         )
@@ -187,25 +191,66 @@ def _validate_enum_and_flags(
             violations.append(
                 Violation(
                     code=ViolationCode.INVALID_CONTRACT,
-                    message=f"{label} {flag_name} must be a bool, got {flag_value!r}.",
+                    message=f"{label} {flag_name} must be a bool, got {_safe_repr(flag_value)}.",
                     part_id=part_id,
                 )
             )
     return ok
 
 
-def _validate_sheet_domain(sheet: SheetSpec, violations: list[Violation]) -> bool:
+def _is_non_empty_str(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _is_sequence(value: Any) -> bool:
+    return isinstance(value, (tuple, list))
+
+
+def _validate_direct_int(
+    label: str,
+    field_name: str,
+    value: Any,
+    max_value: int,
+    violations: list[Violation],
+    part_id: str | None = None,
+) -> bool:
+    """Reject non-int/bool and out-of-domain ints on direct dataclasses without formatting them."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        violations.append(
+            Violation(
+                code=ViolationCode.INVALID_DIMENSIONS,
+                message=f"{label} {field_name} must be an integer.",
+                part_id=part_id,
+            )
+        )
+        return False
+    domain_err = _int_domain_error(value, max_value)
+    if domain_err is not None:
+        suffix, details = domain_err
+        violations.append(
+            Violation(
+                code=ViolationCode.INVALID_DIMENSIONS,
+                message=f"{label} {field_name}: {suffix}.",
+                part_id=part_id,
+                details={"field": field_name, **details},
+            )
+        )
+        return False
+    return True
+
+
+def _validate_sheet_domain(sheet: SheetSpec, label: str, violations: list[Violation]) -> bool:
     """Validate that every numeric field on a `SheetSpec` lies inside the exact domain."""
     if not isinstance(sheet.trim_mm, TrimBorders):
         violations.append(
             Violation(
                 code=ViolationCode.INVALID_DIMENSIONS,
-                message=f"Sheet {sheet.sheet_id!r} trim_mm must be a TrimBorders instance.",
+                message=f"{label} trim_mm must be a TrimBorders instance.",
             )
         )
         return False
     ok = _validate_enum_and_flags(
-        f"Sheet {sheet.sheet_id!r}",
+        label,
         sheet.grain,
         (("guillotine_required", sheet.guillotine_required),),
         violations,
@@ -226,76 +271,34 @@ def _validate_sheet_domain(sheet: SheetSpec, violations: list[Violation]) -> boo
             violations.append(
                 Violation(
                     code=ViolationCode.INVALID_DIMENSIONS,
-                    message=f"Sheet {sheet.sheet_id!r} {field_name}: {err}.",
+                    message=f"{label} {field_name}: {err}.",
                     details=_length_domain_details(f"sheet.{field_name}"),
                 )
             )
-    if sheet.max_guillotine_stages is not None:
-        if isinstance(sheet.max_guillotine_stages, bool) or not isinstance(
-            sheet.max_guillotine_stages, int
-        ):
-            ok = False
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_DIMENSIONS,
-                    message=f"Sheet {sheet.sheet_id!r} max_guillotine_stages must be an integer.",
-                )
-            )
-        elif sheet.max_guillotine_stages > MAX_GUILLOTINE_STAGES:
-            ok = False
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_DIMENSIONS,
-                    message=(
-                        f"Sheet {sheet.sheet_id!r} max_guillotine_stages "
-                        f"{sheet.max_guillotine_stages} exceeds domain maximum "
-                        f"{MAX_GUILLOTINE_STAGES}."
-                    ),
-                    details={
-                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
-                        "field": "sheet.max_guillotine_stages",
-                        "value": sheet.max_guillotine_stages,
-                        "max_value": MAX_GUILLOTINE_STAGES,
-                    },
-                )
-            )
-    if sheet.quantity is not None:
-        if isinstance(sheet.quantity, bool) or not isinstance(sheet.quantity, int):
-            ok = False
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_DIMENSIONS,
-                    message=f"Sheet {sheet.sheet_id!r} quantity must be an integer.",
-                )
-            )
-        elif sheet.quantity > MAX_ITEM_QUANTITY:
-            ok = False
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_DIMENSIONS,
-                    message=(
-                        f"Sheet {sheet.sheet_id!r} quantity {sheet.quantity} exceeds domain "
-                        f"maximum {MAX_ITEM_QUANTITY}."
-                    ),
-                    details={
-                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
-                        "field": "sheet.quantity",
-                        "value": sheet.quantity,
-                        "max_value": MAX_ITEM_QUANTITY,
-                    },
-                )
-            )
+    if sheet.max_guillotine_stages is not None and not _validate_direct_int(
+        label,
+        "max_guillotine_stages",
+        sheet.max_guillotine_stages,
+        MAX_GUILLOTINE_STAGES,
+        violations,
+    ):
+        ok = False
+    if sheet.quantity is not None and not _validate_direct_int(
+        label, "quantity", sheet.quantity, MAX_ITEM_QUANTITY, violations
+    ):
+        ok = False
     return ok
 
 
-def _validate_part_domain(part: PartSpec, violations: list[Violation]) -> bool:
+def _validate_part_domain(part: PartSpec, label: str, violations: list[Violation]) -> bool:
     """Validate that every numeric field on a `PartSpec` lies inside the exact domain."""
+    part_id = part.part_id if _is_non_empty_str(part.part_id) else None
     ok = _validate_enum_and_flags(
-        f"Part {part.part_id!r}",
+        label,
         part.grain,
         (("allow_rotation", part.allow_rotation),),
         violations,
-        part_id=part.part_id,
+        part_id=part_id,
     )
     for field_name, val in (("width_mm", part.width_mm), ("height_mm", part.height_mm)):
         _, err = check_mm_domain(val)
@@ -304,45 +307,62 @@ def _validate_part_domain(part: PartSpec, violations: list[Violation]) -> bool:
             violations.append(
                 Violation(
                     code=ViolationCode.INVALID_DIMENSIONS,
-                    message=f"Part {part.part_id!r} {field_name}: {err}.",
-                    part_id=part.part_id,
+                    message=f"{label} {field_name}: {err}.",
+                    part_id=part_id,
                     details=_length_domain_details(f"part.{field_name}"),
                 )
             )
-    if isinstance(part.quantity, bool) or not isinstance(part.quantity, int):
+    if not _validate_direct_int(
+        label, "quantity", part.quantity, MAX_ITEM_QUANTITY, violations, part_id=part_id
+    ):
         ok = False
-        violations.append(
-            Violation(
-                code=ViolationCode.INVALID_DIMENSIONS,
-                message=f"Part {part.part_id!r} quantity must be an integer.",
-                part_id=part.part_id,
-            )
-        )
-    elif part.quantity > MAX_ITEM_QUANTITY:
-        ok = False
-        violations.append(
-            Violation(
-                code=ViolationCode.INVALID_DIMENSIONS,
-                message=(
-                    f"Part {part.part_id!r} quantity {part.quantity} exceeds domain maximum "
-                    f"{MAX_ITEM_QUANTITY}."
-                ),
-                part_id=part.part_id,
-                details={
-                    "reason": "OUT_OF_ARITHMETIC_DOMAIN",
-                    "field": "part.quantity",
-                    "value": part.quantity,
-                    "max_value": MAX_ITEM_QUANTITY,
-                },
-            )
-        )
     return ok
 
 
 def validate_problem_spec(problem: ProblemSpec) -> list[Violation]:
-    """Validate internal physical and arithmetic-domain invariants of a `ProblemSpec`."""
+    """Validate internal physical and arithmetic-domain invariants of a `ProblemSpec`.
+
+    Direct dataclass input is validated structurally (types, `Unit` member, non-empty
+    string IDs) before any set/map insertion or arithmetic, mirroring `parse_problem`.
+    """
     with exact_geometry_context():
         violations: list[Violation] = []
+        if not isinstance(problem, ProblemSpec):
+            return [
+                Violation(
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message=(
+                        f"Problem must be a ProblemSpec instance, got {type(problem).__name__}."
+                    ),
+                )
+            ]
+        if not isinstance(problem.unit, Unit):
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_UNIT,
+                    message=(
+                        f"Problem unit must be a Unit member, got {_safe_repr(problem.unit)}. "
+                        f"Supported units: {[u.value for u in Unit]}."
+                    ),
+                    details={"value": _safe_detail(problem.unit)},
+                )
+            )
+        if not _is_non_empty_str(problem.problem_id):
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message="Problem problem_id must be a non-empty string.",
+                )
+            )
+        if not _is_sequence(problem.sheets) or not _is_sequence(problem.parts):
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message="Problem sheets and parts must be tuples (or lists).",
+                )
+            )
+            return violations
+
         if not problem.sheets:
             violations.append(
                 Violation(
@@ -393,22 +413,46 @@ def validate_problem_spec(problem: ProblemSpec) -> list[Violation]:
 
         if len(problem.sheets) <= MAX_SHEET_SPECS:
             seen_sheets: set[str] = set()
-            for sheet in problem.sheets:
-                if sheet.sheet_id in seen_sheets:
+            for s_idx, sheet in enumerate(problem.sheets):
+                if not isinstance(sheet, SheetSpec):
                     violations.append(
                         Violation(
                             code=ViolationCode.INVALID_CONTRACT,
-                            message=f"Duplicate sheet_id {sheet.sheet_id!r}.",
+                            message=(
+                                f"problem.sheets[{s_idx}] must be a SheetSpec instance, got "
+                                f"{type(sheet).__name__}."
+                            ),
                         )
                     )
-                seen_sheets.add(sheet.sheet_id)
-                if not _validate_sheet_domain(sheet, violations):
+                    continue
+                if not _is_non_empty_str(sheet.sheet_id):
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_CONTRACT,
+                            message=(
+                                f"problem.sheets[{s_idx}].sheet_id must be a non-empty string, "
+                                f"got {_safe_repr(sheet.sheet_id)}."
+                            ),
+                        )
+                    )
+                    label = f"problem.sheets[{s_idx}]"
+                else:
+                    if sheet.sheet_id in seen_sheets:
+                        violations.append(
+                            Violation(
+                                code=ViolationCode.INVALID_CONTRACT,
+                                message=f"Duplicate sheet_id {sheet.sheet_id!r}.",
+                            )
+                        )
+                    seen_sheets.add(sheet.sheet_id)
+                    label = f"Sheet {sheet.sheet_id!r}"
+                if not _validate_sheet_domain(sheet, label, violations):
                     continue
                 if sheet.width_mm <= 0 or sheet.height_mm <= 0:
                     violations.append(
                         Violation(
                             code=ViolationCode.INVALID_DIMENSIONS,
-                            message=f"Sheet {sheet.sheet_id!r} must have positive width and height.",
+                            message=f"{label} must have positive width and height.",
                             details={"width_mm": sheet.width_mm, "height_mm": sheet.height_mm},
                         )
                     )
@@ -416,7 +460,7 @@ def validate_problem_spec(problem: ProblemSpec) -> list[Violation]:
                     violations.append(
                         Violation(
                             code=ViolationCode.INVALID_DIMENSIONS,
-                            message=f"Sheet {sheet.sheet_id!r} kerf must be non-negative.",
+                            message=f"{label} kerf must be non-negative.",
                             details={"kerf_mm": sheet.kerf_mm},
                         )
                     )
@@ -425,7 +469,7 @@ def validate_problem_spec(problem: ProblemSpec) -> list[Violation]:
                     violations.append(
                         Violation(
                             code=ViolationCode.INVALID_DIMENSIONS,
-                            message=f"Sheet {sheet.sheet_id!r} trim margins must be non-negative.",
+                            message=f"{label} trim margins must be non-negative.",
                             details={
                                 "left_mm": trim.left,
                                 "right_mm": trim.right,
@@ -439,7 +483,7 @@ def validate_problem_spec(problem: ProblemSpec) -> list[Violation]:
                         Violation(
                             code=ViolationCode.INVALID_DIMENSIONS,
                             message=(
-                                f"Sheet {sheet.sheet_id!r} usable area after trim must be "
+                                f"{label} usable area after trim must be "
                                 "strictly positive."
                             ),
                             details={
@@ -453,7 +497,7 @@ def validate_problem_spec(problem: ProblemSpec) -> list[Violation]:
                         Violation(
                             code=ViolationCode.INVALID_DIMENSIONS,
                             message=(
-                                f"Sheet {sheet.sheet_id!r} max_guillotine_stages must be >= 1."
+                                f"{label} max_guillotine_stages must be >= 1."
                             ),
                             details={"max_guillotine_stages": sheet.max_guillotine_stages},
                         )
@@ -463,7 +507,7 @@ def validate_problem_spec(problem: ProblemSpec) -> list[Violation]:
                         Violation(
                             code=ViolationCode.INVALID_DIMENSIONS,
                             message=(
-                                f"Sheet {sheet.sheet_id!r} quantity must be >= 1 when specified."
+                                f"{label} quantity must be >= 1 when specified."
                             ),
                             details={"quantity": sheet.quantity},
                         )
@@ -471,23 +515,49 @@ def validate_problem_spec(problem: ProblemSpec) -> list[Violation]:
 
         if len(problem.parts) <= MAX_PART_SPECS:
             seen_parts: set[str] = set()
-            for part in problem.parts:
-                if part.part_id in seen_parts:
+            for p_idx, part in enumerate(problem.parts):
+                if not isinstance(part, PartSpec):
                     violations.append(
                         Violation(
                             code=ViolationCode.INVALID_CONTRACT,
-                            message=f"Duplicate part_id {part.part_id!r}.",
+                            message=(
+                                f"problem.parts[{p_idx}] must be a PartSpec instance, got "
+                                f"{type(part).__name__}."
+                            ),
                         )
                     )
-                seen_parts.add(part.part_id)
-                if not _validate_part_domain(part, violations):
+                    continue
+                if not _is_non_empty_str(part.part_id):
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_CONTRACT,
+                            message=(
+                                f"problem.parts[{p_idx}].part_id must be a non-empty string, "
+                                f"got {_safe_repr(part.part_id)}."
+                            ),
+                        )
+                    )
+                    label = f"problem.parts[{p_idx}]"
+                    part_id: str | None = None
+                else:
+                    if part.part_id in seen_parts:
+                        violations.append(
+                            Violation(
+                                code=ViolationCode.INVALID_CONTRACT,
+                                message=f"Duplicate part_id {part.part_id!r}.",
+                            )
+                        )
+                    seen_parts.add(part.part_id)
+                    label = f"Part {part.part_id!r}"
+                    part_id = part.part_id
+                if not _validate_part_domain(part, label, violations):
                     continue
                 if part.width_mm <= 0 or part.height_mm <= 0:
                     violations.append(
                         Violation(
                             code=ViolationCode.INVALID_DIMENSIONS,
-                            message=f"Part {part.part_id!r} must have positive width and height.",
-                            part_id=part.part_id,
+                            message=f"{label} must have positive width and height.",
+                            part_id=part_id,
                             details={"width_mm": part.width_mm, "height_mm": part.height_mm},
                         )
                     )
@@ -495,8 +565,8 @@ def validate_problem_spec(problem: ProblemSpec) -> list[Violation]:
                     violations.append(
                         Violation(
                             code=ViolationCode.INVALID_DIMENSIONS,
-                            message=f"Part {part.part_id!r} quantity must be >= 1.",
-                            part_id=part.part_id,
+                            message=f"{label} quantity must be >= 1.",
+                            part_id=part_id,
                             details={"quantity": part.quantity},
                         )
                     )
@@ -751,7 +821,7 @@ def _validate_explicit_cuts(
                     code=ViolationCode.INVALID_CUT,
                     message=(
                         f"Sheet {sheet_instance_id!r} ({cut_label}): orientation must be a "
-                        f"CutOrientation enum member, got {cut.orientation!r}."
+                        f"CutOrientation enum member, got {_safe_repr(cut.orientation)}."
                     ),
                     sheet_instance_id=sheet_instance_id,
                     details={"cut_id": cut_label},
@@ -1018,6 +1088,208 @@ def _validate_explicit_cuts(
     return max_stages_observed
 
 
+def _validate_solution_structure(solution: Any) -> list[Violation]:
+    """Validate direct `SolutionSpec` types, unit, IDs, and count caps before geometry.
+
+    Mirrors `parse_solution` so the direct API cannot accept what the parser rejects.
+    Each phase returns early so later phases may rely on the earlier invariants.
+    """
+    violations: list[Violation] = []
+    if not isinstance(solution, SolutionSpec):
+        violations.append(
+            Violation(
+                code=ViolationCode.INVALID_CONTRACT,
+                message=f"Solution must be a SolutionSpec instance, got {type(solution).__name__}.",
+            )
+        )
+        return violations
+    if not isinstance(solution.unit, Unit):
+        violations.append(
+            Violation(
+                code=ViolationCode.INVALID_UNIT,
+                message=(
+                    f"Solution unit must be a Unit member, got {_safe_repr(solution.unit)}. "
+                    f"Supported units: {[u.value for u in Unit]}."
+                ),
+                details={"value": _safe_detail(solution.unit)},
+            )
+        )
+    if not _is_non_empty_str(solution.solution_id):
+        violations.append(
+            Violation(
+                code=ViolationCode.INVALID_CONTRACT,
+                message="Solution solution_id must be a non-empty string.",
+            )
+        )
+    if not _is_sequence(solution.sheets):
+        violations.append(
+            Violation(
+                code=ViolationCode.INVALID_CONTRACT,
+                message="Solution sheets must be a tuple (or list) of SheetLayout.",
+            )
+        )
+        return violations
+    if violations:
+        return violations
+
+    if len(solution.sheets) > MAX_SOLUTION_SHEETS:
+        violations.append(
+            Violation(
+                code=ViolationCode.INVALID_CONTRACT,
+                message=(
+                    f"Solution declares {len(solution.sheets)} sheet layouts, exceeding "
+                    f"domain maximum {MAX_SOLUTION_SHEETS}."
+                ),
+                details={
+                    "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                    "field": "solution.sheets",
+                    "count": len(solution.sheets),
+                    "max_count": MAX_SOLUTION_SHEETS,
+                },
+            )
+        )
+        return violations
+
+    for s_idx, layout in enumerate(solution.sheets):
+        ctx = f"solution.sheets[{s_idx}]"
+        if not isinstance(layout, SheetLayout):
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message=f"{ctx} must be a SheetLayout instance, got {type(layout).__name__}.",
+                )
+            )
+            continue
+        if not _is_sequence(layout.placements):
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message=f"{ctx}.placements must be a tuple (or list) of Placement.",
+                )
+            )
+        if layout.cuts is not None and not _is_sequence(layout.cuts):
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CUT,
+                    message=f"{ctx}.cuts must be None or a tuple (or list) of GuillotineCut.",
+                )
+            )
+    if violations:
+        return violations
+
+    declared_placements = sum(len(layout.placements) for layout in solution.sheets)
+    if declared_placements > MAX_TOTAL_PLACEMENTS:
+        violations.append(
+            Violation(
+                code=ViolationCode.INVALID_CONTRACT,
+                message=(
+                    f"Solution declares {declared_placements} placements, exceeding domain "
+                    f"maximum {MAX_TOTAL_PLACEMENTS}."
+                ),
+                details={
+                    "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                    "field": "solution.placements",
+                    "count": declared_placements,
+                    "max_count": MAX_TOTAL_PLACEMENTS,
+                },
+            )
+        )
+        return violations
+
+    declared_cuts = sum(
+        len(layout.cuts) for layout in solution.sheets if layout.cuts is not None
+    )
+    if declared_cuts > MAX_TOTAL_CUTS:
+        violations.append(
+            Violation(
+                code=ViolationCode.INVALID_CUT,
+                message=(
+                    f"Solution declares {declared_cuts} cuts, exceeding domain maximum "
+                    f"{MAX_TOTAL_CUTS}."
+                ),
+                details={
+                    "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                    "field": "solution.cuts",
+                    "count": declared_cuts,
+                    "max_count": MAX_TOTAL_CUTS,
+                },
+            )
+        )
+        return violations
+
+    for s_idx, layout in enumerate(solution.sheets):
+        ctx = f"solution.sheets[{s_idx}]"
+        inst_id = layout.sheet_instance_id if _is_non_empty_str(layout.sheet_instance_id) else None
+        for attr in ("sheet_instance_id", "sheet_id"):
+            value = getattr(layout, attr)
+            if not _is_non_empty_str(value):
+                violations.append(
+                    Violation(
+                        code=ViolationCode.INVALID_CONTRACT,
+                        message=f"{ctx}.{attr} must be a non-empty string, got {_safe_repr(value)}.",
+                        sheet_instance_id=inst_id,
+                    )
+                )
+        for p_idx, placement in enumerate(layout.placements):
+            p_ctx = f"{ctx}.placements[{p_idx}]"
+            if not isinstance(placement, Placement):
+                violations.append(
+                    Violation(
+                        code=ViolationCode.INVALID_CONTRACT,
+                        message=(
+                            f"{p_ctx} must be a Placement instance, got "
+                            f"{type(placement).__name__}."
+                        ),
+                        sheet_instance_id=inst_id,
+                    )
+                )
+                continue
+            for attr in ("placement_id", "part_id"):
+                value = getattr(placement, attr)
+                if not _is_non_empty_str(value):
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_CONTRACT,
+                            message=(
+                                f"{p_ctx}.{attr} must be a non-empty string, got "
+                                f"{_safe_repr(value)}."
+                            ),
+                            sheet_instance_id=inst_id,
+                        )
+                    )
+        for c_idx, cut in enumerate(layout.cuts or ()):
+            c_ctx = f"{ctx}.cuts[{c_idx}]"
+            if not isinstance(cut, GuillotineCut):
+                violations.append(
+                    Violation(
+                        code=ViolationCode.INVALID_CUT,
+                        message=f"{c_ctx} must be a GuillotineCut instance, got {type(cut).__name__}.",
+                        sheet_instance_id=inst_id,
+                    )
+                )
+                continue
+            if cut.cut_id is not None and not _is_non_empty_str(cut.cut_id):
+                violations.append(
+                    Violation(
+                        code=ViolationCode.INVALID_CUT,
+                        message=(
+                            f"{c_ctx}.cut_id must be None or a non-empty string, got "
+                            f"{_safe_repr(cut.cut_id)}."
+                        ),
+                        sheet_instance_id=inst_id,
+                    )
+                )
+            if cut.panel_box_mm is not None and not _is_sequence(cut.panel_box_mm):
+                violations.append(
+                    Violation(
+                        code=ViolationCode.INVALID_CUT,
+                        message=f"{c_ctx}.panel_box_mm must be None or a 4-element tuple.",
+                        sheet_instance_id=inst_id,
+                    )
+                )
+    return violations
+
+
 def validate_solution(problem: ProblemSpec, solution: SolutionSpec) -> ValidationReport:
     """Validate a candidate `SolutionSpec` against `ProblemSpec` independently.
 
@@ -1031,62 +1303,8 @@ def validate_solution(problem: ProblemSpec, solution: SolutionSpec) -> Validatio
         if violations:
             return ValidationReport(is_valid=False, violations=tuple(violations))
 
-        if len(solution.sheets) > MAX_SOLUTION_SHEETS:
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_CONTRACT,
-                    message=(
-                        f"Solution declares {len(solution.sheets)} sheet layouts, exceeding "
-                        f"domain maximum {MAX_SOLUTION_SHEETS}."
-                    ),
-                    details={
-                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
-                        "field": "solution.sheets",
-                        "count": len(solution.sheets),
-                        "max_count": MAX_SOLUTION_SHEETS,
-                    },
-                )
-            )
-            return ValidationReport(is_valid=False, violations=tuple(violations))
-
-        declared_placements = sum(len(layout.placements) for layout in solution.sheets)
-        if declared_placements > MAX_TOTAL_PLACEMENTS:
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_CONTRACT,
-                    message=(
-                        f"Solution declares {declared_placements} placements, exceeding domain "
-                        f"maximum {MAX_TOTAL_PLACEMENTS}."
-                    ),
-                    details={
-                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
-                        "field": "solution.placements",
-                        "count": declared_placements,
-                        "max_count": MAX_TOTAL_PLACEMENTS,
-                    },
-                )
-            )
-            return ValidationReport(is_valid=False, violations=tuple(violations))
-
-        declared_cuts = sum(
-            len(layout.cuts) for layout in solution.sheets if layout.cuts is not None
-        )
-        if declared_cuts > MAX_TOTAL_CUTS:
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_CUT,
-                    message=(
-                        f"Solution declares {declared_cuts} cuts, exceeding domain maximum "
-                        f"{MAX_TOTAL_CUTS}."
-                    ),
-                    details={
-                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
-                        "field": "solution.cuts",
-                        "count": declared_cuts,
-                        "max_count": MAX_TOTAL_CUTS,
-                    },
-                )
-            )
+        violations = _validate_solution_structure(solution)
+        if violations:
             return ValidationReport(is_valid=False, violations=tuple(violations))
 
         sheet_map = problem.sheet_map()
@@ -1190,13 +1408,13 @@ def validate_solution(problem: ProblemSpec, solution: SolutionSpec) -> Validatio
                             code=ViolationCode.INVALID_ROTATION_ANGLE,
                             message=(
                                 f"Sheet {inst_id!r}: placement {placement.placement_id!r} has "
-                                f"unsupported rotation_deg={placement.rotation_deg}. "
+                                f"unsupported rotation_deg={_safe_repr(placement.rotation_deg)}. "
                                 "Expected one of 0, 90, 180, 270."
                             ),
                             sheet_instance_id=inst_id,
                             part_id=part.part_id,
                             placement_ids=(placement.placement_id,),
-                            details={"rotation_deg": placement.rotation_deg},
+                            details={"rotation_deg": _safe_detail(placement.rotation_deg)},
                         )
                     )
                     continue
@@ -1523,26 +1741,26 @@ def validate_solution(problem: ProblemSpec, solution: SolutionSpec) -> Validatio
 
 
 def validate_payload(problem_raw: Any, solution_raw: Any) -> ValidationReport:
-    """Parse raw dicts and validate solution, returning contract errors cleanly."""
-    contract_violations: list[Violation] = []
-    problem: ProblemSpec | None = None
-    solution: SolutionSpec | None = None
+    """Parse raw dicts and validate solution, returning contract errors cleanly.
 
+    The problem is parsed and fully validated (contract, physical, and arithmetic
+    domain) before the solution is interpreted. If the problem is invalid, only its
+    violations are reported with empty metrics, exactly as `validate_solution` does
+    for direct dataclasses (REV15-R2-04).
+    """
     try:
         problem = parse_problem(problem_raw)
     except ContractValidationError as err:
-        contract_violations.extend(err.violations)
+        return ValidationReport(is_valid=False, violations=tuple(err.violations))
+
+    problem_violations = validate_problem_spec(problem)
+    if problem_violations:
+        return ValidationReport(is_valid=False, violations=tuple(problem_violations))
 
     try:
         solution = parse_solution(solution_raw)
     except ContractValidationError as err:
-        contract_violations.extend(err.violations)
-
-    if contract_violations or problem is None or solution is None:
-        return ValidationReport(
-            is_valid=False,
-            violations=tuple(contract_violations),
-        )
+        return ValidationReport(is_valid=False, violations=tuple(err.violations))
 
     return validate_solution(problem, solution)
 

@@ -5,7 +5,6 @@ No interoperable manifest is promised before contracts #3/#5.
 """
 
 from .contract import (
-    EXACT_GEOMETRY_CONTEXT,
     EXACT_GEOMETRY_PRECISION,
     MAX_GUILLOTINE_STAGES,
     MAX_ITEM_QUANTITY,
@@ -19,7 +18,6 @@ from .contract import (
     MAX_TOTAL_PLACEMENTS,
     PROVISIONAL_CONTRACT_VERSION,
     PROVISIONAL_FORMAT_STATUS,
-    RATIO_METRICS_CONTEXT,
     RATIO_METRICS_PRECISION,
     RATIO_METRICS_ROUNDING,
     UNIT_TO_MM,
@@ -27,6 +25,7 @@ from .contract import (
     CutOrientation,
     Grain,
     GuillotineCut,
+    OversizedNumericLiteral,
     PartSpec,
     Placement,
     ProblemSpec,
@@ -59,7 +58,6 @@ from .validator import (
 )
 
 __all__ = [
-    "EXACT_GEOMETRY_CONTEXT",
     "EXACT_GEOMETRY_PRECISION",
     "MAX_GUILLOTINE_STAGES",
     "MAX_ITEM_QUANTITY",
@@ -73,7 +71,6 @@ __all__ = [
     "MAX_TOTAL_PLACEMENTS",
     "PROVISIONAL_CONTRACT_VERSION",
     "PROVISIONAL_FORMAT_STATUS",
-    "RATIO_METRICS_CONTEXT",
     "RATIO_METRICS_PRECISION",
     "RATIO_METRICS_ROUNDING",
     "UNIT_TO_MM",
@@ -82,6 +79,7 @@ __all__ = [
     "Grain",
     "GuillotineCut",
     "LayoutMetrics",
+    "OversizedNumericLiteral",
     "PartSpec",
     "Placement",
     "ProblemSpec",

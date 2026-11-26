@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import (
     Clamped,
@@ -27,6 +28,7 @@ from decimal import (
 )
 from enum import Enum
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 PROVISIONAL_CONTRACT_VERSION = "0.1.0-provisional"
@@ -52,7 +54,7 @@ MAX_SOLUTION_SHEETS = 100_000
 MAX_TOTAL_PLACEMENTS = 1_000_000
 MAX_TOTAL_CUTS = 1_000_000
 
-# Precision sufficiency proof for EXACT_GEOMETRY_CONTEXT:
+# Precision sufficiency proof for the exact geometry context (_new_exact_geometry_context):
 # 1. Pre-filtered unit conversion (|v| < 10^10, frac <= 35, factor in {1, 10, 1000, 25.4}):
 #    <= 45 + 3 = 48 significant digits.
 # 2. Canonical mm linear geometry (x + w, width - left - right, gap_x, cut + kerf):
@@ -64,49 +66,70 @@ MAX_TOTAL_CUTS = 1_000_000
 # 5. Exponents across all operations stay within [-64, +30] << [-999999, +999999].
 # Setting prec=120 provides >= 26 digits of headroom above the 94-digit worst case, and
 # trapping Inexact/Rounded/Overflow/Underflow/Subnormal/Clamped forbids silent rounding.
-EXACT_GEOMETRY_PRECISION = 120
-EXACT_GEOMETRY_CONTEXT = Context(
-    prec=EXACT_GEOMETRY_PRECISION,
-    rounding=ROUND_HALF_EVEN,
-    Emin=-999999,
-    Emax=999999,
-    traps=[
-        InvalidOperation,
-        DivisionByZero,
-        Overflow,
-        Underflow,
-        Subnormal,
-        Inexact,
-        Rounded,
-        Clamped,
-    ],
-)
+#
+# REV15-R2-01: no module-level `Context` object is used as a template. Each
+# `exact_geometry_context()` / `ratio_metrics_context()` call builds a fresh private
+# `Context` from literal parameters, so mutating or rebinding any public attribute of
+# this module (including the documentary constants below) cannot weaken exactness.
+EXACT_GEOMETRY_PRECISION = 120  # Documentary mirror of the literal in _new_exact_geometry_context.
 
 # Separate, isolated rounding policy strictly for non-terminating ratio division metrics.
 # Never used in geometric predicates or exact mm^2 area/waste calculations.
-RATIO_METRICS_PRECISION = 28
+RATIO_METRICS_PRECISION = 28  # Documentary mirror of the literal in _new_ratio_metrics_context.
 RATIO_METRICS_ROUNDING = ROUND_HALF_EVEN
-RATIO_METRICS_CONTEXT = Context(
-    prec=RATIO_METRICS_PRECISION,
-    rounding=RATIO_METRICS_ROUNDING,
-    Emin=-999999,
-    Emax=999999,
-    traps=[
-        InvalidOperation,
-        DivisionByZero,
-        Overflow,
-    ],
-)
+
+
+def _new_exact_geometry_context() -> Context:
+    return Context(
+        prec=120,
+        rounding="ROUND_HALF_EVEN",
+        Emin=-999999,
+        Emax=999999,
+        capitals=1,
+        clamp=0,
+        flags=[],
+        traps=[
+            InvalidOperation,
+            DivisionByZero,
+            Overflow,
+            Underflow,
+            Subnormal,
+            Inexact,
+            Rounded,
+            Clamped,
+        ],
+    )
+
+
+def _new_ratio_metrics_context() -> Context:
+    return Context(
+        prec=28,
+        rounding="ROUND_HALF_EVEN",
+        Emin=-999999,
+        Emax=999999,
+        capitals=1,
+        clamp=0,
+        flags=[],
+        traps=[
+            InvalidOperation,
+            DivisionByZero,
+            Overflow,
+        ],
+    )
 
 
 def exact_geometry_context():
-    """Return an isolated `localcontext` for zero-rounding exact geometry arithmetic."""
-    return localcontext(EXACT_GEOMETRY_CONTEXT)
+    """Return an isolated `localcontext` for zero-rounding exact geometry arithmetic.
+
+    The context is freshly constructed on every call; mutating the yielded context only
+    affects that `with` block.
+    """
+    return localcontext(_new_exact_geometry_context())
 
 
 def ratio_metrics_context():
     """Return an isolated `localcontext` for rounded ratio division metrics only."""
-    return localcontext(RATIO_METRICS_CONTEXT)
+    return localcontext(_new_ratio_metrics_context())
 
 
 class Unit(str, Enum):
@@ -118,12 +141,26 @@ class Unit(str, Enum):
     IN = "in"
 
 
-UNIT_TO_MM: dict[Unit, Decimal] = {
-    Unit.MM: Decimal("1"),
-    Unit.CM: Decimal("10"),
-    Unit.M: Decimal("1000"),
-    Unit.IN: Decimal("25.4"),
-}
+def _unit_to_mm_factor(unit: Any) -> Decimal | None:
+    """Exact mm factor for a `Unit` member, or `None` for anything else (incl. plain str).
+
+    Conversion reads these literals directly instead of a mutable module-level table
+    (REV15-R2-01); `UNIT_TO_MM` is a read-only documentary view.
+    """
+    if unit is Unit.MM:
+        return Decimal("1")
+    if unit is Unit.CM:
+        return Decimal("10")
+    if unit is Unit.M:
+        return Decimal("1000")
+    if unit is Unit.IN:
+        return Decimal("25.4")
+    return None
+
+
+UNIT_TO_MM: Mapping[Unit, Decimal | None] = MappingProxyType(
+    {u: _unit_to_mm_factor(u) for u in Unit}
+)
 
 
 class Grain(str, Enum):
@@ -256,11 +293,71 @@ def format_decimal(value: Decimal) -> str:
     return prefix + "0." + ("0" * (shift - len(sig))) + sig
 
 
+# Bounded diagnostics (REV15-R2-02): never call str()/repr() on arbitrarily large ints
+# (Python's int->str conversion limit raises ValueError) and never embed unbounded raw
+# values in messages or serializable details. No global interpreter setting is changed.
+_MAX_DIAGNOSTIC_INT_BITS = 64
+_MAX_DIAGNOSTIC_REPR_LENGTH = 80
+
+# Integer counts/angles outside |n| <= 10^18 are outside the supported arithmetic domain.
+_MAX_INT_MAGNITUDE = 10**18
+
+
+def _is_small_int(value: Any) -> bool:
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and value.bit_length() <= _MAX_DIAGNOSTIC_INT_BITS
+    )
+
+
+def _safe_repr(value: Any) -> str:
+    """Bounded `repr` for diagnostics that never formats huge ints."""
+    if isinstance(value, int) and not isinstance(value, bool) and not _is_small_int(value):
+        return f"<int with bit_length {value.bit_length()}>"
+    if isinstance(value, str) and len(value) > _MAX_DIAGNOSTIC_REPR_LENGTH:
+        value = value[:_MAX_DIAGNOSTIC_REPR_LENGTH]
+    try:
+        text = repr(value)
+    except Exception:  # noqa: BLE001 - diagnostics must never crash validation
+        return f"<unrepresentable {type(value).__name__}>"
+    if len(text) > _MAX_DIAGNOSTIC_REPR_LENGTH:
+        return text[: _MAX_DIAGNOSTIC_REPR_LENGTH - 3] + "..."
+    return text
+
+
+def _safe_detail(value: Any) -> Any:
+    """Return `value` if it is a small JSON-safe scalar, else its bounded repr."""
+    if value is None or isinstance(value, bool) or _is_small_int(value):
+        return value
+    if isinstance(value, str) and len(value) <= _MAX_DIAGNOSTIC_REPR_LENGTH:
+        return value
+    return _safe_repr(value)
+
+
+def _int_domain_error(value: int, max_magnitude: int) -> tuple[str, dict[str, Any]] | None:
+    """Return `(message_suffix, details)` if `|value| > max_magnitude`, without formatting `value`."""
+    if -max_magnitude <= value <= max_magnitude:
+        return None
+    details: dict[str, Any] = {
+        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+        "value": _safe_detail(value),
+        "bit_length": value.bit_length(),
+        "max_value": max_magnitude,
+    }
+    return (
+        f"integer value {_safe_repr(value)} exceeds domain magnitude maximum {max_magnitude}",
+        details,
+    )
+
+
 def _serialize_detail_value(value: Any) -> Any:
     if isinstance(value, Decimal):
         return format_decimal(value)
     if isinstance(value, Enum):
         return value.value
+    if isinstance(value, int) and not isinstance(value, bool) and not _is_small_int(value):
+        return _safe_repr(value)
     if isinstance(value, (list, tuple)):
         return [_serialize_detail_value(v) for v in value]
     if isinstance(value, dict):
@@ -458,6 +555,9 @@ def _domain_violation_details(field_name: str, unit: Unit | None = None) -> dict
 
 def _convert_to_mm_checked(value: Decimal, unit: Unit) -> tuple[Decimal | None, str | None]:
     """Convert a Decimal from `unit` to canonical mm with pre- and post-domain checks."""
+    factor = _unit_to_mm_factor(unit)
+    if factor is None:
+        return None, f"unsupported unit {_safe_repr(unit)}; expected a Unit member"
     if not isinstance(value, Decimal):
         return None, f"expected Decimal, got {type(value).__name__}"
     inspected = _inspect_decimal(value)
@@ -479,7 +579,7 @@ def _convert_to_mm_checked(value: Decimal, unit: Unit) -> tuple[Decimal | None, 
             f"canonical domain maximum {MAX_SCALE_MM} digits in mm",
         )
     with exact_geometry_context():
-        converted = canonical * UNIT_TO_MM[unit]
+        converted = canonical * factor
     return check_mm_domain(converted)
 
 
@@ -487,8 +587,20 @@ def to_mm(value: Decimal, unit: Unit) -> Decimal:
     """Convert an exact Decimal length from `unit` to canonical mm within the bounded domain.
 
     Isolated from ambient `decimal.getcontext()`; raises `ContractValidationError`
-    (a `ValueError`) if `value` is non-finite or outside the supported exact domain.
+    (a `ValueError`) with `INVALID_UNIT` if `unit` is not a `Unit` member (plain strings
+    included, checked before any value shortcut), or with `INVALID_DIMENSIONS` if `value`
+    is non-finite or outside the supported exact domain.
     """
+    if not isinstance(unit, Unit):
+        raise ContractValidationError(
+            [
+                Violation(
+                    code=ViolationCode.INVALID_UNIT,
+                    message=f"to_mm: unsupported unit {_safe_repr(unit)}; expected a Unit member.",
+                    details={"value": _safe_detail(unit)},
+                )
+            ]
+        )
     converted, err = _convert_to_mm_checked(value, unit)
     if err is not None or converted is None:
         raise ContractValidationError(
@@ -503,10 +615,61 @@ def to_mm(value: Decimal, unit: Unit) -> Decimal:
     return converted
 
 
+@dataclass(frozen=True)
+class OversizedNumericLiteral:
+    """Placeholder produced by `load_json_exact` for a JSON number token whose text exceeds
+    `MAX_NUMERIC_STRING_LENGTH` characters.
+
+    The parsers reject it with the same structured violation as an oversized numeric
+    string, so the lexical limit applies uniformly to textual numerals (REV15-R2-05).
+    """
+
+    length: int
+
+
+def _parse_json_float_token(token: str) -> Decimal | OversizedNumericLiteral:
+    if len(token) > MAX_NUMERIC_STRING_LENGTH:
+        return OversizedNumericLiteral(length=len(token))
+    return Decimal(token)
+
+
+def _parse_json_int_token(token: str) -> int | OversizedNumericLiteral:
+    # Checked before int(): also keeps long integer tokens away from Python's
+    # int-string conversion limit without changing any interpreter setting.
+    if len(token) > MAX_NUMERIC_STRING_LENGTH:
+        return OversizedNumericLiteral(length=len(token))
+    return int(token)
+
+
 def load_json_exact(path: str | Path) -> Any:
-    """Load JSON parsing floating-point literals directly as exact Decimal."""
+    """Load JSON parsing number tokens exactly (floats as Decimal, integers as int).
+
+    Number tokens longer than `MAX_NUMERIC_STRING_LENGTH` characters become
+    `OversizedNumericLiteral` placeholders, rejected later as structured violations.
+    """
     text = Path(path).read_text(encoding="utf-8")
-    return json.loads(text, parse_float=Decimal)
+    return json.loads(text, parse_float=_parse_json_float_token, parse_int=_parse_json_int_token)
+
+
+def _literal_length_violation(
+    field_name: str,
+    length: int,
+    code: ViolationCode,
+    sheet_instance_id: str | None,
+) -> Violation:
+    return Violation(
+        code=code,
+        message=(
+            f"{field_name}: numeric literal length ({length}) exceeds "
+            f"maximum {MAX_NUMERIC_STRING_LENGTH} characters."
+        ),
+        sheet_instance_id=sheet_instance_id,
+        details={
+            **_domain_violation_details(field_name),
+            "literal_length": length,
+            "max_literal_length": MAX_NUMERIC_STRING_LENGTH,
+        },
+    )
 
 
 def _parse_unit(raw_unit: Any, context: str, violations: list[Violation]) -> Unit | None:
@@ -515,7 +678,7 @@ def _parse_unit(raw_unit: Any, context: str, violations: list[Violation]) -> Uni
             Violation(
                 code=ViolationCode.INVALID_UNIT,
                 message=f"{context}: missing or non-string 'unit' field.",
-                details={"value": raw_unit},
+                details={"value": _safe_detail(raw_unit)},
             )
         )
         return None
@@ -527,10 +690,10 @@ def _parse_unit(raw_unit: Any, context: str, violations: list[Violation]) -> Uni
             Violation(
                 code=ViolationCode.INVALID_UNIT,
                 message=(
-                    f"{context}: unsupported unit {raw_unit!r}. "
+                    f"{context}: unsupported unit {_safe_repr(raw_unit)}. "
                     f"Supported units: {[u.value for u in Unit]}."
                 ),
-                details={"value": raw_unit},
+                details={"value": _safe_detail(raw_unit)},
             )
         )
         return None
@@ -544,7 +707,7 @@ def _parse_grain(raw_grain: Any, context: str, violations: list[Violation]) -> G
             Violation(
                 code=ViolationCode.INVALID_GRAIN,
                 message=f"{context}: 'grain' must be a string.",
-                details={"value": raw_grain},
+                details={"value": _safe_detail(raw_grain)},
             )
         )
         return Grain.NONE
@@ -556,10 +719,10 @@ def _parse_grain(raw_grain: Any, context: str, violations: list[Violation]) -> G
             Violation(
                 code=ViolationCode.INVALID_GRAIN,
                 message=(
-                    f"{context}: unsupported grain {raw_grain!r}. "
+                    f"{context}: unsupported grain {_safe_repr(raw_grain)}. "
                     f"Supported values: {[g.value for g in Grain]}."
                 ),
-                details={"value": raw_grain},
+                details={"value": _safe_detail(raw_grain)},
             )
         )
         return Grain.NONE
@@ -579,6 +742,11 @@ def _parse_decimal(
                 message=f"{field_name}: expected finite numeric value, got {raw_value!r}.",
                 sheet_instance_id=sheet_instance_id,
             )
+        )
+        return None
+    if isinstance(raw_value, OversizedNumericLiteral):
+        violations.append(
+            _literal_length_violation(field_name, raw_value.length, code, sheet_instance_id)
         )
         return None
     try:
@@ -609,15 +777,7 @@ def _parse_decimal(
                 raise InvalidOperation("empty numeric string")
             if len(stripped) > MAX_NUMERIC_STRING_LENGTH:
                 violations.append(
-                    Violation(
-                        code=code,
-                        message=(
-                            f"{field_name}: numeric literal length ({len(stripped)}) exceeds "
-                            f"maximum {MAX_NUMERIC_STRING_LENGTH} characters."
-                        ),
-                        sheet_instance_id=sheet_instance_id,
-                        details=_domain_violation_details(field_name),
-                    )
+                    _literal_length_violation(field_name, len(stripped), code, sheet_instance_id)
                 )
                 return None
             val = Decimal(stripped)
@@ -628,7 +788,7 @@ def _parse_decimal(
         violations.append(
             Violation(
                 code=code,
-                message=f"{field_name}: invalid numeric value {raw_value!r}.",
+                message=f"{field_name}: invalid numeric value {_safe_repr(raw_value)}.",
                 sheet_instance_id=sheet_instance_id,
             )
         )
@@ -637,7 +797,7 @@ def _parse_decimal(
         violations.append(
             Violation(
                 code=code,
-                message=f"{field_name}: non-finite numeric value {raw_value!r}.",
+                message=f"{field_name}: non-finite numeric value {_safe_repr(raw_value)}.",
                 sheet_instance_id=sheet_instance_id,
             )
         )
@@ -693,6 +853,11 @@ def _parse_int(
             )
         )
         return None
+    if isinstance(raw_value, OversizedNumericLiteral):
+        violations.append(
+            _literal_length_violation(field_name, raw_value.length, code, sheet_instance_id)
+        )
+        return None
     parsed: int | None = None
     if isinstance(raw_value, int):
         parsed = raw_value
@@ -726,8 +891,21 @@ def _parse_int(
         violations.append(
             Violation(
                 code=code,
-                message=f"{field_name}: expected integer, got {raw_value!r}.",
+                message=f"{field_name}: expected integer, got {_safe_repr(raw_value)}.",
                 sheet_instance_id=sheet_instance_id,
+            )
+        )
+        return None
+    # Magnitude guard by comparison only, before any formatting (REV15-R2-02).
+    domain_err = _int_domain_error(parsed, _MAX_INT_MAGNITUDE)
+    if domain_err is not None:
+        suffix, details = domain_err
+        violations.append(
+            Violation(
+                code=code,
+                message=f"{field_name}: {suffix}.",
+                sheet_instance_id=sheet_instance_id,
+                details={"field": field_name, **details},
             )
         )
         return None
@@ -761,7 +939,7 @@ def _parse_bool(
         violations.append(
             Violation(
                 code=ViolationCode.INVALID_CONTRACT,
-                message=f"{field_name}: expected boolean, got {raw_value!r}.",
+                message=f"{field_name}: expected boolean, got {_safe_repr(raw_value)}.",
             )
         )
         return default
@@ -777,7 +955,7 @@ def _parse_non_empty_str(
         violations.append(
             Violation(
                 code=ViolationCode.INVALID_CONTRACT,
-                message=f"{field_name}: expected non-empty string, got {raw_value!r}.",
+                message=f"{field_name}: expected non-empty string, got {_safe_repr(raw_value)}.",
             )
         )
         return None
@@ -1104,7 +1282,7 @@ def _parse_cut(
                 code=ViolationCode.INVALID_CUT,
                 message=f"{context}.orientation: expected 'vertical' or 'horizontal'.",
                 sheet_instance_id=sheet_instance_id,
-                details={"value": raw_ori},
+                details={"value": _safe_detail(raw_ori)},
             )
         )
         return None
@@ -1115,11 +1293,11 @@ def _parse_cut(
             Violation(
                 code=ViolationCode.INVALID_CUT,
                 message=(
-                    f"{context}.orientation: unsupported orientation {raw_ori!r}. "
+                    f"{context}.orientation: unsupported orientation {_safe_repr(raw_ori)}. "
                     "Expected 'vertical' or 'horizontal'."
                 ),
                 sheet_instance_id=sheet_instance_id,
-                details={"value": raw_ori},
+                details={"value": _safe_detail(raw_ori)},
             )
         )
         return None
