@@ -26,6 +26,15 @@ from pathlib import Path
 from typing import Any
 
 from .contract import (
+    MAX_GUILLOTINE_STAGES,
+    MAX_ITEM_QUANTITY,
+    MAX_LENGTH_MM,
+    MAX_PART_SPECS,
+    MAX_SCALE_MM,
+    MAX_SHEET_SPECS,
+    MAX_SOLUTION_SHEETS,
+    MAX_TOTAL_CUTS,
+    MAX_TOTAL_PLACEMENTS,
     PROVISIONAL_CONTRACT_VERSION,
     PROVISIONAL_FORMAT_STATUS,
     ContractValidationError,
@@ -38,12 +47,17 @@ from .contract import (
     SheetLayout,
     SheetSpec,
     SolutionSpec,
+    TrimBorders,
     Violation,
     ViolationCode,
+    canonicalize_decimal,
+    check_mm_domain,
+    exact_geometry_context,
     format_decimal,
     load_json_exact,
     parse_problem,
     parse_solution,
+    ratio_metrics_context,
 )
 
 VALID_ROTATION_ANGLES = frozenset({0, 90, 180, 270})
@@ -125,9 +139,11 @@ class ValidationReport:
 
 
 def _effective_dimensions(part: PartSpec, rotation_deg: int) -> tuple[Decimal, Decimal]:
+    w = canonicalize_decimal(part.width_mm)
+    h = canonicalize_decimal(part.height_mm)
     if rotation_deg in (90, 270):
-        return part.height_mm, part.width_mm
-    return part.width_mm, part.height_mm
+        return h, w
+    return w, h
 
 
 def _effective_grain(part_grain: Grain, rotation_deg: int) -> Grain:
@@ -138,125 +154,353 @@ def _effective_grain(part_grain: Grain, rotation_deg: int) -> Grain:
     return part_grain
 
 
+def _length_domain_details(field_name: str) -> dict[str, Any]:
+    return {
+        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+        "field": field_name,
+        "max_magnitude_mm": MAX_LENGTH_MM,
+        "max_fractional_digits_mm": MAX_SCALE_MM,
+    }
+
+
+def _validate_enum_and_flags(
+    label: str,
+    grain: Any,
+    flags: tuple[tuple[str, Any], ...],
+    violations: list[Violation],
+    part_id: str | None = None,
+) -> bool:
+    """Reject non-enum grain and non-bool flags on directly constructed dataclasses."""
+    ok = True
+    if not isinstance(grain, Grain):
+        ok = False
+        violations.append(
+            Violation(
+                code=ViolationCode.INVALID_GRAIN,
+                message=f"{label} grain must be a Grain enum member, got {grain!r}.",
+                part_id=part_id,
+            )
+        )
+    for flag_name, flag_value in flags:
+        if not isinstance(flag_value, bool):
+            ok = False
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message=f"{label} {flag_name} must be a bool, got {flag_value!r}.",
+                    part_id=part_id,
+                )
+            )
+    return ok
+
+
+def _validate_sheet_domain(sheet: SheetSpec, violations: list[Violation]) -> bool:
+    """Validate that every numeric field on a `SheetSpec` lies inside the exact domain."""
+    if not isinstance(sheet.trim_mm, TrimBorders):
+        violations.append(
+            Violation(
+                code=ViolationCode.INVALID_DIMENSIONS,
+                message=f"Sheet {sheet.sheet_id!r} trim_mm must be a TrimBorders instance.",
+            )
+        )
+        return False
+    ok = _validate_enum_and_flags(
+        f"Sheet {sheet.sheet_id!r}",
+        sheet.grain,
+        (("guillotine_required", sheet.guillotine_required),),
+        violations,
+    )
+    length_fields = (
+        ("width_mm", sheet.width_mm),
+        ("height_mm", sheet.height_mm),
+        ("kerf_mm", sheet.kerf_mm),
+        ("trim_mm.left", sheet.trim_mm.left),
+        ("trim_mm.right", sheet.trim_mm.right),
+        ("trim_mm.top", sheet.trim_mm.top),
+        ("trim_mm.bottom", sheet.trim_mm.bottom),
+    )
+    for field_name, val in length_fields:
+        _, err = check_mm_domain(val)
+        if err is not None:
+            ok = False
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_DIMENSIONS,
+                    message=f"Sheet {sheet.sheet_id!r} {field_name}: {err}.",
+                    details=_length_domain_details(f"sheet.{field_name}"),
+                )
+            )
+    if sheet.max_guillotine_stages is not None:
+        if isinstance(sheet.max_guillotine_stages, bool) or not isinstance(
+            sheet.max_guillotine_stages, int
+        ):
+            ok = False
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_DIMENSIONS,
+                    message=f"Sheet {sheet.sheet_id!r} max_guillotine_stages must be an integer.",
+                )
+            )
+        elif sheet.max_guillotine_stages > MAX_GUILLOTINE_STAGES:
+            ok = False
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_DIMENSIONS,
+                    message=(
+                        f"Sheet {sheet.sheet_id!r} max_guillotine_stages "
+                        f"{sheet.max_guillotine_stages} exceeds domain maximum "
+                        f"{MAX_GUILLOTINE_STAGES}."
+                    ),
+                    details={
+                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                        "field": "sheet.max_guillotine_stages",
+                        "value": sheet.max_guillotine_stages,
+                        "max_value": MAX_GUILLOTINE_STAGES,
+                    },
+                )
+            )
+    if sheet.quantity is not None:
+        if isinstance(sheet.quantity, bool) or not isinstance(sheet.quantity, int):
+            ok = False
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_DIMENSIONS,
+                    message=f"Sheet {sheet.sheet_id!r} quantity must be an integer.",
+                )
+            )
+        elif sheet.quantity > MAX_ITEM_QUANTITY:
+            ok = False
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_DIMENSIONS,
+                    message=(
+                        f"Sheet {sheet.sheet_id!r} quantity {sheet.quantity} exceeds domain "
+                        f"maximum {MAX_ITEM_QUANTITY}."
+                    ),
+                    details={
+                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                        "field": "sheet.quantity",
+                        "value": sheet.quantity,
+                        "max_value": MAX_ITEM_QUANTITY,
+                    },
+                )
+            )
+    return ok
+
+
+def _validate_part_domain(part: PartSpec, violations: list[Violation]) -> bool:
+    """Validate that every numeric field on a `PartSpec` lies inside the exact domain."""
+    ok = _validate_enum_and_flags(
+        f"Part {part.part_id!r}",
+        part.grain,
+        (("allow_rotation", part.allow_rotation),),
+        violations,
+        part_id=part.part_id,
+    )
+    for field_name, val in (("width_mm", part.width_mm), ("height_mm", part.height_mm)):
+        _, err = check_mm_domain(val)
+        if err is not None:
+            ok = False
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_DIMENSIONS,
+                    message=f"Part {part.part_id!r} {field_name}: {err}.",
+                    part_id=part.part_id,
+                    details=_length_domain_details(f"part.{field_name}"),
+                )
+            )
+    if isinstance(part.quantity, bool) or not isinstance(part.quantity, int):
+        ok = False
+        violations.append(
+            Violation(
+                code=ViolationCode.INVALID_DIMENSIONS,
+                message=f"Part {part.part_id!r} quantity must be an integer.",
+                part_id=part.part_id,
+            )
+        )
+    elif part.quantity > MAX_ITEM_QUANTITY:
+        ok = False
+        violations.append(
+            Violation(
+                code=ViolationCode.INVALID_DIMENSIONS,
+                message=(
+                    f"Part {part.part_id!r} quantity {part.quantity} exceeds domain maximum "
+                    f"{MAX_ITEM_QUANTITY}."
+                ),
+                part_id=part.part_id,
+                details={
+                    "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                    "field": "part.quantity",
+                    "value": part.quantity,
+                    "max_value": MAX_ITEM_QUANTITY,
+                },
+            )
+        )
+    return ok
+
+
 def validate_problem_spec(problem: ProblemSpec) -> list[Violation]:
-    """Validate internal physical invariants of a `ProblemSpec`."""
-    violations: list[Violation] = []
-    if not problem.sheets:
-        violations.append(
-            Violation(
-                code=ViolationCode.INVALID_CONTRACT,
-                message="Problem must declare at least one stock sheet.",
-            )
-        )
-    if not problem.parts:
-        violations.append(
-            Violation(
-                code=ViolationCode.INVALID_CONTRACT,
-                message="Problem must declare at least one required part.",
-            )
-        )
-
-    seen_sheets: set[str] = set()
-    for sheet in problem.sheets:
-        if sheet.sheet_id in seen_sheets:
+    """Validate internal physical and arithmetic-domain invariants of a `ProblemSpec`."""
+    with exact_geometry_context():
+        violations: list[Violation] = []
+        if not problem.sheets:
             violations.append(
                 Violation(
                     code=ViolationCode.INVALID_CONTRACT,
-                    message=f"Duplicate sheet_id {sheet.sheet_id!r}.",
+                    message="Problem must declare at least one stock sheet.",
                 )
             )
-        seen_sheets.add(sheet.sheet_id)
-        if sheet.width_mm <= 0 or sheet.height_mm <= 0:
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_DIMENSIONS,
-                    message=f"Sheet {sheet.sheet_id!r} must have positive width and height.",
-                    details={"width_mm": sheet.width_mm, "height_mm": sheet.height_mm},
-                )
-            )
-        if sheet.kerf_mm < 0:
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_DIMENSIONS,
-                    message=f"Sheet {sheet.sheet_id!r} kerf must be non-negative.",
-                    details={"kerf_mm": sheet.kerf_mm},
-                )
-            )
-        trim = sheet.trim_mm
-        if trim.left < 0 or trim.right < 0 or trim.top < 0 or trim.bottom < 0:
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_DIMENSIONS,
-                    message=f"Sheet {sheet.sheet_id!r} trim margins must be non-negative.",
-                    details={
-                        "left_mm": trim.left,
-                        "right_mm": trim.right,
-                        "top_mm": trim.top,
-                        "bottom_mm": trim.bottom,
-                    },
-                )
-            )
-        if sheet.usable_width_mm <= 0 or sheet.usable_height_mm <= 0:
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_DIMENSIONS,
-                    message=(
-                        f"Sheet {sheet.sheet_id!r} usable area after trim must be strictly positive."
-                    ),
-                    details={
-                        "usable_width_mm": sheet.usable_width_mm,
-                        "usable_height_mm": sheet.usable_height_mm,
-                    },
-                )
-            )
-        if sheet.max_guillotine_stages is not None and sheet.max_guillotine_stages < 1:
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_DIMENSIONS,
-                    message=(
-                        f"Sheet {sheet.sheet_id!r} max_guillotine_stages must be >= 1."
-                    ),
-                    details={"max_guillotine_stages": sheet.max_guillotine_stages},
-                )
-            )
-        if sheet.quantity is not None and sheet.quantity < 1:
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_DIMENSIONS,
-                    message=f"Sheet {sheet.sheet_id!r} quantity must be >= 1 when specified.",
-                    details={"quantity": sheet.quantity},
-                )
-            )
-
-    seen_parts: set[str] = set()
-    for part in problem.parts:
-        if part.part_id in seen_parts:
+        elif len(problem.sheets) > MAX_SHEET_SPECS:
             violations.append(
                 Violation(
                     code=ViolationCode.INVALID_CONTRACT,
-                    message=f"Duplicate part_id {part.part_id!r}.",
+                    message=(
+                        f"Problem declares {len(problem.sheets)} sheets, exceeding domain "
+                        f"maximum {MAX_SHEET_SPECS}."
+                    ),
+                    details={
+                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                        "field": "problem.sheets",
+                        "count": len(problem.sheets),
+                        "max_count": MAX_SHEET_SPECS,
+                    },
                 )
             )
-        seen_parts.add(part.part_id)
-        if part.width_mm <= 0 or part.height_mm <= 0:
+
+        if not problem.parts:
             violations.append(
                 Violation(
-                    code=ViolationCode.INVALID_DIMENSIONS,
-                    message=f"Part {part.part_id!r} must have positive width and height.",
-                    part_id=part.part_id,
-                    details={"width_mm": part.width_mm, "height_mm": part.height_mm},
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message="Problem must declare at least one required part.",
                 )
             )
-        if part.quantity < 1:
+        elif len(problem.parts) > MAX_PART_SPECS:
             violations.append(
                 Violation(
-                    code=ViolationCode.INVALID_DIMENSIONS,
-                    message=f"Part {part.part_id!r} quantity must be >= 1.",
-                    part_id=part.part_id,
-                    details={"quantity": part.quantity},
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message=(
+                        f"Problem declares {len(problem.parts)} parts, exceeding domain "
+                        f"maximum {MAX_PART_SPECS}."
+                    ),
+                    details={
+                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                        "field": "problem.parts",
+                        "count": len(problem.parts),
+                        "max_count": MAX_PART_SPECS,
+                    },
                 )
             )
-    return violations
+
+        if len(problem.sheets) <= MAX_SHEET_SPECS:
+            seen_sheets: set[str] = set()
+            for sheet in problem.sheets:
+                if sheet.sheet_id in seen_sheets:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_CONTRACT,
+                            message=f"Duplicate sheet_id {sheet.sheet_id!r}.",
+                        )
+                    )
+                seen_sheets.add(sheet.sheet_id)
+                if not _validate_sheet_domain(sheet, violations):
+                    continue
+                if sheet.width_mm <= 0 or sheet.height_mm <= 0:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_DIMENSIONS,
+                            message=f"Sheet {sheet.sheet_id!r} must have positive width and height.",
+                            details={"width_mm": sheet.width_mm, "height_mm": sheet.height_mm},
+                        )
+                    )
+                if sheet.kerf_mm < 0:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_DIMENSIONS,
+                            message=f"Sheet {sheet.sheet_id!r} kerf must be non-negative.",
+                            details={"kerf_mm": sheet.kerf_mm},
+                        )
+                    )
+                trim = sheet.trim_mm
+                if trim.left < 0 or trim.right < 0 or trim.top < 0 or trim.bottom < 0:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_DIMENSIONS,
+                            message=f"Sheet {sheet.sheet_id!r} trim margins must be non-negative.",
+                            details={
+                                "left_mm": trim.left,
+                                "right_mm": trim.right,
+                                "top_mm": trim.top,
+                                "bottom_mm": trim.bottom,
+                            },
+                        )
+                    )
+                if sheet.usable_width_mm <= 0 or sheet.usable_height_mm <= 0:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_DIMENSIONS,
+                            message=(
+                                f"Sheet {sheet.sheet_id!r} usable area after trim must be "
+                                "strictly positive."
+                            ),
+                            details={
+                                "usable_width_mm": sheet.usable_width_mm,
+                                "usable_height_mm": sheet.usable_height_mm,
+                            },
+                        )
+                    )
+                if sheet.max_guillotine_stages is not None and sheet.max_guillotine_stages < 1:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_DIMENSIONS,
+                            message=(
+                                f"Sheet {sheet.sheet_id!r} max_guillotine_stages must be >= 1."
+                            ),
+                            details={"max_guillotine_stages": sheet.max_guillotine_stages},
+                        )
+                    )
+                if sheet.quantity is not None and sheet.quantity < 1:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_DIMENSIONS,
+                            message=(
+                                f"Sheet {sheet.sheet_id!r} quantity must be >= 1 when specified."
+                            ),
+                            details={"quantity": sheet.quantity},
+                        )
+                    )
+
+        if len(problem.parts) <= MAX_PART_SPECS:
+            seen_parts: set[str] = set()
+            for part in problem.parts:
+                if part.part_id in seen_parts:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_CONTRACT,
+                            message=f"Duplicate part_id {part.part_id!r}.",
+                        )
+                    )
+                seen_parts.add(part.part_id)
+                if not _validate_part_domain(part, violations):
+                    continue
+                if part.width_mm <= 0 or part.height_mm <= 0:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_DIMENSIONS,
+                            message=f"Part {part.part_id!r} must have positive width and height.",
+                            part_id=part.part_id,
+                            details={"width_mm": part.width_mm, "height_mm": part.height_mm},
+                        )
+                    )
+                if part.quantity < 1:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_DIMENSIONS,
+                            message=f"Part {part.part_id!r} quantity must be >= 1.",
+                            part_id=part.part_id,
+                            details={"quantity": part.quantity},
+                        )
+                    )
+        return violations
 
 
 def check_problem_necessary_conditions(problem: ProblemSpec) -> list[Violation]:
@@ -266,87 +510,90 @@ def check_problem_necessary_conditions(problem: ProblemSpec) -> list[Violation]:
     Geometric packing, kerf spacing, and guillotine constraints can make an
     instance impossible even when total area and single-part checks pass.
     """
-    violations = validate_problem_spec(problem)
-    if violations:
-        return violations
+    with exact_geometry_context():
+        violations = validate_problem_spec(problem)
+        if violations:
+            return violations
 
-    for part in problem.parts:
-        candidate_angles = (0, 90) if part.allow_rotation else (0,)
-        can_fit_any_sheet = False
-        failure_reasons: set[ViolationCode] = set()
-        for sheet in problem.sheets:
-            for angle in candidate_angles:
-                eff_w, eff_h = _effective_dimensions(part, angle)
-                eff_grain = _effective_grain(part.grain, angle)
-                grain_ok = (
-                    sheet.grain == Grain.NONE
-                    or eff_grain == Grain.NONE
-                    or eff_grain == sheet.grain
-                )
-                fits_usable = eff_w <= sheet.usable_width_mm and eff_h <= sheet.usable_height_mm
-                fits_gross = eff_w <= sheet.width_mm and eff_h <= sheet.height_mm
-                if grain_ok and fits_usable:
-                    can_fit_any_sheet = True
+        for part in problem.parts:
+            candidate_angles = (0, 90) if part.allow_rotation else (0,)
+            can_fit_any_sheet = False
+            failure_reasons: set[ViolationCode] = set()
+            for sheet in problem.sheets:
+                for angle in candidate_angles:
+                    eff_w, eff_h = _effective_dimensions(part, angle)
+                    eff_grain = _effective_grain(part.grain, angle)
+                    grain_ok = (
+                        sheet.grain == Grain.NONE
+                        or eff_grain == Grain.NONE
+                        or eff_grain == sheet.grain
+                    )
+                    fits_usable = (
+                        eff_w <= sheet.usable_width_mm and eff_h <= sheet.usable_height_mm
+                    )
+                    fits_gross = eff_w <= sheet.width_mm and eff_h <= sheet.height_mm
+                    if grain_ok and fits_usable:
+                        can_fit_any_sheet = True
+                        break
+                    if not grain_ok:
+                        failure_reasons.add(ViolationCode.GRAIN_MISMATCH)
+                    elif fits_gross and not fits_usable:
+                        failure_reasons.add(ViolationCode.BORDER_VIOLATION)
+                    else:
+                        failure_reasons.add(ViolationCode.OUT_OF_BOUNDS)
+                if can_fit_any_sheet:
                     break
-                if not grain_ok:
-                    failure_reasons.add(ViolationCode.GRAIN_MISMATCH)
-                elif fits_gross and not fits_usable:
-                    failure_reasons.add(ViolationCode.BORDER_VIOLATION)
+
+            if not can_fit_any_sheet:
+                if failure_reasons == {ViolationCode.GRAIN_MISMATCH}:
+                    code = ViolationCode.GRAIN_MISMATCH
+                elif failure_reasons == {ViolationCode.BORDER_VIOLATION}:
+                    code = ViolationCode.BORDER_VIOLATION
+                elif ViolationCode.GRAIN_MISMATCH in failure_reasons and len(failure_reasons) > 1:
+                    code = ViolationCode.GRAIN_MISMATCH
+                elif ViolationCode.BORDER_VIOLATION in failure_reasons:
+                    code = ViolationCode.BORDER_VIOLATION
                 else:
-                    failure_reasons.add(ViolationCode.OUT_OF_BOUNDS)
-            if can_fit_any_sheet:
-                break
-
-        if not can_fit_any_sheet:
-            if failure_reasons == {ViolationCode.GRAIN_MISMATCH}:
-                code = ViolationCode.GRAIN_MISMATCH
-            elif failure_reasons == {ViolationCode.BORDER_VIOLATION}:
-                code = ViolationCode.BORDER_VIOLATION
-            elif ViolationCode.GRAIN_MISMATCH in failure_reasons and len(failure_reasons) > 1:
-                code = ViolationCode.GRAIN_MISMATCH
-            elif ViolationCode.BORDER_VIOLATION in failure_reasons:
-                code = ViolationCode.BORDER_VIOLATION
-            else:
-                code = ViolationCode.OUT_OF_BOUNDS
-            violations.append(
-                Violation(
-                    code=code,
-                    message=(
-                        f"Part {part.part_id!r} cannot fit on any available stock sheet "
-                        "under trim, rotation, and grain constraints."
-                    ),
-                    part_id=part.part_id,
-                    details={
-                        "part_width_mm": part.width_mm,
-                        "part_height_mm": part.height_mm,
-                        "allow_rotation": part.allow_rotation,
-                        "part_grain": part.grain.value,
-                    },
+                    code = ViolationCode.OUT_OF_BOUNDS
+                violations.append(
+                    Violation(
+                        code=code,
+                        message=(
+                            f"Part {part.part_id!r} cannot fit on any available stock sheet "
+                            "under trim, rotation, and grain constraints."
+                        ),
+                        part_id=part.part_id,
+                        details={
+                            "part_width_mm": part.width_mm,
+                            "part_height_mm": part.height_mm,
+                            "allow_rotation": part.allow_rotation,
+                            "part_grain": part.grain.value,
+                        },
+                    )
                 )
-            )
 
-    if all(sheet.quantity is not None for sheet in problem.sheets):
-        total_part_area = sum((p.area_mm2 * p.quantity for p in problem.parts), Decimal("0"))
-        total_usable_stock_area = sum(
-            (s.usable_area_mm2 * (s.quantity or 0) for s in problem.sheets),
-            Decimal("0"),
-        )
-        if total_part_area > total_usable_stock_area:
-            violations.append(
-                Violation(
-                    code=ViolationCode.SHEET_STOCK_EXCEEDED,
-                    message=(
-                        "Total required part area exceeds total usable area of available stock "
-                        "(necessary-only area lower bound)."
-                    ),
-                    details={
-                        "total_part_area_mm2": total_part_area,
-                        "total_usable_stock_area_mm2": total_usable_stock_area,
-                    },
+        if all(sheet.quantity is not None for sheet in problem.sheets):
+            total_part_area = sum((p.area_mm2 * p.quantity for p in problem.parts), Decimal("0"))
+            total_usable_stock_area = sum(
+                (s.usable_area_mm2 * (s.quantity or 0) for s in problem.sheets),
+                Decimal("0"),
+            )
+            if total_part_area > total_usable_stock_area:
+                violations.append(
+                    Violation(
+                        code=ViolationCode.SHEET_STOCK_EXCEEDED,
+                        message=(
+                            "Total required part area exceeds total usable area of available stock "
+                            "(necessary-only area lower bound)."
+                        ),
+                        details={
+                            "total_part_area_mm2": total_part_area,
+                            "total_usable_stock_area_mm2": total_usable_stock_area,
+                        },
+                    )
                 )
-            )
 
-    return violations
+        return violations
 
 
 def _split_along_axis(
@@ -433,8 +680,9 @@ def _check_implicit_guillotine(
     if len(resolved) <= 1:
         return 0
 
-    stages_v = _min_stages_starting_with(resolved, CutOrientation.VERTICAL, sheet.kerf_mm)
-    stages_h = _min_stages_starting_with(resolved, CutOrientation.HORIZONTAL, sheet.kerf_mm)
+    kerf_mm = canonicalize_decimal(sheet.kerf_mm)
+    stages_v = _min_stages_starting_with(resolved, CutOrientation.VERTICAL, kerf_mm)
+    stages_h = _min_stages_starting_with(resolved, CutOrientation.HORIZONTAL, kerf_mm)
     valid_stages = [s for s in (stages_v, stages_h) if s is not None]
 
     if not valid_stages:
@@ -443,11 +691,11 @@ def _check_implicit_guillotine(
                 code=ViolationCode.GUILLOTINE_VIOLATION,
                 message=(
                     f"Sheet {sheet_instance_id!r}: placements cannot be separated by "
-                    f"edge-to-edge orthogonal guillotine cuts with kerf {format_decimal(sheet.kerf_mm)} mm."
+                    f"edge-to-edge orthogonal guillotine cuts with kerf {format_decimal(kerf_mm)} mm."
                 ),
                 sheet_instance_id=sheet_instance_id,
                 placement_ids=tuple(rp.placement.placement_id for rp in resolved),
-                details={"kerf_mm": sheet.kerf_mm},
+                details={"kerf_mm": kerf_mm},
             )
         )
         return None
@@ -493,15 +741,84 @@ def _validate_explicit_cuts(
     # active_panels maps Box -> (stages_used, last_orientation)
     active_panels: dict[Box, tuple[int, CutOrientation | None]] = {usable_box: (0, None)}
     max_stages_observed = 0
-    kerf = sheet.kerf_mm
+    kerf = canonicalize_decimal(sheet.kerf_mm)
 
     for idx, cut in enumerate(cuts):
         cut_label = cut.cut_id or f"cut_{idx + 1}"
+        if not isinstance(cut.orientation, CutOrientation):
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CUT,
+                    message=(
+                        f"Sheet {sheet_instance_id!r} ({cut_label}): orientation must be a "
+                        f"CutOrientation enum member, got {cut.orientation!r}."
+                    ),
+                    sheet_instance_id=sheet_instance_id,
+                    details={"cut_id": cut_label},
+                )
+            )
+            continue
+        cut_pos_mm, pos_err = check_mm_domain(cut.position_mm)
+        if pos_err is not None or cut_pos_mm is None:
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CUT,
+                    message=f"Sheet {sheet_instance_id!r} ({cut_label}): position_mm: {pos_err}.",
+                    sheet_instance_id=sheet_instance_id,
+                    details={
+                        **_length_domain_details("cut.position_mm"),
+                        "cut_id": cut_label,
+                    },
+                )
+            )
+            continue
+
+        panel_box_mm: Box | None = None
+        if cut.panel_box_mm is not None:
+            if len(cut.panel_box_mm) != 4:
+                violations.append(
+                    Violation(
+                        code=ViolationCode.INVALID_CUT,
+                        message=(
+                            f"Sheet {sheet_instance_id!r} ({cut_label}): panel_box_mm must have "
+                            "4 coordinates."
+                        ),
+                        sheet_instance_id=sheet_instance_id,
+                        details={"cut_id": cut_label},
+                    )
+                )
+                continue
+            canon_box: list[Decimal] = []
+            box_ok = True
+            for c_idx, c_val in enumerate(cut.panel_box_mm):
+                c_mm, c_err = check_mm_domain(c_val)
+                if c_err is not None or c_mm is None:
+                    box_ok = False
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_CUT,
+                            message=(
+                                f"Sheet {sheet_instance_id!r} ({cut_label}): "
+                                f"panel_box_mm[{c_idx}]: {c_err}."
+                            ),
+                            sheet_instance_id=sheet_instance_id,
+                            details={
+                                **_length_domain_details(f"cut.panel_box_mm[{c_idx}]"),
+                                "cut_id": cut_label,
+                            },
+                        )
+                    )
+                    break
+                canon_box.append(c_mm)
+            if not box_ok:
+                continue
+            panel_box_mm = (canon_box[0], canon_box[1], canon_box[2], canon_box[3])
+
         target_panel: Box | None = None
 
-        if cut.panel_box_mm is not None:
-            if cut.panel_box_mm in active_panels:
-                target_panel = cut.panel_box_mm
+        if panel_box_mm is not None:
+            if panel_box_mm in active_panels:
+                target_panel = panel_box_mm
             else:
                 violations.append(
                     Violation(
@@ -515,8 +832,8 @@ def _validate_explicit_cuts(
                         details={
                             "cut_id": cut_label,
                             "orientation": cut.orientation.value,
-                            "position_mm": cut.position_mm,
-                            "panel_box_mm": list(cut.panel_box_mm),
+                            "position_mm": cut_pos_mm,
+                            "panel_box_mm": list(panel_box_mm),
                         },
                     )
                 )
@@ -527,15 +844,15 @@ def _validate_explicit_cuts(
                 px0, py0, px1, py1 = panel
                 if cut.orientation == CutOrientation.VERTICAL:
                     in_range = (
-                        (px0 < cut.position_mm < px1)
+                        (px0 < cut_pos_mm < px1)
                         if kerf == 0
-                        else (px0 <= cut.position_mm and cut.position_mm + kerf <= px1)
+                        else (px0 <= cut_pos_mm and cut_pos_mm + kerf <= px1)
                     )
                 else:
                     in_range = (
-                        (py0 < cut.position_mm < py1)
+                        (py0 < cut_pos_mm < py1)
                         if kerf == 0
-                        else (py0 <= cut.position_mm and cut.position_mm + kerf <= py1)
+                        else (py0 <= cut_pos_mm and cut_pos_mm + kerf <= py1)
                     )
                 if in_range:
                     matching.append(panel)
@@ -547,14 +864,14 @@ def _validate_explicit_cuts(
                         code=ViolationCode.INVALID_CUT,
                         message=(
                             f"Sheet {sheet_instance_id!r} ({cut_label}): cut position "
-                            f"{format_decimal(cut.position_mm)} mm does not lie within any "
+                            f"{format_decimal(cut_pos_mm)} mm does not lie within any "
                             "active sub-panel."
                         ),
                         sheet_instance_id=sheet_instance_id,
                         details={
                             "cut_id": cut_label,
                             "orientation": cut.orientation.value,
-                            "position_mm": cut.position_mm,
+                            "position_mm": cut_pos_mm,
                         },
                     )
                 )
@@ -571,15 +888,15 @@ def _validate_explicit_cuts(
                         details={
                             "cut_id": cut_label,
                             "orientation": cut.orientation.value,
-                            "position_mm": cut.position_mm,
+                            "position_mm": cut_pos_mm,
                         },
                     )
                 )
                 continue
 
         px0, py0, px1, py1 = target_panel
-        cut_start = cut.position_mm
-        cut_end = cut.position_mm + kerf
+        cut_start = cut_pos_mm
+        cut_end = cut_pos_mm + kerf
 
         if cut.orientation == CutOrientation.VERTICAL:
             valid_span = (
@@ -702,380 +1019,507 @@ def _validate_explicit_cuts(
 
 
 def validate_solution(problem: ProblemSpec, solution: SolutionSpec) -> ValidationReport:
-    """Validate a candidate `SolutionSpec` against `ProblemSpec` independently."""
-    violations: list[Violation] = validate_problem_spec(problem)
-    sheet_map = problem.sheet_map()
-    part_map = problem.part_map()
+    """Validate a candidate `SolutionSpec` against `ProblemSpec` independently.
 
-    sheet_usage_counts: Counter[str] = Counter()
-    placed_part_counts: Counter[str] = Counter()
-    seen_sheet_instance_ids: set[str] = set()
+    Fails closed: if the problem itself is invalid (contract, physical, or
+    arithmetic-domain violations), only those problem violations are reported.
+    Demand, stock, geometry, and metrics derived from an invalid instance would
+    be spurious secondary diagnostics, so the solution is not evaluated.
+    """
+    with exact_geometry_context():
+        violations: list[Violation] = validate_problem_spec(problem)
+        if violations:
+            return ValidationReport(is_valid=False, violations=tuple(violations))
 
-    total_sheet_area = Decimal("0")
-    total_usable_area = Decimal("0")
-    total_placed_area = Decimal("0")
-    total_placements = 0
-    guillotine_stages_by_sheet: dict[str, int | None] = {}
-
-    for layout in solution.sheets:
-        inst_id = layout.sheet_instance_id
-        if inst_id in seen_sheet_instance_ids:
+        if len(solution.sheets) > MAX_SOLUTION_SHEETS:
             violations.append(
                 Violation(
                     code=ViolationCode.INVALID_CONTRACT,
-                    message=f"Duplicate sheet_instance_id {inst_id!r} in solution.",
-                    sheet_instance_id=inst_id,
+                    message=(
+                        f"Solution declares {len(solution.sheets)} sheet layouts, exceeding "
+                        f"domain maximum {MAX_SOLUTION_SHEETS}."
+                    ),
+                    details={
+                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                        "field": "solution.sheets",
+                        "count": len(solution.sheets),
+                        "max_count": MAX_SOLUTION_SHEETS,
+                    },
                 )
             )
-        seen_sheet_instance_ids.add(inst_id)
+            return ValidationReport(is_valid=False, violations=tuple(violations))
 
-        sheet = sheet_map.get(layout.sheet_id)
-        if sheet is None:
+        declared_placements = sum(len(layout.placements) for layout in solution.sheets)
+        if declared_placements > MAX_TOTAL_PLACEMENTS:
             violations.append(
                 Violation(
-                    code=ViolationCode.UNKNOWN_SHEET,
+                    code=ViolationCode.INVALID_CONTRACT,
                     message=(
-                        f"Sheet instance {inst_id!r} references unknown sheet_id "
-                        f"{layout.sheet_id!r}."
+                        f"Solution declares {declared_placements} placements, exceeding domain "
+                        f"maximum {MAX_TOTAL_PLACEMENTS}."
                     ),
-                    sheet_instance_id=inst_id,
+                    details={
+                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                        "field": "solution.placements",
+                        "count": declared_placements,
+                        "max_count": MAX_TOTAL_PLACEMENTS,
+                    },
                 )
             )
-            continue
+            return ValidationReport(is_valid=False, violations=tuple(violations))
 
-        sheet_usage_counts[sheet.sheet_id] += 1
-        total_sheet_area += sheet.gross_area_mm2
-        total_usable_area += sheet.usable_area_mm2
+        declared_cuts = sum(
+            len(layout.cuts) for layout in solution.sheets if layout.cuts is not None
+        )
+        if declared_cuts > MAX_TOTAL_CUTS:
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CUT,
+                    message=(
+                        f"Solution declares {declared_cuts} cuts, exceeding domain maximum "
+                        f"{MAX_TOTAL_CUTS}."
+                    ),
+                    details={
+                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                        "field": "solution.cuts",
+                        "count": declared_cuts,
+                        "max_count": MAX_TOTAL_CUTS,
+                    },
+                )
+            )
+            return ValidationReport(is_valid=False, violations=tuple(violations))
 
-        resolved: list[_ResolvedPlacement] = []
-        seen_placement_ids: set[str] = set()
-        sheet_has_overlap_or_kerf_error = False
+        sheet_map = problem.sheet_map()
+        part_map = problem.part_map()
 
-        for placement in layout.placements:
-            total_placements += 1
-            if placement.placement_id in seen_placement_ids:
+        sheet_usage_counts: Counter[str] = Counter()
+        placed_part_counts: Counter[str] = Counter()
+        seen_sheet_instance_ids: set[str] = set()
+
+        total_sheet_area = Decimal("0")
+        total_usable_area = Decimal("0")
+        total_placed_area = Decimal("0")
+        total_placements = 0
+        guillotine_stages_by_sheet: dict[str, int | None] = {}
+
+        for layout in solution.sheets:
+            inst_id = layout.sheet_instance_id
+            if inst_id in seen_sheet_instance_ids:
                 violations.append(
                     Violation(
                         code=ViolationCode.INVALID_CONTRACT,
-                        message=(
-                            f"Sheet {inst_id!r}: duplicate placement_id "
-                            f"{placement.placement_id!r}."
-                        ),
+                        message=f"Duplicate sheet_instance_id {inst_id!r} in solution.",
                         sheet_instance_id=inst_id,
-                        placement_ids=(placement.placement_id,),
                     )
                 )
-            seen_placement_ids.add(placement.placement_id)
+            seen_sheet_instance_ids.add(inst_id)
 
-            part = part_map.get(placement.part_id)
-            if part is None:
+            sheet = sheet_map.get(layout.sheet_id)
+            if sheet is None:
                 violations.append(
                     Violation(
-                        code=ViolationCode.UNKNOWN_PART,
+                        code=ViolationCode.UNKNOWN_SHEET,
                         message=(
-                            f"Sheet {inst_id!r}: placement {placement.placement_id!r} "
-                            f"references unknown part_id {placement.part_id!r}."
+                            f"Sheet instance {inst_id!r} references unknown sheet_id "
+                            f"{layout.sheet_id!r}."
                         ),
                         sheet_instance_id=inst_id,
-                        part_id=placement.part_id,
-                        placement_ids=(placement.placement_id,),
                     )
                 )
                 continue
 
-            placed_part_counts[part.part_id] += 1
-            total_placed_area += part.area_mm2
+            sheet_usage_counts[sheet.sheet_id] += 1
 
-            if placement.rotation_deg not in VALID_ROTATION_ANGLES:
-                violations.append(
-                    Violation(
-                        code=ViolationCode.INVALID_ROTATION_ANGLE,
-                        message=(
-                            f"Sheet {inst_id!r}: placement {placement.placement_id!r} has "
-                            f"unsupported rotation_deg={placement.rotation_deg}. "
-                            "Expected one of 0, 90, 180, 270."
-                        ),
-                        sheet_instance_id=inst_id,
-                        part_id=part.part_id,
-                        placement_ids=(placement.placement_id,),
-                        details={"rotation_deg": placement.rotation_deg},
-                    )
-                )
-                continue
+            sheet_width_mm = canonicalize_decimal(sheet.width_mm)
+            sheet_height_mm = canonicalize_decimal(sheet.height_mm)
+            sheet_kerf_mm = canonicalize_decimal(sheet.kerf_mm)
+            usable_x0 = sheet.usable_x0
+            usable_y0 = sheet.usable_y0
+            usable_x1 = sheet.usable_x1
+            usable_y1 = sheet.usable_y1
 
-            if not part.allow_rotation and placement.rotation_deg != 0:
-                violations.append(
-                    Violation(
-                        code=ViolationCode.ROTATION_FORBIDDEN,
-                        message=(
-                            f"Sheet {inst_id!r}: part {part.part_id!r} forbids rotation "
-                            f"but placement {placement.placement_id!r} uses "
-                            f"{placement.rotation_deg} deg."
-                        ),
-                        sheet_instance_id=inst_id,
-                        part_id=part.part_id,
-                        placement_ids=(placement.placement_id,),
-                        details={"rotation_deg": placement.rotation_deg},
-                    )
-                )
+            total_sheet_area += sheet.gross_area_mm2
+            total_usable_area += sheet.usable_area_mm2
 
-            eff_w, eff_h = _effective_dimensions(part, placement.rotation_deg)
-            eff_grain = _effective_grain(part.grain, placement.rotation_deg)
+            resolved: list[_ResolvedPlacement] = []
+            seen_placement_ids: set[str] = set()
+            sheet_has_overlap_or_kerf_error = False
 
-            if (
-                sheet.grain != Grain.NONE
-                and eff_grain != Grain.NONE
-                and eff_grain != sheet.grain
-            ):
-                violations.append(
-                    Violation(
-                        code=ViolationCode.GRAIN_MISMATCH,
-                        message=(
-                            f"Sheet {inst_id!r}: placement {placement.placement_id!r} has "
-                            f"effective grain {eff_grain.value!r}, incompatible with sheet "
-                            f"grain {sheet.grain.value!r}."
-                        ),
-                        sheet_instance_id=inst_id,
-                        part_id=part.part_id,
-                        placement_ids=(placement.placement_id,),
-                        details={
-                            "part_grain": part.grain.value,
-                            "rotation_deg": placement.rotation_deg,
-                            "effective_grain": eff_grain.value,
-                            "sheet_grain": sheet.grain.value,
-                        },
-                    )
-                )
-
-            x0 = placement.x_mm
-            y0 = placement.y_mm
-            x1 = x0 + eff_w
-            y1 = y0 + eff_h
-
-            # Physical sheet bounds vs usable trim borders
-            if x0 < 0 or y0 < 0 or x1 > sheet.width_mm or y1 > sheet.height_mm:
-                violations.append(
-                    Violation(
-                        code=ViolationCode.OUT_OF_BOUNDS,
-                        message=(
-                            f"Sheet {inst_id!r}: placement {placement.placement_id!r} "
-                            f"box [{format_decimal(x0)}, {format_decimal(y0)}, "
-                            f"{format_decimal(x1)}, {format_decimal(y1)}] mm exceeds "
-                            f"sheet bounds [0, 0, {format_decimal(sheet.width_mm)}, "
-                            f"{format_decimal(sheet.height_mm)}] mm."
-                        ),
-                        sheet_instance_id=inst_id,
-                        part_id=part.part_id,
-                        placement_ids=(placement.placement_id,),
-                        details={
-                            "placement_box_mm": [x0, y0, x1, y1],
-                            "sheet_box_mm": [
-                                Decimal("0"),
-                                Decimal("0"),
-                                sheet.width_mm,
-                                sheet.height_mm,
-                            ],
-                        },
-                    )
-                )
-            elif (
-                x0 < sheet.usable_x0
-                or y0 < sheet.usable_y0
-                or x1 > sheet.usable_x1
-                or y1 > sheet.usable_y1
-            ):
-                violations.append(
-                    Violation(
-                        code=ViolationCode.BORDER_VIOLATION,
-                        message=(
-                            f"Sheet {inst_id!r}: placement {placement.placement_id!r} "
-                            f"box [{format_decimal(x0)}, {format_decimal(y0)}, "
-                            f"{format_decimal(x1)}, {format_decimal(y1)}] mm violates "
-                            f"usable trim borders [{format_decimal(sheet.usable_x0)}, "
-                            f"{format_decimal(sheet.usable_y0)}, "
-                            f"{format_decimal(sheet.usable_x1)}, "
-                            f"{format_decimal(sheet.usable_y1)}] mm."
-                        ),
-                        sheet_instance_id=inst_id,
-                        part_id=part.part_id,
-                        placement_ids=(placement.placement_id,),
-                        details={
-                            "placement_box_mm": [x0, y0, x1, y1],
-                            "usable_box_mm": [
-                                sheet.usable_x0,
-                                sheet.usable_y0,
-                                sheet.usable_x1,
-                                sheet.usable_y1,
-                            ],
-                        },
-                    )
-                )
-
-            resolved.append(
-                _ResolvedPlacement(
-                    placement=placement,
-                    part=part,
-                    x0=x0,
-                    y0=y0,
-                    x1=x1,
-                    y1=y1,
-                    effective_grain=eff_grain,
-                )
-            )
-
-        # Pairwise overlap & kerf checks
-        for i in range(len(resolved)):
-            a = resolved[i]
-            for j in range(i + 1, len(resolved)):
-                b = resolved[j]
-                ov_x0 = max(a.x0, b.x0)
-                ov_x1 = min(a.x1, b.x1)
-                ov_y0 = max(a.y0, b.y0)
-                ov_y1 = min(a.y1, b.y1)
-                if ov_x0 < ov_x1 and ov_y0 < ov_y1:
-                    sheet_has_overlap_or_kerf_error = True
-                    ov_area = (ov_x1 - ov_x0) * (ov_y1 - ov_y0)
+            for placement in layout.placements:
+                total_placements += 1
+                if placement.placement_id in seen_placement_ids:
                     violations.append(
                         Violation(
-                            code=ViolationCode.OVERLAP,
+                            code=ViolationCode.INVALID_CONTRACT,
                             message=(
-                                f"Sheet {inst_id!r}: placements {a.placement.placement_id!r} "
-                                f"and {b.placement.placement_id!r} overlap by "
-                                f"{format_decimal(ov_area)} mm^2."
+                                f"Sheet {inst_id!r}: duplicate placement_id "
+                                f"{placement.placement_id!r}."
                             ),
                             sheet_instance_id=inst_id,
-                            placement_ids=(a.placement.placement_id, b.placement.placement_id),
-                            details={
-                                "overlap_box_mm": [ov_x0, ov_y0, ov_x1, ov_y1],
-                                "overlap_area_mm2": ov_area,
-                            },
+                            placement_ids=(placement.placement_id,),
+                        )
+                    )
+                seen_placement_ids.add(placement.placement_id)
+
+                part = part_map.get(placement.part_id)
+                if part is None:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.UNKNOWN_PART,
+                            message=(
+                                f"Sheet {inst_id!r}: placement {placement.placement_id!r} "
+                                f"references unknown part_id {placement.part_id!r}."
+                            ),
+                            sheet_instance_id=inst_id,
+                            part_id=placement.part_id,
+                            placement_ids=(placement.placement_id,),
                         )
                     )
                     continue
 
-                if sheet.kerf_mm > 0:
-                    gap_x = max(Decimal("0"), b.x0 - a.x1, a.x0 - b.x1)
-                    gap_y = max(Decimal("0"), b.y0 - a.y1, a.y0 - b.y1)
-                    l_inf_gap = max(gap_x, gap_y)
-                    if l_inf_gap < sheet.kerf_mm:
-                        sheet_has_overlap_or_kerf_error = True
+                placed_part_counts[part.part_id] += 1
+                total_placed_area += part.area_mm2
+
+                if (
+                    isinstance(placement.rotation_deg, bool)
+                    or not isinstance(placement.rotation_deg, int)
+                    or placement.rotation_deg not in VALID_ROTATION_ANGLES
+                ):
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_ROTATION_ANGLE,
+                            message=(
+                                f"Sheet {inst_id!r}: placement {placement.placement_id!r} has "
+                                f"unsupported rotation_deg={placement.rotation_deg}. "
+                                "Expected one of 0, 90, 180, 270."
+                            ),
+                            sheet_instance_id=inst_id,
+                            part_id=part.part_id,
+                            placement_ids=(placement.placement_id,),
+                            details={"rotation_deg": placement.rotation_deg},
+                        )
+                    )
+                    continue
+
+                x0, x_err = check_mm_domain(placement.x_mm)
+                y0, y_err = check_mm_domain(placement.y_mm)
+                if x_err is not None or y_err is not None or x0 is None or y0 is None:
+                    if x_err is not None:
                         violations.append(
                             Violation(
-                                code=ViolationCode.KERF_VIOLATION,
+                                code=ViolationCode.INVALID_CONTRACT,
                                 message=(
-                                    f"Sheet {inst_id!r}: placements "
-                                    f"{a.placement.placement_id!r} and "
-                                    f"{b.placement.placement_id!r} have separation "
-                                    f"{format_decimal(l_inf_gap)} mm < kerf "
-                                    f"{format_decimal(sheet.kerf_mm)} mm."
+                                    f"Sheet {inst_id!r}: placement {placement.placement_id!r} "
+                                    f"x_mm: {x_err}."
                                 ),
                                 sheet_instance_id=inst_id,
-                                placement_ids=(
-                                    a.placement.placement_id,
-                                    b.placement.placement_id,
-                                ),
-                                details={
-                                    "gap_x_mm": gap_x,
-                                    "gap_y_mm": gap_y,
-                                    "l_inf_gap_mm": l_inf_gap,
-                                    "kerf_mm": sheet.kerf_mm,
-                                },
+                                part_id=part.part_id,
+                                placement_ids=(placement.placement_id,),
+                                details=_length_domain_details("placement.x_mm"),
                             )
                         )
+                    if y_err is not None:
+                        violations.append(
+                            Violation(
+                                code=ViolationCode.INVALID_CONTRACT,
+                                message=(
+                                    f"Sheet {inst_id!r}: placement {placement.placement_id!r} "
+                                    f"y_mm: {y_err}."
+                                ),
+                                sheet_instance_id=inst_id,
+                                part_id=part.part_id,
+                                placement_ids=(placement.placement_id,),
+                                details=_length_domain_details("placement.y_mm"),
+                            )
+                        )
+                    continue
 
-        # Guillotine / explicit cut validation
-        if layout.cuts is not None:
-            guillotine_stages_by_sheet[inst_id] = _validate_explicit_cuts(
-                layout.cuts, resolved, sheet, inst_id, violations
-            )
-        elif sheet.guillotine_required and not sheet_has_overlap_or_kerf_error:
-            guillotine_stages_by_sheet[inst_id] = _check_implicit_guillotine(
-                resolved, sheet, inst_id, violations
-            )
-        else:
-            guillotine_stages_by_sheet[inst_id] = None
+                if not part.allow_rotation and placement.rotation_deg != 0:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.ROTATION_FORBIDDEN,
+                            message=(
+                                f"Sheet {inst_id!r}: part {part.part_id!r} forbids rotation "
+                                f"but placement {placement.placement_id!r} uses "
+                                f"{placement.rotation_deg} deg."
+                            ),
+                            sheet_instance_id=inst_id,
+                            part_id=part.part_id,
+                            placement_ids=(placement.placement_id,),
+                            details={"rotation_deg": placement.rotation_deg},
+                        )
+                    )
 
-    # Sheet stock quantity checks
-    for sheet in problem.sheets:
-        if sheet.quantity is not None:
-            used = sheet_usage_counts.get(sheet.sheet_id, 0)
-            if used > sheet.quantity:
-                violations.append(
-                    Violation(
-                        code=ViolationCode.SHEET_STOCK_EXCEEDED,
-                        message=(
-                            f"Sheet {sheet.sheet_id!r} used {used} time(s), "
-                            f"exceeding stock quantity {sheet.quantity}."
-                        ),
-                        details={
-                            "sheet_id": sheet.sheet_id,
-                            "used": used,
-                            "stock_quantity": sheet.quantity,
-                        },
+                eff_w, eff_h = _effective_dimensions(part, placement.rotation_deg)
+                eff_grain = _effective_grain(part.grain, placement.rotation_deg)
+
+                if (
+                    sheet.grain != Grain.NONE
+                    and eff_grain != Grain.NONE
+                    and eff_grain != sheet.grain
+                ):
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.GRAIN_MISMATCH,
+                            message=(
+                                f"Sheet {inst_id!r}: placement {placement.placement_id!r} has "
+                                f"effective grain {eff_grain.value!r}, incompatible with sheet "
+                                f"grain {sheet.grain.value!r}."
+                            ),
+                            sheet_instance_id=inst_id,
+                            part_id=part.part_id,
+                            placement_ids=(placement.placement_id,),
+                            details={
+                                "part_grain": part.grain.value,
+                                "rotation_deg": placement.rotation_deg,
+                                "effective_grain": eff_grain.value,
+                                "sheet_grain": sheet.grain.value,
+                            },
+                        )
+                    )
+
+                x1 = x0 + eff_w
+                y1 = y0 + eff_h
+
+                # Physical sheet bounds vs usable trim borders
+                if x0 < 0 or y0 < 0 or x1 > sheet_width_mm or y1 > sheet_height_mm:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.OUT_OF_BOUNDS,
+                            message=(
+                                f"Sheet {inst_id!r}: placement {placement.placement_id!r} "
+                                f"box [{format_decimal(x0)}, {format_decimal(y0)}, "
+                                f"{format_decimal(x1)}, {format_decimal(y1)}] mm exceeds "
+                                f"sheet bounds [0, 0, {format_decimal(sheet_width_mm)}, "
+                                f"{format_decimal(sheet_height_mm)}] mm."
+                            ),
+                            sheet_instance_id=inst_id,
+                            part_id=part.part_id,
+                            placement_ids=(placement.placement_id,),
+                            details={
+                                "placement_box_mm": [x0, y0, x1, y1],
+                                "sheet_box_mm": [
+                                    Decimal("0"),
+                                    Decimal("0"),
+                                    sheet_width_mm,
+                                    sheet_height_mm,
+                                ],
+                            },
+                        )
+                    )
+                elif (
+                    x0 < usable_x0
+                    or y0 < usable_y0
+                    or x1 > usable_x1
+                    or y1 > usable_y1
+                ):
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.BORDER_VIOLATION,
+                            message=(
+                                f"Sheet {inst_id!r}: placement {placement.placement_id!r} "
+                                f"box [{format_decimal(x0)}, {format_decimal(y0)}, "
+                                f"{format_decimal(x1)}, {format_decimal(y1)}] mm violates "
+                                f"usable trim borders [{format_decimal(usable_x0)}, "
+                                f"{format_decimal(usable_y0)}, "
+                                f"{format_decimal(usable_x1)}, "
+                                f"{format_decimal(usable_y1)}] mm."
+                            ),
+                            sheet_instance_id=inst_id,
+                            part_id=part.part_id,
+                            placement_ids=(placement.placement_id,),
+                            details={
+                                "placement_box_mm": [x0, y0, x1, y1],
+                                "usable_box_mm": [
+                                    usable_x0,
+                                    usable_y0,
+                                    usable_x1,
+                                    usable_y1,
+                                ],
+                            },
+                        )
+                    )
+
+                resolved.append(
+                    _ResolvedPlacement(
+                        placement=placement,
+                        part=part,
+                        x0=x0,
+                        y0=y0,
+                        x1=x1,
+                        y1=y1,
+                        effective_grain=eff_grain,
                     )
                 )
 
-    # Part demand reconciliation
-    for part in problem.parts:
-        placed = placed_part_counts.get(part.part_id, 0)
-        if placed < part.quantity:
-            violations.append(
-                Violation(
-                    code=ViolationCode.MISSING_PART,
-                    message=(
-                        f"Part {part.part_id!r}: placed {placed}, required {part.quantity}."
-                    ),
-                    part_id=part.part_id,
-                    details={"placed": placed, "required": part.quantity},
+            # Pairwise overlap & kerf checks
+            for i in range(len(resolved)):
+                a = resolved[i]
+                for j in range(i + 1, len(resolved)):
+                    b = resolved[j]
+                    ov_x0 = max(a.x0, b.x0)
+                    ov_x1 = min(a.x1, b.x1)
+                    ov_y0 = max(a.y0, b.y0)
+                    ov_y1 = min(a.y1, b.y1)
+                    if ov_x0 < ov_x1 and ov_y0 < ov_y1:
+                        sheet_has_overlap_or_kerf_error = True
+                        ov_area = canonicalize_decimal((ov_x1 - ov_x0) * (ov_y1 - ov_y0))
+                        violations.append(
+                            Violation(
+                                code=ViolationCode.OVERLAP,
+                                message=(
+                                    f"Sheet {inst_id!r}: placements {a.placement.placement_id!r} "
+                                    f"and {b.placement.placement_id!r} overlap by "
+                                    f"{format_decimal(ov_area)} mm^2."
+                                ),
+                                sheet_instance_id=inst_id,
+                                placement_ids=(a.placement.placement_id, b.placement.placement_id),
+                                details={
+                                    "overlap_box_mm": [ov_x0, ov_y0, ov_x1, ov_y1],
+                                    "overlap_area_mm2": ov_area,
+                                },
+                            )
+                        )
+                        continue
+
+                    if sheet_kerf_mm > 0:
+                        gap_x = canonicalize_decimal(max(Decimal("0"), b.x0 - a.x1, a.x0 - b.x1))
+                        gap_y = canonicalize_decimal(max(Decimal("0"), b.y0 - a.y1, a.y0 - b.y1))
+                        l_inf_gap = max(gap_x, gap_y)
+                        if l_inf_gap < sheet_kerf_mm:
+                            sheet_has_overlap_or_kerf_error = True
+                            violations.append(
+                                Violation(
+                                    code=ViolationCode.KERF_VIOLATION,
+                                    message=(
+                                        f"Sheet {inst_id!r}: placements "
+                                        f"{a.placement.placement_id!r} and "
+                                        f"{b.placement.placement_id!r} have separation "
+                                        f"{format_decimal(l_inf_gap)} mm < kerf "
+                                        f"{format_decimal(sheet_kerf_mm)} mm."
+                                    ),
+                                    sheet_instance_id=inst_id,
+                                    placement_ids=(
+                                        a.placement.placement_id,
+                                        b.placement.placement_id,
+                                    ),
+                                    details={
+                                        "gap_x_mm": gap_x,
+                                        "gap_y_mm": gap_y,
+                                        "l_inf_gap_mm": l_inf_gap,
+                                        "kerf_mm": sheet_kerf_mm,
+                                    },
+                                )
+                            )
+
+            # Guillotine / explicit cut validation
+            if layout.cuts is not None:
+                guillotine_stages_by_sheet[inst_id] = _validate_explicit_cuts(
+                    layout.cuts, resolved, sheet, inst_id, violations
                 )
-            )
-        elif placed > part.quantity:
-            violations.append(
-                Violation(
-                    code=ViolationCode.EXCESS_PART,
-                    message=(
-                        f"Part {part.part_id!r}: placed {placed}, required {part.quantity}."
-                    ),
-                    part_id=part.part_id,
-                    details={"placed": placed, "required": part.quantity},
+            elif sheet.guillotine_required and not sheet_has_overlap_or_kerf_error:
+                guillotine_stages_by_sheet[inst_id] = _check_implicit_guillotine(
+                    resolved, sheet, inst_id, violations
                 )
+            else:
+                guillotine_stages_by_sheet[inst_id] = None
+
+        # Sheet stock quantity checks
+        for sheet in problem.sheets:
+            if sheet.quantity is not None:
+                used = sheet_usage_counts.get(sheet.sheet_id, 0)
+                if used > sheet.quantity:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.SHEET_STOCK_EXCEEDED,
+                            message=(
+                                f"Sheet {sheet.sheet_id!r} used {used} time(s), "
+                                f"exceeding stock quantity {sheet.quantity}."
+                            ),
+                            details={
+                                "sheet_id": sheet.sheet_id,
+                                "used": used,
+                                "stock_quantity": sheet.quantity,
+                            },
+                        )
+                    )
+
+        # Part demand reconciliation
+        for part in problem.parts:
+            placed = placed_part_counts.get(part.part_id, 0)
+            if placed < part.quantity:
+                violations.append(
+                    Violation(
+                        code=ViolationCode.MISSING_PART,
+                        message=(
+                            f"Part {part.part_id!r}: placed {placed}, required {part.quantity}."
+                        ),
+                        part_id=part.part_id,
+                        details={"placed": placed, "required": part.quantity},
+                    )
+                )
+            elif placed > part.quantity:
+                violations.append(
+                    Violation(
+                        code=ViolationCode.EXCESS_PART,
+                        message=(
+                            f"Part {part.part_id!r}: placed {placed}, required {part.quantity}."
+                        ),
+                        part_id=part.part_id,
+                        details={"placed": placed, "required": part.quantity},
+                    )
+                )
+
+        # Exact area & waste calculations (zero rounding inside exact_geometry_context)
+        total_sheet_area = canonicalize_decimal(total_sheet_area)
+        total_usable_area = canonicalize_decimal(total_usable_area)
+        total_placed_area = canonicalize_decimal(total_placed_area)
+        gross_waste = canonicalize_decimal(total_sheet_area - total_placed_area)
+        usable_waste = canonicalize_decimal(total_usable_area - total_placed_area)
+
+        # Separate, isolated rounding policy strictly for ratio division metrics
+        with ratio_metrics_context():
+            gross_util = (
+                canonicalize_decimal(total_placed_area / total_sheet_area)
+                if total_sheet_area > 0
+                else Decimal("0")
+            )
+            usable_util = (
+                canonicalize_decimal(total_placed_area / total_usable_area)
+                if total_usable_area > 0
+                else Decimal("0")
+            )
+            gross_waste_ratio = (
+                canonicalize_decimal(Decimal("1") - gross_util)
+                if total_sheet_area > 0
+                else Decimal("0")
+            )
+            usable_waste_ratio = (
+                canonicalize_decimal(Decimal("1") - usable_util)
+                if total_usable_area > 0
+                else Decimal("0")
             )
 
-    gross_waste = total_sheet_area - total_placed_area
-    usable_waste = total_usable_area - total_placed_area
-    gross_util = (
-        (total_placed_area / total_sheet_area) if total_sheet_area > 0 else Decimal("0")
-    )
-    usable_util = (
-        (total_placed_area / total_usable_area) if total_usable_area > 0 else Decimal("0")
-    )
-    gross_waste_ratio = (
-        (Decimal("1") - gross_util) if total_sheet_area > 0 else Decimal("0")
-    )
-    usable_waste_ratio = (
-        (Decimal("1") - usable_util) if total_usable_area > 0 else Decimal("0")
-    )
+        metrics = LayoutMetrics(
+            sheets_used=len(solution.sheets),
+            placements_count=total_placements,
+            total_sheet_area_mm2=total_sheet_area,
+            total_usable_area_mm2=total_usable_area,
+            total_placed_part_area_mm2=total_placed_area,
+            gross_waste_area_mm2=gross_waste,
+            usable_waste_area_mm2=usable_waste,
+            gross_utilization_ratio=gross_util,
+            usable_utilization_ratio=usable_util,
+            gross_waste_ratio=gross_waste_ratio,
+            usable_waste_ratio=usable_waste_ratio,
+            guillotine_stages_by_sheet=guillotine_stages_by_sheet,
+        )
 
-    metrics = LayoutMetrics(
-        sheets_used=len(solution.sheets),
-        placements_count=total_placements,
-        total_sheet_area_mm2=total_sheet_area,
-        total_usable_area_mm2=total_usable_area,
-        total_placed_part_area_mm2=total_placed_area,
-        gross_waste_area_mm2=gross_waste,
-        usable_waste_area_mm2=usable_waste,
-        gross_utilization_ratio=gross_util,
-        usable_utilization_ratio=usable_util,
-        gross_waste_ratio=gross_waste_ratio,
-        usable_waste_ratio=usable_waste_ratio,
-        guillotine_stages_by_sheet=guillotine_stages_by_sheet,
-    )
-
-    return ValidationReport(
-        is_valid=(len(violations) == 0),
-        violations=tuple(violations),
-        metrics=metrics,
-    )
+        return ValidationReport(
+            is_valid=(len(violations) == 0),
+            violations=tuple(violations),
+            metrics=metrics,
+        )
 
 
 def validate_payload(problem_raw: Any, solution_raw: Any) -> ValidationReport:

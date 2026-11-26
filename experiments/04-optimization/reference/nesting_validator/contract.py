@@ -2,7 +2,8 @@
 
 This module defines the local provisional contract (0.1.0-provisional) for
 Experiment 04 (issue #15). All physical dimensions are canonicalized to
-millimeters (`mm`) using exact `decimal.Decimal` arithmetic.
+millimeters (`mm`) under an explicit, bounded exact `decimal.Decimal`
+arithmetic policy isolated from Python's ambient `decimal.getcontext()`.
 """
 
 from __future__ import annotations
@@ -10,13 +11,102 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import (
+    Clamped,
+    Context,
+    Decimal,
+    DivisionByZero,
+    Inexact,
+    InvalidOperation,
+    Overflow,
+    ROUND_HALF_EVEN,
+    Rounded,
+    Subnormal,
+    Underflow,
+    localcontext,
+)
 from enum import Enum
 from pathlib import Path
 from typing import Any
 
 PROVISIONAL_CONTRACT_VERSION = "0.1.0-provisional"
 PROVISIONAL_FORMAT_STATUS = "PROVISIONAL_LOCAL_ONLY"
+
+# Bounded exact arithmetic domain policy (REV15).
+# All canonical mm coordinates, dimensions, kerfs, trims, and cut positions must satisfy:
+#   |value_mm| <= MAX_LENGTH_MM (10^9 mm = 1,000 km)
+#   fractional decimal places in mm <= MAX_SCALE_MM (32, exact multiples of 10^-32 mm)
+MAX_LENGTH_MM = Decimal("1000000000")
+_NEG_MAX_LENGTH_MM = Decimal("-1000000000")
+_MAX_LENGTH_MM_INT = 1_000_000_000
+_MAX_RAW_ADJ_EXP = 9  # Every UNIT_TO_MM factor >= 1, so adj_exp > 9 => |val_mm| >= 10^10 > MAX_LENGTH_MM
+MAX_SCALE_MM = 32
+_MAX_RAW_FRACTIONAL_DIGITS = MAX_SCALE_MM + 3  # Largest unit factor shift is 10^3 (m -> mm)
+MAX_NUMERIC_STRING_LENGTH = 512
+
+MAX_SHEET_SPECS = 100_000
+MAX_PART_SPECS = 100_000
+MAX_ITEM_QUANTITY = 1_000_000
+MAX_GUILLOTINE_STAGES = 1_000_000
+MAX_SOLUTION_SHEETS = 100_000
+MAX_TOTAL_PLACEMENTS = 1_000_000
+MAX_TOTAL_CUTS = 1_000_000
+
+# Precision sufficiency proof for EXACT_GEOMETRY_CONTEXT:
+# 1. Pre-filtered unit conversion (|v| < 10^10, frac <= 35, factor in {1, 10, 1000, 25.4}):
+#    <= 45 + 3 = 48 significant digits.
+# 2. Canonical mm linear geometry (x + w, width - left - right, gap_x, cut + kerf):
+#    |x| <= 3*10^9 (<= 10 integer digits), scale <= 32 => <= 42 significant digits.
+# 3. Single-rectangle areas (w * h, usable_w * usable_h, overlap_area):
+#    |A| <= 9*10^18 (<= 19 integer digits), scale <= 64 => <= 83 significant digits.
+# 4. Aggregate areas (sum of <= MAX_PART_SPECS=10^5 specs * MAX_ITEM_QUANTITY=10^6 * 9*10^18):
+#    |sum| <= 9*10^29 (<= 30 integer digits), scale <= 64 => <= 94 significant digits.
+# 5. Exponents across all operations stay within [-64, +30] << [-999999, +999999].
+# Setting prec=120 provides >= 26 digits of headroom above the 94-digit worst case, and
+# trapping Inexact/Rounded/Overflow/Underflow/Subnormal/Clamped forbids silent rounding.
+EXACT_GEOMETRY_PRECISION = 120
+EXACT_GEOMETRY_CONTEXT = Context(
+    prec=EXACT_GEOMETRY_PRECISION,
+    rounding=ROUND_HALF_EVEN,
+    Emin=-999999,
+    Emax=999999,
+    traps=[
+        InvalidOperation,
+        DivisionByZero,
+        Overflow,
+        Underflow,
+        Subnormal,
+        Inexact,
+        Rounded,
+        Clamped,
+    ],
+)
+
+# Separate, isolated rounding policy strictly for non-terminating ratio division metrics.
+# Never used in geometric predicates or exact mm^2 area/waste calculations.
+RATIO_METRICS_PRECISION = 28
+RATIO_METRICS_ROUNDING = ROUND_HALF_EVEN
+RATIO_METRICS_CONTEXT = Context(
+    prec=RATIO_METRICS_PRECISION,
+    rounding=RATIO_METRICS_ROUNDING,
+    Emin=-999999,
+    Emax=999999,
+    traps=[
+        InvalidOperation,
+        DivisionByZero,
+        Overflow,
+    ],
+)
+
+
+def exact_geometry_context():
+    """Return an isolated `localcontext` for zero-rounding exact geometry arithmetic."""
+    return localcontext(EXACT_GEOMETRY_CONTEXT)
+
+
+def ratio_metrics_context():
+    """Return an isolated `localcontext` for rounded ratio division metrics only."""
+    return localcontext(RATIO_METRICS_CONTEXT)
 
 
 class Unit(str, Enum):
@@ -80,16 +170,90 @@ class ViolationCode(str, Enum):
     INVALID_CUT = "INVALID_CUT"
 
 
+def _inspect_decimal(value: Decimal) -> tuple[Decimal, int, int] | None:
+    """Canonicalize a finite Decimal via `as_tuple()` without consulting ambient context.
+
+    Returns `(canonical_decimal, adj_exp, frac_digits)`, or `None` if non-finite.
+    For zero, returns `(Decimal("0"), 0, 0)`.
+    """
+    if not value.is_finite():
+        return None
+    sign, digits, exp = value.as_tuple()
+    n = len(digits)
+    first_nz = 0
+    while first_nz < n and digits[first_nz] == 0:
+        first_nz += 1
+    if first_nz == n:
+        return Decimal("0"), 0, 0
+    last_nz = n - 1
+    while last_nz > first_nz and digits[last_nz] == 0:
+        last_nz -= 1
+    sig_digits = digits[first_nz : last_nz + 1]
+    eff_exp = exp + (n - 1 - last_nz)
+    adj_exp = eff_exp + len(sig_digits) - 1
+    frac_digits = -eff_exp if eff_exp < 0 else 0
+    canonical = Decimal((sign, sig_digits, eff_exp))
+    return canonical, adj_exp, frac_digits
+
+
+def canonicalize_decimal(value: Decimal) -> Decimal:
+    """Return an exact canonical Decimal (no trailing zeros, -0 -> 0) independent of context."""
+    inspected = _inspect_decimal(value)
+    if inspected is None:
+        return value
+    return inspected[0]
+
+
+def check_mm_domain(value: Any) -> tuple[Decimal | None, str | None]:
+    """Validate that `value` is a finite Decimal within the canonical mm domain."""
+    if not isinstance(value, Decimal):
+        return None, f"expected Decimal, got {type(value).__name__}"
+    inspected = _inspect_decimal(value)
+    if inspected is None:
+        return None, "non-finite numeric value"
+    canonical, adj_exp, frac_digits = inspected
+    if frac_digits > MAX_SCALE_MM:
+        return (
+            None,
+            f"fractional precision ({frac_digits} digits) exceeds canonical maximum "
+            f"{MAX_SCALE_MM} digits in mm",
+        )
+    if adj_exp > _MAX_RAW_ADJ_EXP:
+        return (
+            None,
+            f"magnitude (10^{adj_exp} mm) exceeds canonical maximum "
+            f"{format_decimal(MAX_LENGTH_MM)} mm",
+        )
+    if canonical > MAX_LENGTH_MM or canonical < _NEG_MAX_LENGTH_MM:
+        return (
+            None,
+            f"magnitude exceeds canonical maximum {format_decimal(MAX_LENGTH_MM)} mm",
+        )
+    return canonical, None
+
+
 def format_decimal(value: Decimal) -> str:
-    """Format a finite Decimal cleanly without scientific notation."""
+    """Format a finite Decimal cleanly without scientific notation or ambient-context rounding."""
     if not value.is_finite():
         return str(value)
-    if value == 0:
+    inspected = _inspect_decimal(value)
+    if inspected is None:
+        return str(value)
+    canonical, _adj_exp, _frac_digits = inspected
+    sign, digits, exp = canonical.as_tuple()
+    if len(digits) == 1 and digits[0] == 0:
         return "0"
-    normalized = value.normalize()
-    if normalized == normalized.to_integral_value():
-        return str(int(normalized))
-    return format(normalized, "f")
+    if exp > 1000 or exp < -1000:
+        return str(canonical)
+    sig = "".join(str(d) for d in digits)
+    prefix = "-" if sign else ""
+    if exp >= 0:
+        return prefix + sig + ("0" * exp)
+    shift = -exp
+    if len(sig) > shift:
+        split = len(sig) - shift
+        return prefix + sig[:split] + "." + sig[split:]
+    return prefix + "0." + ("0" * (shift - len(sig))) + sig
 
 
 def _serialize_detail_value(value: Any) -> Any:
@@ -166,35 +330,41 @@ class SheetSpec:
 
     @property
     def usable_x0(self) -> Decimal:
-        return self.trim_mm.left
+        return canonicalize_decimal(self.trim_mm.left)
 
     @property
     def usable_y0(self) -> Decimal:
-        return self.trim_mm.bottom
+        return canonicalize_decimal(self.trim_mm.bottom)
 
     @property
     def usable_x1(self) -> Decimal:
-        return self.width_mm - self.trim_mm.right
+        with exact_geometry_context():
+            return canonicalize_decimal(self.width_mm) - canonicalize_decimal(self.trim_mm.right)
 
     @property
     def usable_y1(self) -> Decimal:
-        return self.height_mm - self.trim_mm.top
+        with exact_geometry_context():
+            return canonicalize_decimal(self.height_mm) - canonicalize_decimal(self.trim_mm.top)
 
     @property
     def usable_width_mm(self) -> Decimal:
-        return self.usable_x1 - self.usable_x0
+        with exact_geometry_context():
+            return self.usable_x1 - self.usable_x0
 
     @property
     def usable_height_mm(self) -> Decimal:
-        return self.usable_y1 - self.usable_y0
+        with exact_geometry_context():
+            return self.usable_y1 - self.usable_y0
 
     @property
     def gross_area_mm2(self) -> Decimal:
-        return self.width_mm * self.height_mm
+        with exact_geometry_context():
+            return canonicalize_decimal(self.width_mm) * canonicalize_decimal(self.height_mm)
 
     @property
     def usable_area_mm2(self) -> Decimal:
-        return self.usable_width_mm * self.usable_height_mm
+        with exact_geometry_context():
+            return self.usable_width_mm * self.usable_height_mm
 
 
 @dataclass(frozen=True)
@@ -210,7 +380,8 @@ class PartSpec:
 
     @property
     def area_mm2(self) -> Decimal:
-        return self.width_mm * self.height_mm
+        with exact_geometry_context():
+            return canonicalize_decimal(self.width_mm) * canonicalize_decimal(self.height_mm)
 
 
 @dataclass(frozen=True)
@@ -273,9 +444,63 @@ class SolutionSpec:
     solution_id: str = "unnamed"
 
 
+def _domain_violation_details(field_name: str, unit: Unit | None = None) -> dict[str, Any]:
+    details: dict[str, Any] = {
+        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+        "field": field_name,
+        "max_magnitude_mm": MAX_LENGTH_MM,
+        "max_fractional_digits_mm": MAX_SCALE_MM,
+    }
+    if unit is not None:
+        details["unit"] = unit.value
+    return details
+
+
+def _convert_to_mm_checked(value: Decimal, unit: Unit) -> tuple[Decimal | None, str | None]:
+    """Convert a Decimal from `unit` to canonical mm with pre- and post-domain checks."""
+    if not isinstance(value, Decimal):
+        return None, f"expected Decimal, got {type(value).__name__}"
+    inspected = _inspect_decimal(value)
+    if inspected is None:
+        return None, "non-finite numeric value"
+    canonical, adj_exp, frac_digits = inspected
+    if canonical == 0:
+        return Decimal("0"), None
+    if adj_exp > _MAX_RAW_ADJ_EXP:
+        return (
+            None,
+            f"input magnitude (10^{adj_exp} {unit.value}) exceeds canonical domain maximum "
+            f"{format_decimal(MAX_LENGTH_MM)} mm",
+        )
+    if frac_digits > _MAX_RAW_FRACTIONAL_DIGITS:
+        return (
+            None,
+            f"input fractional precision ({frac_digits} digits in {unit.value}) exceeds "
+            f"canonical domain maximum {MAX_SCALE_MM} digits in mm",
+        )
+    with exact_geometry_context():
+        converted = canonical * UNIT_TO_MM[unit]
+    return check_mm_domain(converted)
+
+
 def to_mm(value: Decimal, unit: Unit) -> Decimal:
-    """Convert an exact Decimal length from `unit` to canonical mm."""
-    return value * UNIT_TO_MM[unit]
+    """Convert an exact Decimal length from `unit` to canonical mm within the bounded domain.
+
+    Isolated from ambient `decimal.getcontext()`; raises `ContractValidationError`
+    (a `ValueError`) if `value` is non-finite or outside the supported exact domain.
+    """
+    converted, err = _convert_to_mm_checked(value, unit)
+    if err is not None or converted is None:
+        raise ContractValidationError(
+            [
+                Violation(
+                    code=ViolationCode.INVALID_DIMENSIONS,
+                    message=f"to_mm({unit.value}): {err}.",
+                    details=_domain_violation_details("to_mm", unit=unit),
+                )
+            ]
+        )
+    return converted
 
 
 def load_json_exact(path: str | Path) -> Any:
@@ -345,12 +570,14 @@ def _parse_decimal(
     field_name: str,
     violations: list[Violation],
     code: ViolationCode = ViolationCode.INVALID_CONTRACT,
+    sheet_instance_id: str | None = None,
 ) -> Decimal | None:
     if isinstance(raw_value, bool) or raw_value is None:
         violations.append(
             Violation(
                 code=code,
                 message=f"{field_name}: expected finite numeric value, got {raw_value!r}.",
+                sheet_instance_id=sheet_instance_id,
             )
         )
         return None
@@ -358,6 +585,19 @@ def _parse_decimal(
         if isinstance(raw_value, Decimal):
             val = raw_value
         elif isinstance(raw_value, int):
+            if raw_value > _MAX_LENGTH_MM_INT or raw_value < -_MAX_LENGTH_MM_INT:
+                violations.append(
+                    Violation(
+                        code=code,
+                        message=(
+                            f"{field_name}: integer magnitude exceeds canonical domain maximum "
+                            f"{format_decimal(MAX_LENGTH_MM)} mm."
+                        ),
+                        sheet_instance_id=sheet_instance_id,
+                        details=_domain_violation_details(field_name),
+                    )
+                )
+                return None
             val = Decimal(raw_value)
         elif isinstance(raw_value, float):
             if not math.isfinite(raw_value):
@@ -367,14 +607,29 @@ def _parse_decimal(
             stripped = raw_value.strip()
             if not stripped:
                 raise InvalidOperation("empty numeric string")
+            if len(stripped) > MAX_NUMERIC_STRING_LENGTH:
+                violations.append(
+                    Violation(
+                        code=code,
+                        message=(
+                            f"{field_name}: numeric literal length ({len(stripped)}) exceeds "
+                            f"maximum {MAX_NUMERIC_STRING_LENGTH} characters."
+                        ),
+                        sheet_instance_id=sheet_instance_id,
+                        details=_domain_violation_details(field_name),
+                    )
+                )
+                return None
             val = Decimal(stripped)
         else:
             raise InvalidOperation("unsupported type")
-    except (InvalidOperation, ValueError):
+    except (ArithmeticError, ValueError):
+        # ArithmeticError covers every decimal.DecimalException signal (fail closed, no crash).
         violations.append(
             Violation(
                 code=code,
                 message=f"{field_name}: invalid numeric value {raw_value!r}.",
+                sheet_instance_id=sheet_instance_id,
             )
         )
         return None
@@ -383,10 +638,42 @@ def _parse_decimal(
             Violation(
                 code=code,
                 message=f"{field_name}: non-finite numeric value {raw_value!r}.",
+                sheet_instance_id=sheet_instance_id,
             )
         )
         return None
     return val
+
+
+def _parse_length_mm(
+    raw_value: Any,
+    unit: Unit,
+    field_name: str,
+    violations: list[Violation],
+    code: ViolationCode = ViolationCode.INVALID_CONTRACT,
+    sheet_instance_id: str | None = None,
+) -> Decimal | None:
+    val = _parse_decimal(
+        raw_value,
+        field_name,
+        violations,
+        code=code,
+        sheet_instance_id=sheet_instance_id,
+    )
+    if val is None:
+        return None
+    val_mm, err = _convert_to_mm_checked(val, unit)
+    if err is not None or val_mm is None:
+        violations.append(
+            Violation(
+                code=code,
+                message=f"{field_name}: {err}.",
+                sheet_instance_id=sheet_instance_id,
+                details=_domain_violation_details(field_name, unit=unit),
+            )
+        )
+        return None
+    return val_mm
 
 
 def _parse_int(
@@ -394,27 +681,72 @@ def _parse_int(
     field_name: str,
     violations: list[Violation],
     code: ViolationCode = ViolationCode.INVALID_CONTRACT,
+    max_value: int | None = None,
+    sheet_instance_id: str | None = None,
 ) -> int | None:
     if isinstance(raw_value, bool) or raw_value is None:
         violations.append(
             Violation(
                 code=code,
                 message=f"{field_name}: expected integer, got {raw_value!r}.",
+                sheet_instance_id=sheet_instance_id,
             )
         )
         return None
+    parsed: int | None = None
     if isinstance(raw_value, int):
-        return raw_value
-    if isinstance(raw_value, Decimal):
-        if raw_value.is_finite() and raw_value == raw_value.to_integral_value():
-            return int(raw_value)
-    violations.append(
-        Violation(
-            code=code,
-            message=f"{field_name}: expected integer, got {raw_value!r}.",
+        parsed = raw_value
+    elif isinstance(raw_value, Decimal):
+        inspected = _inspect_decimal(raw_value)
+        if inspected is not None:
+            canonical, adj_exp, frac_digits = inspected
+            if frac_digits == 0:
+                if adj_exp > 18:
+                    details: dict[str, Any] = {
+                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                        "field": field_name,
+                    }
+                    if max_value is not None:
+                        details["max_value"] = max_value
+                    violations.append(
+                        Violation(
+                            code=code,
+                            message=(
+                                f"{field_name}: integer magnitude (10^{adj_exp}) exceeds "
+                                "supported arithmetic domain."
+                            ),
+                            sheet_instance_id=sheet_instance_id,
+                            details=details,
+                        )
+                    )
+                    return None
+                with exact_geometry_context():
+                    parsed = int(canonical)
+    if parsed is None:
+        violations.append(
+            Violation(
+                code=code,
+                message=f"{field_name}: expected integer, got {raw_value!r}.",
+                sheet_instance_id=sheet_instance_id,
+            )
         )
-    )
-    return None
+        return None
+    if max_value is not None and parsed > max_value:
+        violations.append(
+            Violation(
+                code=code,
+                message=f"{field_name}: integer value {parsed} exceeds domain maximum {max_value}.",
+                sheet_instance_id=sheet_instance_id,
+                details={
+                    "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                    "field": field_name,
+                    "value": parsed,
+                    "max_value": max_value,
+                },
+            )
+        )
+        return None
+    return parsed
 
 
 def _parse_bool(
@@ -471,13 +803,14 @@ def _parse_trim(
     sides: dict[str, Decimal] = {}
     for side in ("left", "right", "top", "bottom"):
         raw_side = raw_trim.get(side, Decimal("0"))
-        val = _parse_decimal(
+        val_mm = _parse_length_mm(
             raw_side,
+            unit,
             f"{context}.trim.{side}",
             violations,
             code=ViolationCode.INVALID_DIMENSIONS,
         )
-        sides[side] = to_mm(val, unit) if val is not None else Decimal("0")
+        sides[side] = val_mm if val_mm is not None else Decimal("0")
     return TrimBorders(
         left=sides["left"],
         right=sides["right"],
@@ -487,198 +820,264 @@ def _parse_trim(
 
 
 def parse_problem(raw: Any) -> ProblemSpec:
-    """Parse a raw dictionary into a canonical `ProblemSpec` (mm)."""
-    violations: list[Violation] = []
-    if not isinstance(raw, dict):
-        raise ContractValidationError(
-            [
-                Violation(
-                    code=ViolationCode.INVALID_CONTRACT,
-                    message="problem: expected JSON object.",
-                )
-            ]
-        )
-
-    unit = _parse_unit(raw.get("unit"), "problem", violations)
-    problem_id = raw.get("problem_id", "unnamed")
-    if not isinstance(problem_id, str) or not problem_id.strip():
-        violations.append(
-            Violation(
-                code=ViolationCode.INVALID_CONTRACT,
-                message="problem.problem_id: expected non-empty string.",
+    """Parse a raw dictionary into a canonical `ProblemSpec` (mm) in an isolated context."""
+    with exact_geometry_context():
+        violations: list[Violation] = []
+        if not isinstance(raw, dict):
+            raise ContractValidationError(
+                [
+                    Violation(
+                        code=ViolationCode.INVALID_CONTRACT,
+                        message="problem: expected JSON object.",
+                    )
+                ]
             )
-        )
-        problem_id = "unnamed"
 
-    raw_sheets = raw.get("sheets")
-    raw_parts = raw.get("parts")
-    if not isinstance(raw_sheets, list) or not raw_sheets:
-        violations.append(
-            Violation(
-                code=ViolationCode.INVALID_CONTRACT,
-                message="problem.sheets: expected non-empty list of sheets.",
-            )
-        )
-        raw_sheets = []
-    if not isinstance(raw_parts, list) or not raw_parts:
-        violations.append(
-            Violation(
-                code=ViolationCode.INVALID_CONTRACT,
-                message="problem.parts: expected non-empty list of parts.",
-            )
-        )
-        raw_parts = []
-
-    if unit is None:
-        raise ContractValidationError(violations)
-
-    sheets: list[SheetSpec] = []
-    seen_sheet_ids: set[str] = set()
-    for idx, item in enumerate(raw_sheets):
-        ctx = f"problem.sheets[{idx}]"
-        if not isinstance(item, dict):
+        unit = _parse_unit(raw.get("unit"), "problem", violations)
+        problem_id = raw.get("problem_id", "unnamed")
+        if not isinstance(problem_id, str) or not problem_id.strip():
             violations.append(
                 Violation(
                     code=ViolationCode.INVALID_CONTRACT,
-                    message=f"{ctx}: expected object.",
+                    message="problem.problem_id: expected non-empty string.",
                 )
             )
-            continue
-        sheet_id = _parse_non_empty_str(item.get("sheet_id"), f"{ctx}.sheet_id", violations)
-        if sheet_id is not None:
-            if sheet_id in seen_sheet_ids:
+            problem_id = "unnamed"
+
+        raw_sheets = raw.get("sheets")
+        raw_parts = raw.get("parts")
+        if not isinstance(raw_sheets, list) or not raw_sheets:
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message="problem.sheets: expected non-empty list of sheets.",
+                )
+            )
+            raw_sheets = []
+        elif len(raw_sheets) > MAX_SHEET_SPECS:
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message=(
+                        f"problem.sheets: count {len(raw_sheets)} exceeds domain maximum "
+                        f"{MAX_SHEET_SPECS}."
+                    ),
+                    details={
+                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                        "field": "problem.sheets",
+                        "count": len(raw_sheets),
+                        "max_count": MAX_SHEET_SPECS,
+                    },
+                )
+            )
+            raw_sheets = []
+
+        if not isinstance(raw_parts, list) or not raw_parts:
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message="problem.parts: expected non-empty list of parts.",
+                )
+            )
+            raw_parts = []
+        elif len(raw_parts) > MAX_PART_SPECS:
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message=(
+                        f"problem.parts: count {len(raw_parts)} exceeds domain maximum "
+                        f"{MAX_PART_SPECS}."
+                    ),
+                    details={
+                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                        "field": "problem.parts",
+                        "count": len(raw_parts),
+                        "max_count": MAX_PART_SPECS,
+                    },
+                )
+            )
+            raw_parts = []
+
+        if unit is None:
+            raise ContractValidationError(violations)
+
+        sheets: list[SheetSpec] = []
+        seen_sheet_ids: set[str] = set()
+        for idx, item in enumerate(raw_sheets):
+            ctx = f"problem.sheets[{idx}]"
+            if not isinstance(item, dict):
                 violations.append(
                     Violation(
                         code=ViolationCode.INVALID_CONTRACT,
-                        message=f"{ctx}.sheet_id: duplicate sheet_id {sheet_id!r}.",
+                        message=f"{ctx}: expected object.",
                     )
                 )
-            seen_sheet_ids.add(sheet_id)
+                continue
+            sheet_id = _parse_non_empty_str(item.get("sheet_id"), f"{ctx}.sheet_id", violations)
+            if sheet_id is not None:
+                if sheet_id in seen_sheet_ids:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_CONTRACT,
+                            message=f"{ctx}.sheet_id: duplicate sheet_id {sheet_id!r}.",
+                        )
+                    )
+                seen_sheet_ids.add(sheet_id)
 
-        sheet_unit = unit
-        if "unit" in item and item["unit"] is not None:
-            parsed_su = _parse_unit(item["unit"], ctx, violations)
-            if parsed_su is not None:
-                sheet_unit = parsed_su
+            sheet_unit = unit
+            if "unit" in item and item["unit"] is not None:
+                parsed_su = _parse_unit(item["unit"], ctx, violations)
+                if parsed_su is not None:
+                    sheet_unit = parsed_su
 
-        width = _parse_decimal(
-            item.get("width"), f"{ctx}.width", violations, code=ViolationCode.INVALID_DIMENSIONS
-        )
-        height = _parse_decimal(
-            item.get("height"), f"{ctx}.height", violations, code=ViolationCode.INVALID_DIMENSIONS
-        )
-        kerf = _parse_decimal(
-            item.get("kerf", Decimal("0")),
-            f"{ctx}.kerf",
-            violations,
-            code=ViolationCode.INVALID_DIMENSIONS,
-        )
-        trim = _parse_trim(item.get("trim"), sheet_unit, ctx, violations)
-        grain = _parse_grain(item.get("grain", "none"), ctx, violations)
-        guillotine_required = _parse_bool(
-            item.get("guillotine_required"), f"{ctx}.guillotine_required", True, violations
-        )
-
-        max_stages: int | None = None
-        if "max_guillotine_stages" in item and item["max_guillotine_stages"] is not None:
-            max_stages = _parse_int(
-                item["max_guillotine_stages"],
-                f"{ctx}.max_guillotine_stages",
+            width_mm = _parse_length_mm(
+                item.get("width"),
+                sheet_unit,
+                f"{ctx}.width",
                 violations,
                 code=ViolationCode.INVALID_DIMENSIONS,
             )
+            height_mm = _parse_length_mm(
+                item.get("height"),
+                sheet_unit,
+                f"{ctx}.height",
+                violations,
+                code=ViolationCode.INVALID_DIMENSIONS,
+            )
+            kerf_mm = _parse_length_mm(
+                item.get("kerf", Decimal("0")),
+                sheet_unit,
+                f"{ctx}.kerf",
+                violations,
+                code=ViolationCode.INVALID_DIMENSIONS,
+            )
+            trim = _parse_trim(item.get("trim"), sheet_unit, ctx, violations)
+            grain = _parse_grain(item.get("grain", "none"), ctx, violations)
+            guillotine_required = _parse_bool(
+                item.get("guillotine_required"), f"{ctx}.guillotine_required", True, violations
+            )
 
-        quantity: int | None = None
-        if "quantity" in item and item["quantity"] is not None:
+            max_stages: int | None = None
+            if "max_guillotine_stages" in item and item["max_guillotine_stages"] is not None:
+                max_stages = _parse_int(
+                    item["max_guillotine_stages"],
+                    f"{ctx}.max_guillotine_stages",
+                    violations,
+                    code=ViolationCode.INVALID_DIMENSIONS,
+                    max_value=MAX_GUILLOTINE_STAGES,
+                )
+
+            quantity: int | None = None
+            if "quantity" in item and item["quantity"] is not None:
+                quantity = _parse_int(
+                    item["quantity"],
+                    f"{ctx}.quantity",
+                    violations,
+                    code=ViolationCode.INVALID_DIMENSIONS,
+                    max_value=MAX_ITEM_QUANTITY,
+                )
+
+            if (
+                sheet_id is not None
+                and width_mm is not None
+                and height_mm is not None
+                and kerf_mm is not None
+            ):
+                sheets.append(
+                    SheetSpec(
+                        sheet_id=sheet_id,
+                        width_mm=width_mm,
+                        height_mm=height_mm,
+                        grain=grain,
+                        kerf_mm=kerf_mm,
+                        trim_mm=trim,
+                        guillotine_required=guillotine_required,
+                        max_guillotine_stages=max_stages,
+                        quantity=quantity,
+                    )
+                )
+
+        parts: list[PartSpec] = []
+        seen_part_ids: set[str] = set()
+        for idx, item in enumerate(raw_parts):
+            ctx = f"problem.parts[{idx}]"
+            if not isinstance(item, dict):
+                violations.append(
+                    Violation(
+                        code=ViolationCode.INVALID_CONTRACT,
+                        message=f"{ctx}: expected object.",
+                    )
+                )
+                continue
+            part_id = _parse_non_empty_str(item.get("part_id"), f"{ctx}.part_id", violations)
+            if part_id is not None:
+                if part_id in seen_part_ids:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_CONTRACT,
+                            message=f"{ctx}.part_id: duplicate part_id {part_id!r}.",
+                        )
+                    )
+                seen_part_ids.add(part_id)
+
+            part_unit = unit
+            if "unit" in item and item["unit"] is not None:
+                parsed_pu = _parse_unit(item["unit"], ctx, violations)
+                if parsed_pu is not None:
+                    part_unit = parsed_pu
+
+            width_mm = _parse_length_mm(
+                item.get("width"),
+                part_unit,
+                f"{ctx}.width",
+                violations,
+                code=ViolationCode.INVALID_DIMENSIONS,
+            )
+            height_mm = _parse_length_mm(
+                item.get("height"),
+                part_unit,
+                f"{ctx}.height",
+                violations,
+                code=ViolationCode.INVALID_DIMENSIONS,
+            )
             quantity = _parse_int(
-                item["quantity"],
+                item.get("quantity", 1),
                 f"{ctx}.quantity",
                 violations,
                 code=ViolationCode.INVALID_DIMENSIONS,
+                max_value=MAX_ITEM_QUANTITY,
             )
+            allow_rotation = _parse_bool(
+                item.get("allow_rotation"), f"{ctx}.allow_rotation", True, violations
+            )
+            grain = _parse_grain(item.get("grain", "none"), ctx, violations)
 
-        if sheet_id is not None and width is not None and height is not None and kerf is not None:
-            sheets.append(
-                SheetSpec(
-                    sheet_id=sheet_id,
-                    width_mm=to_mm(width, sheet_unit),
-                    height_mm=to_mm(height, sheet_unit),
-                    grain=grain,
-                    kerf_mm=to_mm(kerf, sheet_unit),
-                    trim_mm=trim,
-                    guillotine_required=guillotine_required,
-                    max_guillotine_stages=max_stages,
-                    quantity=quantity,
-                )
-            )
-
-    parts: list[PartSpec] = []
-    seen_part_ids: set[str] = set()
-    for idx, item in enumerate(raw_parts):
-        ctx = f"problem.parts[{idx}]"
-        if not isinstance(item, dict):
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_CONTRACT,
-                    message=f"{ctx}: expected object.",
-                )
-            )
-            continue
-        part_id = _parse_non_empty_str(item.get("part_id"), f"{ctx}.part_id", violations)
-        if part_id is not None:
-            if part_id in seen_part_ids:
-                violations.append(
-                    Violation(
-                        code=ViolationCode.INVALID_CONTRACT,
-                        message=f"{ctx}.part_id: duplicate part_id {part_id!r}.",
+            if (
+                part_id is not None
+                and width_mm is not None
+                and height_mm is not None
+                and quantity is not None
+            ):
+                parts.append(
+                    PartSpec(
+                        part_id=part_id,
+                        width_mm=width_mm,
+                        height_mm=height_mm,
+                        quantity=quantity,
+                        allow_rotation=allow_rotation,
+                        grain=grain,
                     )
                 )
-            seen_part_ids.add(part_id)
 
-        part_unit = unit
-        if "unit" in item and item["unit"] is not None:
-            parsed_pu = _parse_unit(item["unit"], ctx, violations)
-            if parsed_pu is not None:
-                part_unit = parsed_pu
+        if violations:
+            raise ContractValidationError(violations)
 
-        width = _parse_decimal(
-            item.get("width"), f"{ctx}.width", violations, code=ViolationCode.INVALID_DIMENSIONS
+        return ProblemSpec(
+            unit=unit,
+            sheets=tuple(sheets),
+            parts=tuple(parts),
+            problem_id=problem_id.strip(),
         )
-        height = _parse_decimal(
-            item.get("height"), f"{ctx}.height", violations, code=ViolationCode.INVALID_DIMENSIONS
-        )
-        quantity = _parse_int(
-            item.get("quantity", 1),
-            f"{ctx}.quantity",
-            violations,
-            code=ViolationCode.INVALID_DIMENSIONS,
-        )
-        allow_rotation = _parse_bool(
-            item.get("allow_rotation"), f"{ctx}.allow_rotation", True, violations
-        )
-        grain = _parse_grain(item.get("grain", "none"), ctx, violations)
-
-        if part_id is not None and width is not None and height is not None and quantity is not None:
-            parts.append(
-                PartSpec(
-                    part_id=part_id,
-                    width_mm=to_mm(width, part_unit),
-                    height_mm=to_mm(height, part_unit),
-                    quantity=quantity,
-                    allow_rotation=allow_rotation,
-                    grain=grain,
-                )
-            )
-
-    if violations:
-        raise ContractValidationError(violations)
-
-    return ProblemSpec(
-        unit=unit,
-        sheets=tuple(sheets),
-        parts=tuple(parts),
-        problem_id=problem_id.strip(),
-    )
 
 
 def _parse_cut(
@@ -725,13 +1124,15 @@ def _parse_cut(
         )
         return None
 
-    position = _parse_decimal(
+    position_mm = _parse_length_mm(
         raw_cut.get("position"),
+        unit,
         f"{context}.position",
         violations,
         code=ViolationCode.INVALID_CUT,
+        sheet_instance_id=sheet_instance_id,
     )
-    if position is None:
+    if position_mm is None:
         return None
 
     panel_box_mm: tuple[Decimal, Decimal, Decimal, Decimal] | None = None
@@ -748,15 +1149,17 @@ def _parse_cut(
             return None
         coords: list[Decimal] = []
         for c_idx, c_val in enumerate(raw_box):
-            parsed_c = _parse_decimal(
+            parsed_c_mm = _parse_length_mm(
                 c_val,
+                unit,
                 f"{context}.panel_box[{c_idx}]",
                 violations,
                 code=ViolationCode.INVALID_CUT,
+                sheet_instance_id=sheet_instance_id,
             )
-            if parsed_c is None:
+            if parsed_c_mm is None:
                 return None
-            coords.append(to_mm(parsed_c, unit))
+            coords.append(parsed_c_mm)
         panel_box_mm = (coords[0], coords[1], coords[2], coords[3])
 
     cut_id = raw_cut.get("cut_id")
@@ -772,204 +1175,273 @@ def _parse_cut(
 
     return GuillotineCut(
         orientation=orientation,
-        position_mm=to_mm(position, unit),
+        position_mm=position_mm,
         panel_box_mm=panel_box_mm,
         cut_id=cut_id.strip() if isinstance(cut_id, str) else None,
     )
 
 
 def parse_solution(raw: Any) -> SolutionSpec:
-    """Parse a raw dictionary into a canonical `SolutionSpec` (mm)."""
-    violations: list[Violation] = []
-    if not isinstance(raw, dict):
-        raise ContractValidationError(
-            [
-                Violation(
-                    code=ViolationCode.INVALID_CONTRACT,
-                    message="solution: expected JSON object.",
-                )
-            ]
-        )
-
-    unit = _parse_unit(raw.get("unit"), "solution", violations)
-    solution_id = raw.get("solution_id", "unnamed")
-    if not isinstance(solution_id, str) or not solution_id.strip():
-        violations.append(
-            Violation(
-                code=ViolationCode.INVALID_CONTRACT,
-                message="solution.solution_id: expected non-empty string.",
-            )
-        )
-        solution_id = "unnamed"
-
-    raw_sheets = raw.get("sheets")
-    if not isinstance(raw_sheets, list):
-        violations.append(
-            Violation(
-                code=ViolationCode.INVALID_CONTRACT,
-                message="solution.sheets: expected list of sheet layouts.",
-            )
-        )
-        raw_sheets = []
-
-    if unit is None:
-        raise ContractValidationError(violations)
-
-    sheet_layouts: list[SheetLayout] = []
-    seen_instance_ids: set[str] = set()
-    for s_idx, item in enumerate(raw_sheets):
-        ctx = f"solution.sheets[{s_idx}]"
-        if not isinstance(item, dict):
-            violations.append(
-                Violation(
-                    code=ViolationCode.INVALID_CONTRACT,
-                    message=f"{ctx}: expected object.",
-                )
-            )
-            continue
-
-        instance_id = _parse_non_empty_str(
-            item.get("sheet_instance_id", f"sheet_{s_idx + 1}"),
-            f"{ctx}.sheet_instance_id",
-            violations,
-        )
-        if instance_id is not None:
-            if instance_id in seen_instance_ids:
-                violations.append(
+    """Parse a raw dictionary into a canonical `SolutionSpec` (mm) in an isolated context."""
+    with exact_geometry_context():
+        violations: list[Violation] = []
+        if not isinstance(raw, dict):
+            raise ContractValidationError(
+                [
                     Violation(
                         code=ViolationCode.INVALID_CONTRACT,
-                        message=f"{ctx}.sheet_instance_id: duplicate id {instance_id!r}.",
+                        message="solution: expected JSON object.",
                     )
-                )
-            seen_instance_ids.add(instance_id)
+                ]
+            )
 
-        sheet_id = _parse_non_empty_str(item.get("sheet_id"), f"{ctx}.sheet_id", violations)
-
-        layout_unit = unit
-        if "unit" in item and item["unit"] is not None:
-            parsed_lu = _parse_unit(item["unit"], ctx, violations)
-            if parsed_lu is not None:
-                layout_unit = parsed_lu
-
-        raw_placements = item.get("placements")
-        if not isinstance(raw_placements, list):
+        unit = _parse_unit(raw.get("unit"), "solution", violations)
+        solution_id = raw.get("solution_id", "unnamed")
+        if not isinstance(solution_id, str) or not solution_id.strip():
             violations.append(
                 Violation(
                     code=ViolationCode.INVALID_CONTRACT,
-                    message=f"{ctx}.placements: expected list.",
-                    sheet_instance_id=instance_id,
+                    message="solution.solution_id: expected non-empty string.",
                 )
             )
-            raw_placements = []
+            solution_id = "unnamed"
 
-        placements: list[Placement] = []
-        seen_placement_ids: set[str] = set()
-        for p_idx, p_item in enumerate(raw_placements):
-            p_ctx = f"{ctx}.placements[{p_idx}]"
-            if not isinstance(p_item, dict):
+        raw_sheets = raw.get("sheets")
+        if not isinstance(raw_sheets, list):
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message="solution.sheets: expected list of sheet layouts.",
+                )
+            )
+            raw_sheets = []
+        elif len(raw_sheets) > MAX_SOLUTION_SHEETS:
+            violations.append(
+                Violation(
+                    code=ViolationCode.INVALID_CONTRACT,
+                    message=(
+                        f"solution.sheets: count {len(raw_sheets)} exceeds domain maximum "
+                        f"{MAX_SOLUTION_SHEETS}."
+                    ),
+                    details={
+                        "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                        "field": "solution.sheets",
+                        "count": len(raw_sheets),
+                        "max_count": MAX_SOLUTION_SHEETS,
+                    },
+                )
+            )
+            raw_sheets = []
+
+        if unit is None:
+            raise ContractValidationError(violations)
+
+        sheet_layouts: list[SheetLayout] = []
+        seen_instance_ids: set[str] = set()
+        total_placements = 0
+        total_cuts = 0
+        for s_idx, item in enumerate(raw_sheets):
+            ctx = f"solution.sheets[{s_idx}]"
+            if not isinstance(item, dict):
                 violations.append(
                     Violation(
                         code=ViolationCode.INVALID_CONTRACT,
-                        message=f"{p_ctx}: expected object.",
-                        sheet_instance_id=instance_id,
+                        message=f"{ctx}: expected object.",
                     )
                 )
                 continue
-            placement_id = _parse_non_empty_str(
-                p_item.get("placement_id", f"{instance_id or f'sheet_{s_idx + 1}'}_p{p_idx + 1}"),
-                f"{p_ctx}.placement_id",
+
+            instance_id = _parse_non_empty_str(
+                item.get("sheet_instance_id", f"sheet_{s_idx + 1}"),
+                f"{ctx}.sheet_instance_id",
                 violations,
             )
-            if placement_id is not None:
-                if placement_id in seen_placement_ids:
+            if instance_id is not None:
+                if instance_id in seen_instance_ids:
                     violations.append(
                         Violation(
                             code=ViolationCode.INVALID_CONTRACT,
-                            message=f"{p_ctx}.placement_id: duplicate id {placement_id!r}.",
-                            sheet_instance_id=instance_id,
+                            message=f"{ctx}.sheet_instance_id: duplicate id {instance_id!r}.",
                         )
                     )
-                seen_placement_ids.add(placement_id)
+                seen_instance_ids.add(instance_id)
 
-            part_id = _parse_non_empty_str(
-                p_item.get("part_id"), f"{p_ctx}.part_id", violations
-            )
-            x_val = _parse_decimal(p_item.get("x"), f"{p_ctx}.x", violations)
-            y_val = _parse_decimal(p_item.get("y"), f"{p_ctx}.y", violations)
+            sheet_id = _parse_non_empty_str(item.get("sheet_id"), f"{ctx}.sheet_id", violations)
 
-            rotation_deg: int | None
-            if "rotation_deg" in p_item and p_item["rotation_deg"] is not None:
-                rotation_deg = _parse_int(
-                    p_item["rotation_deg"],
-                    f"{p_ctx}.rotation_deg",
-                    violations,
-                    code=ViolationCode.INVALID_ROTATION_ANGLE,
-                )
-            elif "rotated" in p_item and p_item["rotated"] is not None:
-                rotated_flag = _parse_bool(
-                    p_item["rotated"], f"{p_ctx}.rotated", False, violations
-                )
-                rotation_deg = 90 if rotated_flag else 0
-            else:
-                rotation_deg = 0
+            layout_unit = unit
+            if "unit" in item and item["unit"] is not None:
+                parsed_lu = _parse_unit(item["unit"], ctx, violations)
+                if parsed_lu is not None:
+                    layout_unit = parsed_lu
 
-            if (
-                placement_id is not None
-                and part_id is not None
-                and x_val is not None
-                and y_val is not None
-                and rotation_deg is not None
-            ):
-                placements.append(
-                    Placement(
-                        placement_id=placement_id,
-                        part_id=part_id,
-                        x_mm=to_mm(x_val, layout_unit),
-                        y_mm=to_mm(y_val, layout_unit),
-                        rotation_deg=rotation_deg,
-                    )
-                )
-
-        cuts: tuple[GuillotineCut, ...] | None = None
-        if "cuts" in item and item["cuts"] is not None:
-            raw_cuts = item["cuts"]
-            if not isinstance(raw_cuts, list):
+            raw_placements = item.get("placements")
+            if not isinstance(raw_placements, list):
                 violations.append(
                     Violation(
-                        code=ViolationCode.INVALID_CUT,
-                        message=f"{ctx}.cuts: expected list of cut objects.",
+                        code=ViolationCode.INVALID_CONTRACT,
+                        message=f"{ctx}.placements: expected list.",
                         sheet_instance_id=instance_id,
                     )
                 )
-            else:
-                parsed_cuts: list[GuillotineCut] = []
-                for c_idx, c_item in enumerate(raw_cuts):
-                    parsed_cut = _parse_cut(
-                        c_item,
-                        layout_unit,
-                        f"{ctx}.cuts[{c_idx}]",
-                        instance_id or f"sheet_{s_idx + 1}",
-                        violations,
+                raw_placements = []
+            elif total_placements + len(raw_placements) > MAX_TOTAL_PLACEMENTS:
+                violations.append(
+                    Violation(
+                        code=ViolationCode.INVALID_CONTRACT,
+                        message=(
+                            f"{ctx}.placements: total placement count exceeds domain maximum "
+                            f"{MAX_TOTAL_PLACEMENTS}."
+                        ),
+                        sheet_instance_id=instance_id,
+                        details={
+                            "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                            "field": f"{ctx}.placements",
+                            "max_total_placements": MAX_TOTAL_PLACEMENTS,
+                        },
                     )
-                    if parsed_cut is not None:
-                        parsed_cuts.append(parsed_cut)
-                cuts = tuple(parsed_cuts)
-
-        if instance_id is not None and sheet_id is not None:
-            sheet_layouts.append(
-                SheetLayout(
-                    sheet_instance_id=instance_id,
-                    sheet_id=sheet_id,
-                    placements=tuple(placements),
-                    cuts=cuts,
                 )
-            )
+                raw_placements = []
+            else:
+                total_placements += len(raw_placements)
 
-    if violations:
-        raise ContractValidationError(violations)
+            placements: list[Placement] = []
+            seen_placement_ids: set[str] = set()
+            for p_idx, p_item in enumerate(raw_placements):
+                p_ctx = f"{ctx}.placements[{p_idx}]"
+                if not isinstance(p_item, dict):
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_CONTRACT,
+                            message=f"{p_ctx}: expected object.",
+                            sheet_instance_id=instance_id,
+                        )
+                    )
+                    continue
+                placement_id = _parse_non_empty_str(
+                    p_item.get("placement_id", f"{instance_id or f'sheet_{s_idx + 1}'}_p{p_idx + 1}"),
+                    f"{p_ctx}.placement_id",
+                    violations,
+                )
+                if placement_id is not None:
+                    if placement_id in seen_placement_ids:
+                        violations.append(
+                            Violation(
+                                code=ViolationCode.INVALID_CONTRACT,
+                                message=f"{p_ctx}.placement_id: duplicate id {placement_id!r}.",
+                                sheet_instance_id=instance_id,
+                            )
+                        )
+                    seen_placement_ids.add(placement_id)
 
-    return SolutionSpec(
-        unit=unit,
-        sheets=tuple(sheet_layouts),
-        solution_id=solution_id.strip(),
-    )
+                part_id = _parse_non_empty_str(
+                    p_item.get("part_id"), f"{p_ctx}.part_id", violations
+                )
+                x_mm = _parse_length_mm(
+                    p_item.get("x"),
+                    layout_unit,
+                    f"{p_ctx}.x",
+                    violations,
+                    sheet_instance_id=instance_id,
+                )
+                y_mm = _parse_length_mm(
+                    p_item.get("y"),
+                    layout_unit,
+                    f"{p_ctx}.y",
+                    violations,
+                    sheet_instance_id=instance_id,
+                )
+
+                rotation_deg: int | None
+                if "rotation_deg" in p_item and p_item["rotation_deg"] is not None:
+                    rotation_deg = _parse_int(
+                        p_item["rotation_deg"],
+                        f"{p_ctx}.rotation_deg",
+                        violations,
+                        code=ViolationCode.INVALID_ROTATION_ANGLE,
+                        sheet_instance_id=instance_id,
+                    )
+                elif "rotated" in p_item and p_item["rotated"] is not None:
+                    rotated_flag = _parse_bool(
+                        p_item["rotated"], f"{p_ctx}.rotated", False, violations
+                    )
+                    rotation_deg = 90 if rotated_flag else 0
+                else:
+                    rotation_deg = 0
+
+                if (
+                    placement_id is not None
+                    and part_id is not None
+                    and x_mm is not None
+                    and y_mm is not None
+                    and rotation_deg is not None
+                ):
+                    placements.append(
+                        Placement(
+                            placement_id=placement_id,
+                            part_id=part_id,
+                            x_mm=x_mm,
+                            y_mm=y_mm,
+                            rotation_deg=rotation_deg,
+                        )
+                    )
+
+            cuts: tuple[GuillotineCut, ...] | None = None
+            if "cuts" in item and item["cuts"] is not None:
+                raw_cuts = item["cuts"]
+                if not isinstance(raw_cuts, list):
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_CUT,
+                            message=f"{ctx}.cuts: expected list of cut objects.",
+                            sheet_instance_id=instance_id,
+                        )
+                    )
+                elif total_cuts + len(raw_cuts) > MAX_TOTAL_CUTS:
+                    violations.append(
+                        Violation(
+                            code=ViolationCode.INVALID_CUT,
+                            message=(
+                                f"{ctx}.cuts: total cut count exceeds domain maximum "
+                                f"{MAX_TOTAL_CUTS}."
+                            ),
+                            sheet_instance_id=instance_id,
+                            details={
+                                "reason": "OUT_OF_ARITHMETIC_DOMAIN",
+                                "field": f"{ctx}.cuts",
+                                "max_total_cuts": MAX_TOTAL_CUTS,
+                            },
+                        )
+                    )
+                else:
+                    total_cuts += len(raw_cuts)
+                    parsed_cuts: list[GuillotineCut] = []
+                    for c_idx, c_item in enumerate(raw_cuts):
+                        parsed_cut = _parse_cut(
+                            c_item,
+                            layout_unit,
+                            f"{ctx}.cuts[{c_idx}]",
+                            instance_id or f"sheet_{s_idx + 1}",
+                            violations,
+                        )
+                        if parsed_cut is not None:
+                            parsed_cuts.append(parsed_cut)
+                    cuts = tuple(parsed_cuts)
+
+            if instance_id is not None and sheet_id is not None:
+                sheet_layouts.append(
+                    SheetLayout(
+                        sheet_instance_id=instance_id,
+                        sheet_id=sheet_id,
+                        placements=tuple(placements),
+                        cuts=cuts,
+                    )
+                )
+
+        if violations:
+            raise ContractValidationError(violations)
+
+        return SolutionSpec(
+            unit=unit,
+            sheets=tuple(sheet_layouts),
+            solution_id=solution_id.strip(),
+        )

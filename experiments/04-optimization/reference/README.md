@@ -28,7 +28,47 @@ This package implements a **solver-independent, exact-arithmetic (`decimal.Decim
 - Origin `(0, 0)` is the **bottom-left** corner of the raw sheet; `x` runs along `width` (`[0, width]`), `y` runs along `height` (`[0, height]`).
 - Usable panel region after edge trim: `[trim.left, width - trim.right] x [trim.bottom, height - trim.top]`.
 - Internal kerf applies between parts and along internal guillotine cuts (a cut at `position` removes blade band `[position, position + kerf]`).
-- All numeric inputs are parsed into exact `decimal.Decimal` (no binary floating-point epsilon heuristics).
+- All numeric inputs are parsed into exact `decimal.Decimal` (no binary floating-point epsilon heuristics) under the bounded exact arithmetic policy below.
+
+## Bounded Exact Arithmetic Policy & Context Isolation
+
+To eliminate silent geometric rounding, ambient `decimal.getcontext()` dependence, and unhandled `decimal.Overflow` crashes (REV15-01 through REV15-05), the validator enforces an explicit bounded exact arithmetic policy defined in `nesting_validator/contract.py`:
+
+### 1. Accepted Operational Domain (Canonical `mm` & Counts)
+
+- **Canonical length magnitude**: $|v_{\text{mm}}| \le \text{MAX\_LENGTH\_MM} = 10^9\text{ mm}$ ($1{,}000\text{ km}$) after exact unit conversion (`mm`: $\times 1$, `cm`: $\times 10$, `m`: $\times 1000$, `in`: $\times 25.4$).
+- **Canonical fractional scale**: at most $\text{MAX\_SCALE\_MM} = 32$ fractional decimal digits in canonical `mm` (i.e., exact integer multiples of $10^{-32}\text{ mm}$; trailing zeros are canonicalized via `Decimal.as_tuple()` without touching ambient context).
+- **Numeric literal length**: $\text{MAX\_NUMERIC\_STRING\_LENGTH} = 512$ characters.
+- **Cardinality & quantity caps**:
+  - `MAX_SHEET_SPECS = 100_000`, `MAX_PART_SPECS = 100_000`
+  - `MAX_ITEM_QUANTITY = 1_000_000`, `MAX_GUILLOTINE_STAGES = 1_000_000`
+  - `MAX_SOLUTION_SHEETS = 100_000`, `MAX_TOTAL_PLACEMENTS = 1_000_000`, `MAX_TOTAL_CUTS = 1_000_000`
+- **Out-of-domain rejection**: Any input violating finiteness, magnitude, fractional scale, literal length, or count bounds is rejected before arithmetic with a structured `Violation` (`INVALID_DIMENSIONS`, `INVALID_CONTRACT`, or `INVALID_CUT`, with `details["reason"] == "OUT_OF_ARITHMETIC_DOMAIN"`). Extreme finite values such as `1e999999` never trigger unhandled `decimal.Overflow` or `decimal.Underflow`.
+
+### 2. Precision Sufficiency Proof (`EXACT_GEOMETRY_PRECISION = 120`)
+
+Every accepted operation is performed inside an isolated `localcontext(EXACT_GEOMETRY_CONTEXT)` with `prec = 120`, `Emin = -999999`, `Emax = 999999`, and **all rounding/range signals trapped** (`InvalidOperation`, `DivisionByZero`, `Overflow`, `Underflow`, `Subnormal`, `Inexact`, `Rounded`, `Clamped`). Worst-case significant-digit span across the entire accepted domain:
+
+1. **Pre-filtered unit conversion (`to_mm`)**: pre-filter rejects `adj_exp > 9` (guaranteed $|v_{\text{mm}}| \ge 10^{10} > 10^9$ since every unit factor $\ge 1$) and `frac_digits > 35` (guaranteed $> 32$ fractional digits in `mm` since max unit shift is $10^3$). Remaining values have $\le 45$ digits; multiplying by `UNIT_TO_MM[unit]` ($\le 3$ significant digits, `254`) yields $\le 48$ digits.
+2. **Linear geometry** (`x0 + eff_w`, `width - right - left`, `b.x0 - a.x1`, `cut.position + kerf`, implicit guillotine projections): $|x| \le 3 \cdot 10^9$ ($\le 10$ integer digits) and scale $\le 32$ fractional digits $\implies \le \mathbf{42}$ significant digits.
+3. **Single-rectangle & overlap areas** (`width * height`, `usable_w * usable_h`, `(ov_x1 - ov_x0) * (ov_y1 - ov_y0)`): $|A| \le 9 \cdot 10^{18}$ ($\le 19$ integer digits) and scale $\le 2 \times 32 = 64$ fractional digits $\implies \le \mathbf{83}$ significant digits.
+4. **Aggregate area sums** (`check_problem_necessary_conditions` and `LayoutMetrics`): at most $10^5$ specs $\times\ 10^6$ quantity $\times\ 9 \cdot 10^{18}\text{ mm}^2 = 9 \cdot 10^{29}\text{ mm}^2$ ($\le 30$ integer digits) with scale $\le 64$ fractional digits $\implies \le 30 + 64 = \mathbf{94}$ significant digits.
+5. **Exponent envelope**: all intermediate exponents lie in $[-64, +30] \subset [-999999, +999999]$.
+
+Because $94 \le 120$ (26 digits of headroom) and `Inexact`/`Rounded` are trapped, **no silent geometric rounding can occur anywhere in parsing, unit conversion, bounds, trim, overlap, kerf, guillotine checks, explicit cuts, or exact `mm^2` area calculations**. Formatting (`format_decimal`) and canonicalization (`canonicalize_decimal`) operate purely on `Decimal.as_tuple()`, so ambient `decimal.getcontext()` precision, rounding mode, and traps neither alter verdicts nor get mutated.
+
+### 3. Separated Ratio Metrics Rounding Policy
+
+Non-terminating ratio divisions (`gross_utilization_ratio`, `usable_utilization_ratio`, `gross_waste_ratio`, `usable_waste_ratio`) execute inside a separate isolated `localcontext(RATIO_METRICS_CONTEXT)` with `RATIO_METRICS_PRECISION = 28` significant digits and `RATIO_METRICS_ROUNDING = ROUND_HALF_EVEN` (with `Inexact`/`Rounded` traps disabled and `InvalidOperation`/`DivisionByZero`/`Overflow` trapped). This policy applies **strictly to the four ratio fields**; all geometric validity verdicts and exact `*_mm2` area/waste fields never round.
+
+### 4. Entry Points & Fail-Closed Semantics
+
+The domain bounds above are **provisional oracle limits** chosen so that exactness is provable; they are not manufacturing tolerances, machine capabilities, or fabrication authorization.
+
+- **JSON / dict entry points** (`load_json_exact`, `parse_problem`, `parse_solution`, `validate_payload`, `validate_fixture_dict`, `validate_fixture_file`, CLI): JSON floats are parsed directly as `Decimal` (`parse_float=Decimal`); numeric strings are parsed exactly; Python `float` values passed through the dict API are interpreted via their shortest `repr` (`Decimal(str(x))`). Any `decimal` signal raised while constructing a literal is reported as a structured violation, never an unhandled exception. Malformed JSON (or integer literals beyond Python's integer-string conversion limit) makes `load_json_exact` raise before validation, so no verdict is produced (fail closed).
+- **Direct dataclass entry points** (`validate_problem_spec`, `check_problem_necessary_conditions`, `validate_solution`, `to_mm`): every length is re-checked with `check_mm_domain` (must be a `Decimal` inside the domain; `int`/`float` are rejected), counts/quantities must be non-`bool` integers within caps, `grain` must be a `Grain` member, `guillotine_required`/`allow_rotation` must be `bool`, `trim_mm` must be `TrimBorders`, `rotation_deg` must be a non-`bool` `int` in `{0, 90, 180, 270}`, and explicit cut `orientation` must be a `CutOrientation` member (plain strings are not silently reinterpreted).
+- **Invalid problems fail closed**: if `validate_problem_spec` reports any violation, `validate_solution` returns only those problem violations with empty metrics and does not evaluate the solution. Demand (`MISSING_PART`/`EXCESS_PART`), stock, geometric, and metric results derived from an invalid instance would be spurious secondary diagnostics. `check_problem_necessary_conditions` likewise returns problem violations before any area arithmetic.
+- **Derived `SheetSpec`/`PartSpec` properties** (`usable_*`, `gross_area_mm2`, `area_mm2`) evaluate under `EXACT_GEOMETRY_CONTEXT`; on an out-of-domain dataclass accessed directly (bypassing the validators) they raise the trapped `decimal` signal instead of returning a rounded value.
 
 ## Directory Layout
 
@@ -48,6 +88,7 @@ experiments/04-optimization/reference/
   tests/
     test_validator.py
     test_fixtures.py
+    test_rev15_exact_arithmetic.py
 ```
 
 ## Reproducible Local Commands (CPU-only, stdlib-only)
@@ -75,8 +116,8 @@ The following limitations are intentionally documented so downstream solvers (#1
 1. **Provisional local contract only (`0.1.0-provisional`)**: No cross-experiment interoperable manifest or JSON Schema file is published here prior to contracts #3/#5. Unknown optional keys in JSON objects (e.g., extra metadata fields or typos in optional keys inside `trim`) are silently ignored rather than rejected as strict schema errors.
 2. **Rectangles & orthogonal rotations only**: Only axis-aligned 2D rectangles with discrete rotations `{0, 90, 180, 270}` are supported. Non-rectangular polygons, circular cutouts, curved CNC toolpaths, and arbitrary angles are out of scope.
 3. **Separation-only explicit cuts (non-exact / free-trim semantics)**: Explicit cut-plan validation (`_validate_explicit_cuts`) verifies that every cut spans an active sub-panel edge-to-edge without slicing placed parts and that every resulting leaf sub-panel contains at most one placement. It does **not** require final waste-trimming ("head/tail") cuts to reduce a single-part leaf panel down to the exact bounding box of that part; therefore, observed stage counts measure part-separation stages rather than exact-dimension panel-saw finishing stages.
-4. **No complete infeasibility prover**: Because the validator is strictly solver-independent, `check_problem_necessary_conditions` checks necessary-only conditions (single-part fit under trim/rotation/grain and gross usable stock area vs. total part area). Geometrically impossible instances whose area and single-part checks pass (`impossible_01`, `impossible_02`, `impossible_06`) intentionally return `[]` from `check_problem_necessary_conditions`; proving infeasibility in general is NP-hard and belongs to exact solvers (#16).
-5. **Global `decimal.Context` precision on division metrics**: All geometric comparisons (bounds, trim, overlap, kerf, guillotine cuts) use exact addition/subtraction/multiplication with zero rounding, so validity verdicts are independent of floating-point epsilon. However, ratio fields in `LayoutMetrics` (`gross_utilization_ratio`, `usable_utilization_ratio`, `gross_waste_ratio`, `usable_waste_ratio`) divide `Decimal` values under Python's active `decimal.getcontext()` precision (default 28 significant digits) rather than an isolated `localcontext`.
+4. **No complete infeasibility prover**: Because the validator is strictly solver-independent, `check_problem_necessary_conditions` checks necessary-only conditions (single-part fit under trim/rotation/grain and gross usable stock area vs. total part area). Geometrically impossible instances whose area and single-part checks pass (`impossible_01`, `impossible_02`, `impossible_06`) intentionally return `[]` from `check_problem_necessary_conditions`; proving infeasibility in general is NP-hard and belongs to exact solvers (#16). Independent mathematical impossibility proofs for all six `impossible_*.json` fixtures are documented in [fixtures/README.md](fixtures/README.md#independent-mathematical-impossibility-proofs).
+5. **Bounded exact domain & separated ratio rounding**: Geometric validation, unit conversion, formatting, and `mm^2` area calculations are strictly exact (zero rounding) and isolated from ambient `decimal.getcontext()` within the declared domain (`|v| <= 10^9 mm`, scale `<= 32` decimal places in `mm`, and explicit count caps); inputs outside this domain are rejected with structured `OUT_OF_ARITHMETIC_DOMAIN` violations. Only the four ratio division fields in `LayoutMetrics` (`gross_utilization_ratio`, `usable_utilization_ratio`, `gross_waste_ratio`, `usable_waste_ratio`) round under the separate isolated `RATIO_METRICS_CONTEXT` (`prec=28`, `ROUND_HALF_EVEN`).
 6. **Suppressing secondary implicit guillotine errors on overlap/kerf failure**: When a sheet has `OVERLAP` or `KERF_VIOLATION` and `cuts` is omitted, implicit guillotine checking is skipped on that sheet (setting `guillotine_stages_by_sheet[inst_id] = None`) to avoid redundant secondary `GUILLOTINE_VIOLATION` noise.
 7. **Uniform per-sheet kerf and no CNC tool-radius / lead-in modeling**: Kerf is modeled as a uniform orthogonal scalar per sheet (`kerf_mm`) using $L_\infty$ separation (`max(gap_x, gap_y) >= kerf_mm`); different X/Y blade widths, CNC bit corner radii, hold-down tabs, and sheet defects/remnants are not modeled.
 8. **Symmetric 180° grain / directional pattern distinction**: Grain `"x"` and `"y"` treat 0° and 180° as equivalent (and 90° and 270° as equivalent). One-way directional patterns (e.g., asymmetric veneer/print where 180° is disallowed) must currently be expressed via `allow_rotation=false`.
