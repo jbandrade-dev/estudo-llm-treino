@@ -6,15 +6,20 @@ Enforces Issue #4 and docs/COMPUTE_BUDGET.md / AGENTS.md guardrails:
 - CPU-only runners (no GPU or self-hosted GPU runners).
 - Bounded timeout-minutes and least-privilege permissions.
 - No automated package/model publishing commands in CI.
-- High-precision repository scan for accidentally committed credentials.
+- High-precision repository scan for accidentally committed credentials,
+  covering versioned files under otherwise excluded directories, CI fixtures
+  (explicit per-token allowlist only), files larger than 2 MB and Kaggle hex
+  keys in context. Findings never include the matched credential.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
+import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 try:
     import yaml as _pyyaml  # type: ignore
@@ -40,7 +45,15 @@ EXCLUDED_DIRS = frozenset(
     }
 )
 
+VCS_DIRS = frozenset({".git", ".hg", ".svn"})
+# Fallback walk prunes only VCS metadata and derived bytecode (CPython folds
+# constant string expressions, so test-assembled synthetic tokens appear in .pyc).
+FALLBACK_PRUNED_DIRS = VCS_DIRS | {"__pycache__"}
+
+# Files above MAX_SECRET_SCAN_BYTES are still scanned (and counted as large);
+# files above the hard limit fail the audit instead of being silently skipped.
 MAX_SECRET_SCAN_BYTES = 2 * 1024 * 1024
+MAX_SECRET_SCAN_HARD_LIMIT_BYTES = 32 * 1024 * 1024
 MAX_CI_TIMEOUT_MINUTES = 60
 MAX_CPU_SMOKE_TIMEOUT_MINUTES = 15
 
@@ -60,7 +73,23 @@ HIGH_CONFIDENCE_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("openai_style_key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}\b")),
 )
 
+# Kaggle legacy API keys are 32 hex chars; only flagged in assignment context
+# (KAGGLE_KEY=...) or as kaggle.json-style "key" in a file with Kaggle context.
+KAGGLE_KEY_ASSIGNMENT_RE = re.compile(
+    r"(?i)\bKAGGLE_(?:API_)?(?:KEY|TOKEN)\b[\"'\]]*\s*[:=]\s*[\"']?"
+    r"(?P<secret>[0-9a-f]{32})(?![0-9a-z])"
+)
+KAGGLE_JSON_KEY_RE = re.compile(r"\"key\"\s*:\s*\"(?P<secret>[0-9a-fA-F]{32})\"")
+KAGGLE_CONTEXT_RE = re.compile(r"(?i)kaggle|\"username\"\s*:")
+
 KNOWN_EXAMPLE_TOKENS = frozenset({"AKIAIOSFODNN7EXAMPLE"})
+
+FIXTURES_PREFIX = "tests/ci/fixtures/"
+
+# Explicit allowlist of synthetic secret-like samples in CI fixtures:
+# fixture path -> SHA-256 digests of the exact synthetic tokens (never the
+# tokens themselves). Any other token, path, or private key block is reported.
+SYNTHETIC_SECRET_FIXTURE_ALLOWLIST: dict[str, frozenset[str]] = {}
 
 FORBIDDEN_RUNNER_RE = re.compile(
     r"\b(?:self-hosted|gpu|cuda|nvidia|tpu|a100|h100|v100|l4|t4)\b",
@@ -118,19 +147,116 @@ def _looks_like_placeholder(token: str) -> bool:
     return False
 
 
-def scan_text_for_secrets(text: str, rel_path: str) -> list[str]:
-    """Return high-confidence secret findings for text content."""
+def token_sha256(token: str) -> str:
+    """Digest used to allowlist a synthetic token without storing it."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def scan_text_for_secrets(
+    text: str,
+    rel_path: str,
+    *,
+    allowed_token_digests: frozenset[str] = frozenset(),
+) -> list[str]:
+    """Return high-confidence secret findings for text content.
+
+    Findings carry only path, line and pattern label, never the token.
+    """
+    patterns = list(HIGH_CONFIDENCE_SECRET_PATTERNS)
+    patterns.append(("kaggle_api_key_assignment", KAGGLE_KEY_ASSIGNMENT_RE))
+    if KAGGLE_CONTEXT_RE.search(text):
+        patterns.append(("kaggle_json_key", KAGGLE_JSON_KEY_RE))
+
     findings: list[str] = []
     for lineno, line in enumerate(text.splitlines(), start=1):
-        for label, pattern in HIGH_CONFIDENCE_SECRET_PATTERNS:
+        for label, pattern in patterns:
             for match in pattern.finditer(line):
-                token = match.group(0)
-                if label != "private_key_block" and _looks_like_placeholder(token):
-                    continue
+                token = match.groupdict().get("secret") or match.group(0)
+                if label != "private_key_block":
+                    if _looks_like_placeholder(token):
+                        continue
+                    if allowed_token_digests and token_sha256(token) in allowed_token_digests:
+                        continue
                 findings.append(
                     f"{rel_path}:{lineno}: potential hardcoded secret ({label})"
                 )
     return findings
+
+
+def _walk_files(root: Path, prune: frozenset[str]) -> list[Path]:
+    files: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(
+            d for d in dirnames
+            if d not in prune and not (prune is EXCLUDED_DIRS and d.endswith(".egg-info"))
+        )
+        current = Path(dirpath)
+        files.extend(
+            current / fname for fname in sorted(filenames) if (current / fname).is_file()
+        )
+    return files
+
+
+def _has_excluded_part(rel_posix: str) -> bool:
+    return any(
+        part in EXCLUDED_DIRS or part.endswith(".egg-info")
+        for part in rel_posix.split("/")[:-1]
+    )
+
+
+def _git_ls_files(root: Path, args: list[str]) -> list[str] | None:
+    try:
+        top = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=str(root), capture_output=True, timeout=60, check=False,
+        )
+        if top.returncode != 0:
+            return None
+        toplevel = Path(top.stdout.decode("utf-8", errors="replace").strip())
+        if toplevel.resolve() != root.resolve():
+            return None
+        proc = subprocess.run(
+            ["git", "-c", "core.quotepath=off", "ls-files", "-z", *args],
+            cwd=str(root), capture_output=True, timeout=120, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    return [p for p in proc.stdout.decode("utf-8", errors="replace").split("\0") if p]
+
+
+def list_repo_files(
+    repo_root: Path, *, tracked_files: Iterable[str] | None = None
+) -> tuple[list[Path], str]:
+    """Inventory files subject to audit.
+
+    Git mode: every tracked file (including under env/build/dist/venv and
+    fixtures) plus untracked, non-ignored files outside EXCLUDED_DIRS.
+    `tracked_files` simulates git mode for tests. Without a usable git work
+    tree, fail closed and walk everything except VCS metadata.
+    """
+    root = repo_root.resolve()
+    if tracked_files is not None:
+        tracked: list[str] | None = list(tracked_files)
+        others: list[str] | None = [
+            p.relative_to(root).as_posix() for p in _walk_files(root, EXCLUDED_DIRS)
+        ]
+        mode = "explicit-tracked-list"
+    else:
+        tracked = _git_ls_files(root, ["--cached"])
+        others = _git_ls_files(root, ["--others", "--exclude-standard"]) if tracked is not None else None
+        mode = "git-ls-files"
+    if tracked is None or others is None:
+        return _walk_files(root, FALLBACK_PRUNED_DIRS), "filesystem-walk-all"
+
+    rels = {r.replace("\\", "/") for r in tracked}
+    rels.update(r for r in others if not _has_excluded_part(r))
+    files = [
+        root / rel for rel in sorted(rels)
+        if not set(rel.split("/")) & VCS_DIRS and (root / rel).is_file()
+    ]
+    return files, mode
 
 
 def _strip_yaml_comment(line: str) -> str:
@@ -401,20 +527,20 @@ def audit_workflow_file(workflow_path: Path, repo_root: Path) -> list[str]:
     return errors
 
 
-def _iter_repo_files(repo_root: Path) -> list[Path]:
-    root = repo_root.resolve()
-    fixtures_dir = (root / "tests" / "ci" / "fixtures").resolve()
-    files: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(
-            d for d in dirnames if d not in EXCLUDED_DIRS and not d.endswith(".egg-info")
-        )
-        current = Path(dirpath).resolve()
-        if current == fixtures_dir or fixtures_dir in current.parents:
-            continue
-        for fname in sorted(filenames):
-            files.append(current / fname)
-    return files
+def _decode_for_scan(raw: bytes) -> tuple[str, str]:
+    """Decode bytes for scanning; credentials are ASCII, so binaries and
+    non-UTF-8 files are scanned through a lossless latin-1 view."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return raw.decode("utf-16"), "utf-16"
+        except UnicodeDecodeError:
+            pass
+    if b"\x00" not in raw[:4096]:
+        try:
+            return raw.decode("utf-8"), "utf-8"
+        except UnicodeDecodeError:
+            pass
+    return raw.decode("latin-1"), "latin-1"
 
 
 CIRCLECI_COMMAND = """mkdir -p /tmp/engmath-ci
@@ -490,11 +616,26 @@ def audit_circleci_config(path: Path, root: Path) -> list[str]:
     return errors
 
 
-def audit_ci_policy(repo_root: Path) -> dict[str, Any]:
+def audit_ci_policy(
+    repo_root: Path,
+    *,
+    tracked_files: Iterable[str] | None = None,
+    fixture_secret_allowlist: dict[str, frozenset[str]] | None = None,
+) -> dict[str, Any]:
     """Run workflow policy audit and repository secret hygiene scan."""
     root = repo_root.resolve()
     errors: list[str] = []
     warnings: list[str] = []
+    allowlist = (
+        SYNTHETIC_SECRET_FIXTURE_ALLOWLIST
+        if fixture_secret_allowlist is None
+        else fixture_secret_allowlist
+    )
+    for allowed_path in sorted(allowlist):
+        if not allowed_path.startswith(FIXTURES_PREFIX):
+            errors.append(
+                f"{allowed_path}: synthetic secret allowlist entries must live under {FIXTURES_PREFIX}"
+            )
 
     config = root / ".circleci" / "config.yml"
     workflows_dir = root / ".github" / "workflows"
@@ -503,27 +644,41 @@ def audit_ci_policy(repo_root: Path) -> dict[str, Any]:
     if workflows_dir.is_dir() and any(p.suffix.lower() in {".yml", ".yaml"} for p in workflows_dir.iterdir()):
         errors.append("GitHub Actions workflow present; CircleCI is the sole CI provider")
 
+    files, inventory_mode = list_repo_files(root, tracked_files=tracked_files)
     scanned_files = 0
-    for fpath in _iter_repo_files(root):
+    large_files: list[str] = []
+    non_utf8_files: list[str] = []
+    for fpath in files:
         rel_path = fpath.relative_to(root).as_posix()
         if fpath.name.lower() in FORBIDDEN_FILENAMES:
             errors.append(f"{rel_path}: forbidden credential file committed in repository")
             continue
         try:
             size = fpath.stat().st_size
-            if size == 0 or size > MAX_SECRET_SCAN_BYTES:
+            if size == 0:
+                continue
+            if size > MAX_SECRET_SCAN_HARD_LIMIT_BYTES:
+                errors.append(
+                    f"{rel_path}: {size} bytes exceeds secret-scan hard limit "
+                    f"{MAX_SECRET_SCAN_HARD_LIMIT_BYTES}; large artifacts must not be versioned"
+                )
                 continue
             raw = fpath.read_bytes()
-        except OSError:
+        except OSError as exc:
+            errors.append(f"{rel_path}: unable to read file for secret scan: {exc.strerror}")
             continue
-        if b"\x00" in raw[:4096]:
-            continue
-        try:
-            text = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            continue
+        if size > MAX_SECRET_SCAN_BYTES:
+            large_files.append(rel_path)
+        text, encoding = _decode_for_scan(raw)
+        if encoding != "utf-8":
+            non_utf8_files.append(rel_path)
         scanned_files += 1
-        errors.extend(scan_text_for_secrets(text, rel_path))
+        allowed = (
+            allowlist.get(rel_path, frozenset())
+            if rel_path.startswith(FIXTURES_PREFIX)
+            else frozenset()
+        )
+        errors.extend(scan_text_for_secrets(text, rel_path, allowed_token_digests=allowed))
 
     return {
         "ok": len(errors) == 0,
@@ -531,7 +686,11 @@ def audit_ci_policy(repo_root: Path) -> dict[str, Any]:
         "workflow_files": [
             wf.relative_to(root).as_posix() for wf in workflow_files
         ],
+        "file_inventory": inventory_mode,
         "files_scanned_for_secrets": scanned_files,
+        "large_files_scanned": large_files,
+        "non_utf8_files_scanned": non_utf8_files,
+        "fixture_secret_allowlist_entries": len(allowlist),
         "errors": errors,
         "warnings": warnings,
     }

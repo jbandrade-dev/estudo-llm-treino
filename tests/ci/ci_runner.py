@@ -33,10 +33,15 @@ if str(_CI_DIR) not in sys.path:
 
 from ci_audit_links import audit_markdown_links
 from ci_audit_manifests import audit_manifests
-from ci_audit_policy import audit_ci_policy
+from ci_audit_policy import audit_ci_policy, list_repo_files
 
 REPORT_SCHEMA_VERSION = "ci-audit-report/0.1-provisional"
 RAN_TESTS_RE = re.compile(r"Ran\s+(\d+)\s+test(?:s)?\s+in\b")
+
+# Discovery convention (N2): a Python module whose name looks like a test
+# (stem starts with "test" or has a "test"/"tests" token) must match
+# TEST_MODULE_RE exactly and live in a directory covered by a test target.
+TEST_MODULE_RE = re.compile(r"^test_[A-Za-z0-9_]+\.py$")
 
 EXCLUDED_DIRS = frozenset(
     {
@@ -294,6 +299,57 @@ def _parse_tests_run(output: str) -> int:
     return sum(int(m) for m in matches)
 
 
+def _looks_like_test_module(name: str) -> bool:
+    if not name.lower().endswith(".py"):
+        return False
+    stem = name[:-3].casefold()
+    tokens = [t for t in re.split(r"[^0-9a-z]+", stem) if t]
+    return stem.startswith("test") or any(t in {"test", "tests"} for t in tokens)
+
+
+def _covered_test_files(targets: list[dict[str, Any]]) -> set[Path]:
+    covered: set[Path] = set()
+    for target in targets:
+        if target["mode"] == "files":
+            covered.update(p.resolve() for p in target["files"])
+            continue
+        pending = [Path(target["directory"])]
+        while pending:
+            current = pending.pop()
+            for child in current.iterdir():
+                if child.is_file() and TEST_MODULE_RE.match(child.name):
+                    covered.add(child.resolve())
+                elif (
+                    child.is_dir()
+                    and child.name not in EXCLUDED_DIRS
+                    and (child / "__init__.py").is_file()
+                ):
+                    pending.append(child)
+    return covered
+
+
+def find_test_convention_violations(
+    repo_root: Path, targets: list[dict[str, Any]]
+) -> dict[str, list[str]]:
+    """Return misnamed test-like modules and conforming but undiscovered tests."""
+    root = repo_root.resolve()
+    covered = _covered_test_files(targets)
+    misnamed: list[str] = []
+    undiscovered: list[str] = []
+    files, _ = list_repo_files(root)
+    for fpath in files:
+        rel = fpath.relative_to(root).as_posix()
+        if not _looks_like_test_module(fpath.name) or any(
+            part in EXCLUDED_DIRS for part in rel.split("/")[:-1]
+        ):
+            continue
+        if not TEST_MODULE_RE.match(fpath.name):
+            misnamed.append(rel)
+        elif fpath.resolve() not in covered:
+            undiscovered.append(rel)
+    return {"misnamed": sorted(misnamed), "undiscovered": sorted(undiscovered)}
+
+
 def _run_test_target(target: dict[str, Any], repo_root: Path) -> dict[str, Any]:
     start = time.monotonic()
     root = repo_root.resolve()
@@ -344,10 +400,19 @@ def _run_test_target(target: dict[str, Any], repo_root: Path) -> dict[str, Any]:
     tests_run = int(summaries[-1].group(1)) if summaries else 0
     tail = stderr[summaries[-1].end():] if summaries else ""
     final = re.search(r"(?m)^(?:OK|FAILED)(?: \(([^\r\n]*)\))?\s*$", tail)
-    skipped_match = re.search(r"\bskipped=(\d+)\b", final.group(1) or "") if final else None
-    tests_skipped = int(skipped_match.group(1)) if skipped_match else 0
+    summary = (final.group(1) or "") if final else ""
+
+    def _count(label: str) -> int:
+        m = re.search(rf"\b{label}=(\d+)\b", summary)
+        return int(m.group(1)) if m else 0
+
+    tests_skipped = _count("skipped")
+    tests_expected_failures = _count("expected failures")
+    tests_unexpected_successes = _count("unexpected successes")
     tests_executed = tests_run - tests_skipped
-    ok = proc.returncode == 0 and final is not None and tests_executed > 0
+    # expectedFailure outcomes are executed but are not positive evidence (N1).
+    tests_positive = tests_executed - tests_expected_failures
+    ok = proc.returncode == 0 and final is not None and tests_positive > 0
 
     errors: list[str] = []
     if proc.returncode != 0:
@@ -355,8 +420,11 @@ def _run_test_target(target: dict[str, Any], repo_root: Path) -> dict[str, Any]:
         errors.append(
             f"unittest target '{target['name']}' exited with code {proc.returncode}:\n{tail}"
         )
-    elif not final or tests_executed <= 0:
-        errors.append(f"unittest target '{target['name']}' executed no non-skipped tests or lacks a final summary")
+    elif not final or tests_positive <= 0:
+        errors.append(
+            f"unittest target '{target['name']}' has no positive (non-skipped, "
+            f"non-expectedFailure) tests or lacks a final summary"
+        )
 
     return {
         "name": target["name"],
@@ -371,6 +439,9 @@ def _run_test_target(target: dict[str, Any], repo_root: Path) -> dict[str, Any]:
             "tests_run": tests_run,
             "tests_skipped": tests_skipped,
             "tests_executed": tests_executed,
+            "tests_expected_failures": tests_expected_failures,
+            "tests_unexpected_successes": tests_unexpected_successes,
+            "tests_positive": tests_positive,
         },
         "errors": errors,
     }
@@ -408,23 +479,27 @@ def run_ci(
 
     if mode in {"all", "tests"}:
         targets = discover_test_targets(root)
-        misnamed = sorted(p.name for p in root.glob("*_test.py") if p.is_file() and not p.name.startswith("test_"))
-        for base in (root / "tests", root / "experiments", root / "harness", root / "infrastructure", root / "engmath", root / "scripts"):
-            if not base.is_dir():
-                continue
-            for directory, subdirs, files in os.walk(base):
-                subdirs[:] = [d for d in subdirs if d not in EXCLUDED_DIRS]
-                misnamed.extend((Path(directory) / f).relative_to(root).as_posix()
-                                for f in files if f.endswith("_test.py") and not f.startswith("test_"))
-        if misnamed:
+        violations = find_test_convention_violations(root, targets)
+        if violations["misnamed"] or violations["undiscovered"]:
+            convention_errors = []
+            if violations["misnamed"]:
+                convention_errors.append(
+                    "Test-like modules must be named test_<identifier>.py: "
+                    + ", ".join(violations["misnamed"])
+                )
+            if violations["undiscovered"]:
+                convention_errors.append(
+                    "Test modules outside discovered test directories are never run: "
+                    + ", ".join(violations["undiscovered"])
+                )
             checks.append({"name": "unittest:filename-convention", "category": "test_guard",
                            "status": "FAIL", "duration_seconds": 0.0,
-                           "details": {"misnamed": sorted(misnamed)},
-                           "errors": ["Use test_*.py for discoverable unit tests"]})
+                           "details": violations,
+                           "errors": convention_errors})
         total_tests_run = 0
         for target in targets:
             check_res = _run_test_target(target, root)
-            total_tests_run += int(check_res["details"].get("tests_executed", 0))
+            total_tests_run += int(check_res["details"].get("tests_positive", 0))
             checks.append(check_res)
 
         if not targets or (total_tests_run == 0 and not allow_zero_tests):

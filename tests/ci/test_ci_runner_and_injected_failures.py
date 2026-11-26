@@ -188,6 +188,60 @@ class TestCIRunnerAndInjectedFailures(unittest.TestCase):
             self.assertEqual(item["details"]["tests_skipped"], 1)
             self.assertEqual(item["details"]["tests_executed"], 1)
 
+    def test_all_expected_failure_target_fails_and_records_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            (root / "tests/test_legacy_engmath.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n"
+                "    @unittest.expectedFailure\n    def test_a(self): self.assertEqual(1, 2)\n"
+                "    @unittest.expectedFailure\n    def test_b(self): self.assertEqual(1, 3)\n",
+                encoding="utf-8",
+            )
+            report = run_ci(root, mode="tests")
+            item = next(c for c in report["checks"] if c["name"] == "unittest:legacy:tests-root")
+            self.assertEqual(report["overall_status"], "FAIL")
+            self.assertEqual(item["status"], "FAIL")
+            self.assertEqual(item["details"]["exit_code"], 0)
+            self.assertEqual(item["details"]["tests_run"], 2)
+            self.assertEqual(item["details"]["tests_executed"], 2)
+            self.assertEqual(item["details"]["tests_expected_failures"], 2)
+            self.assertEqual(item["details"]["tests_positive"], 0)
+
+    def test_mixed_expected_failure_skip_and_pass_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            (root / "tests/test_legacy_engmath.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n"
+                "    @unittest.expectedFailure\n    def test_xfail(self): self.assertEqual(1, 2)\n"
+                "    @unittest.skip('optional')\n    def test_skip(self): pass\n"
+                "    def test_pass(self): self.assertTrue(True)\n",
+                encoding="utf-8",
+            )
+            report = run_ci(root, mode="tests")
+            item = next(c for c in report["checks"] if c["name"] == "unittest:legacy:tests-root")
+            self.assertEqual(item["status"], "PASS")
+            self.assertEqual(item["details"]["tests_run"], 3)
+            self.assertEqual(item["details"]["tests_skipped"], 1)
+            self.assertEqual(item["details"]["tests_expected_failures"], 1)
+            self.assertEqual(item["details"]["tests_positive"], 1)
+
+    def test_expected_failure_target_cannot_satisfy_non_empty_guard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            for rel in ("tests/test_legacy_engmath.py", "experiments/02-mlp/tests/test_mlp_smoke.py"):
+                (root / rel).write_text(
+                    "import unittest\nclass T(unittest.TestCase):\n"
+                    "    @unittest.expectedFailure\n    def test_x(self): self.fail('x')\n",
+                    encoding="utf-8",
+                )
+            report = run_ci(root, mode="tests")
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(by_name["unittest:discovery-non-empty"]["status"], "FAIL")
+            self.assertEqual(by_name["unittest:discovery-non-empty"]["details"]["total_tests_run"], 0)
+
     def test_wrong_test_filename_is_not_silently_ignored(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -196,6 +250,54 @@ class TestCIRunnerAndInjectedFailures(unittest.TestCase):
             report = run_ci(root, mode="tests")
             self.assertEqual(report["overall_status"], "FAIL")
             self.assertIn("unittest:filename-convention", [c["name"] for c in report["checks"]])
+
+    def test_misnamed_test_modules_are_detected_anywhere(self):
+        for rel in (
+            "tests/x_tests.py",
+            "experiments/02-mlp/tests/mlp_tests.py",
+            "tools/x_tests.py",
+            "tests/Test_Foo.py",
+            "tests/tests.py",
+            "tests/test-foo.py",
+            "harness/tests/test_eval.PY",
+        ):
+            with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                _build_clean_synthetic_repo(root)
+                target = root / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("raise RuntimeError('not run')\n", encoding="utf-8")
+                report = run_ci(root, mode="tests")
+                by_name = {c["name"]: c for c in report["checks"]}
+                self.assertEqual(report["overall_status"], "FAIL")
+                self.assertIn(rel, by_name["unittest:filename-convention"]["details"]["misnamed"])
+
+    def test_conforming_but_undiscovered_test_module_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            orphan = root / "notebooks" / "test_orphan.py"
+            orphan.parent.mkdir(parents=True)
+            orphan.write_text(
+                "import unittest\nclass T(unittest.TestCase):\n    def test_x(self): self.fail('never run')\n",
+                encoding="utf-8",
+            )
+            report = run_ci(root, mode="tests")
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(report["overall_status"], "FAIL")
+            self.assertEqual(
+                by_name["unittest:filename-convention"]["details"]["undiscovered"],
+                ["notebooks/test_orphan.py"],
+            )
+
+    def test_conforming_layout_has_no_convention_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_clean_synthetic_repo(root)
+            (root / "tests" / "latest_helpers.py").write_text("X = 1\n", encoding="utf-8")
+            report = run_ci(root, mode="tests")
+            self.assertNotIn("unittest:filename-convention", [c["name"] for c in report["checks"]])
+            self.assertEqual(report["overall_status"], "PASS")
 
     def test_injected_failing_legacy_test_breaks_ci(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
