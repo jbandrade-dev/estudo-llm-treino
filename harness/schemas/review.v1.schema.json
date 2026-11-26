@@ -8,7 +8,7 @@
   "patternProperties": { "^x-": {} },
   "required": ["schema_version", "run_id", "reviewed_commit", "reviewer", "executor", "verdict", "evidence", "limitations"],
   "$defs": {
-    "text": { "type": "string", "minLength": 1 },
+    "text": { "type": "string", "minLength": 1, "pattern": "[^\\s\\u200b-\\u200d\\u2060\\ufeff]" },
     "actor": {
       "type": "object",
       "additionalProperties": false,

@@ -3,8 +3,14 @@
 import copy
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+
+try:  # opcional: só para paridade diferencial com o draft 2020-12
+    import jsonschema
+except ImportError:  # pragma: no cover
+    jsonschema = None
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -136,6 +142,53 @@ MUTATIONS = [
     ("evidência sem hash", R, _del("evidence", 0, "sha256"), "E_MISSING_HASH"),
     ("review sem limitations", R, _del("limitations"), "E_MISSING_FIELD"),
     ("review sem reviewed_commit", R, _del("reviewed_commit"), "E_MISSING_HASH"),
+    # texto semanticamente vazio (só espaço, Unicode ou invisível) não é autorização, revisão nem métrica
+    ("authorization.source só espaço", M, _set("authorization", "source", " "), "E_MISSING_AUTHORIZATION"),
+    ("authorization.source só NBSP/em space", M, _set("authorization", "source", "  "), "E_MISSING_AUTHORIZATION"),
+    ("authorization.source só ideográfico/quebras", M, _set("authorization", "source", "　\n\t\r"), "E_MISSING_AUTHORIZATION"),
+    ("authorization.source só ZWSP/BOM", M, _set("authorization", "source", "​﻿⁠"), "E_MISSING_AUTHORIZATION"),
+    ("reviewer.identity só espaço", R, _set("reviewer", "identity", "   "), "E_SIZE"),
+    ("reviewer.identity só NBSP", R, _set("reviewer", "identity", " "), "E_SIZE"),
+    ("executor.identity só ideográfico", R, _set("executor", "identity", "　"), "E_SIZE"),
+    ("review.limitations item em branco", R, _set("limitations", [" "]), "E_SIZE"),
+    ("metrics_planned só espaço", M, _set("metrics_planned", [" "]), "E_MISSING_METRIC"),
+    ("metrics.names só NBSP", M, _set("metrics", "names", [" "]), "E_MISSING_METRIC"),
+    ("dataset.revision só espaço", M, _set("dataset", "revision", "  "), "E_MISSING_DATASET"),
+    ("spec.hypothesis só espaço", S, _set("hypothesis", "\t"), "E_SIZE"),
+    ("revisor igual ao executor (NFKC, largura total)", R,
+     _set("reviewer", "identity", "ｆixture-ｅxecutor"), "E_REVIEWER_NOT_INDEPENDENT"),
+    ("revisor igual ao executor (NBSP interno)", R,
+     _multi(_set("executor", "identity", "fixture executor"), _set("reviewer", "identity", "FIXTURE executor")),
+     "E_REVIEWER_NOT_INDEPENDENT"),
+    # contadores inteiros; seconds/cost podem ser fracionários
+    ("observed.steps fracionário", M, _set("observed", "steps", 0.5), "E_TYPE"),
+    ("observed.tokens fracionário", M, _set("observed", "tokens", 1.5), "E_TYPE"),
+    ("observed.retries fracionário", M, _set("observed", "retries", 0.5), "E_TYPE"),
+    ("authorization.max_steps fracionário", M, _set("authorization", "max_steps", 30.5), "E_TYPE"),
+    ("authorization.max_tokens fracionário", M, _set("authorization", "max_tokens", 0.5), "E_TYPE"),
+    ("authorization.max_retries fracionário", M, _set("authorization", "max_retries", 1.5), "E_TYPE"),
+    ("spec budget.max_steps fracionário", S, _set("budget", "max_steps", 2.5), "E_TYPE"),
+    ("spec budget.max_retries fracionário", S, _set("budget", "max_retries", 0.5), "E_TYPE"),
+    ("max_steps booleano", M, _set("authorization", "max_steps", True), "E_TYPE"),
+    ("seconds observado acima do limite fracionário", M, _set("observed", "seconds", 900.5), "E_BUDGET_EXCEEDED"),
+    # valores não finitos em documento já carregado (API procedural), inclusive extensões
+    ("não finito: max_steps +inf", M, _set("authorization", "max_steps", float("inf")), "E_NON_FINITE"),
+    ("não finito: max_cost -inf", M, _set("authorization", "max_cost", float("-inf")), "E_NON_FINITE"),
+    ("não finito: max_seconds NaN", M, _set("authorization", "max_seconds", float("nan")), "E_NON_FINITE"),
+    ("não finito: observed.seconds inf", M, _set("observed", "seconds", float("inf")), "E_NON_FINITE"),
+    ("não finito: gate threshold +inf", S, _set("gates", 0, "threshold", float("inf")), "E_NON_FINITE"),
+    ("não finito: gate threshold NaN", S, _set("gates", 0, "threshold", float("nan")), "E_NON_FINITE"),
+    ("não finito: extensão x- aninhada", M, _set("x-note", {"a": [1, float("inf")]}), "E_NON_FINITE"),
+    ("não finito: extensão x- em spec", S, _set("x-note", float("nan")), "E_NON_FINITE"),
+    # colisão conhecida de hash/caminho entre treino e holdout (não prova ausência de vazamento)
+    ("holdout com mesmo sha256 do treino", M,
+     _set("dataset", "files", 1, "sha256", load("valid", M)["dataset"]["files"][0]["sha256"]), "E_HOLDOUT_TRAINING"),
+    ("holdout com mesmo caminho do treino", M,
+     _set("dataset", "files", 1, "path", load("valid", M)["dataset"]["files"][0]["path"]), "E_HOLDOUT_TRAINING"),
+    ("holdout com caminho do treino normalizado", M,
+     _set("dataset", "files", 1, "path", ".\\" + load("valid", M)["dataset"]["files"][0]["path"].upper().replace("/", "\\")), "E_HOLDOUT_TRAINING"),
+    ("cópia do treino adicionada como holdout", M,
+     lambda d: d["dataset"]["files"].append(dict(d["dataset"]["files"][0], role="holdout")), "E_HOLDOUT_TRAINING"),
 ]
 
 # (nome, fixture-base, mutação, status esperado): variações que devem continuar válidas.
@@ -150,7 +203,22 @@ ACCEPTED = [
     ("GO com PASS", R, _set("promotion", "GO"), v.STATUS_OK),
     ("INCONCLUSIVO", R, _multi(_set("verdict", "INCONCLUSIVO"), _set("promotion", "INCONCLUSIVO")), v.STATUS_OK),
     ("spec 01 com C5", S, _multi(_set("experiment", "01"), _set("legacy_checkpoint", "C5")), v.STATUS_OK),
+    # integer como no draft: 3.0 é inteiro; seconds/cost fracionários continuam válidos
+    ("issue 3.0 é inteiro (draft)", M, _set("issue", 3.0), v.STATUS_OK),
+    ("max_steps 30.0 é inteiro (draft)", M, _set("authorization", "max_steps", 30.0), v.STATUS_OK),
+    ("seconds e cost fracionários", M,
+     _multi(_set("authorization", "max_cost", 0.5), _set("observed", "cost", 0.25), _set("observed", "seconds", 12.5)), v.STATUS_OK),
+    ("texto com espaço interno e Unicode", M, _set("authorization", "source", " issue #3 — autorização declarada "), v.STATUS_OK),
+    # decisão de contrato: ausência em observed é "não informado", não zero; artifacts pode ser lista vazia
+    ("COMPLETED com artifacts vazio", M, _set("artifacts", []), v.STATUS_OK),
+    ("COMPLETED sem observed.cost/retries (fixture já os omite)", M, lambda d: None, v.STATUS_OK),
+    ("holdout e treino com hash e caminho distintos", M, _set("dataset", "files", 1, "sha256", "d5" * 32), v.STATUS_OK),
+    ("mesmo hash em validation e treino não é colisão com holdout", M,
+     _multi(_set("dataset", "files", 1, "role", "validation"), _set("dataset", "files", 1, "sha256", load("valid", M)["dataset"]["files"][0]["sha256"])), v.STATUS_OK),
 ]
+
+# Divergências deliberadas em relação ao draft/jsonschema, fora da paridade diferencial.
+_DRAFT_DIVERGENCE_PREFIXES = ("não finito", "sha256 com quebra de linha final")
 
 
 class FixtureTests(unittest.TestCase):
@@ -226,15 +294,79 @@ class MutationTests(unittest.TestCase):
             with self.subTest(repr(doc)):
                 self.assertEqual(v.validate_document(doc)["status"], v.STATUS_FAIL)
 
-    def test_duplicate_keys_and_nan_rejected(self):
-        for i, text in enumerate(['{"a": 1, "a": 2}', '{"a": NaN}']):
-            path = FIXTURES.parent / ("_tmp_strict_%d.json" % i)
-            try:
-                path.write_text(text, encoding="utf-8")
-                result = v.validate_file(path)
-            finally:
-                path.unlink()
-            self.assertEqual(result["errors"][0]["code"], "E_INVALID_JSON", text)
+    def _validate_text(self, text, kind=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "doc.json"
+            path.write_text(text, encoding="utf-8")
+            return v.validate_file(path, kind)
+
+    def test_duplicate_keys_nan_and_overflow_rejected(self):
+        for text in ['{"a": 1, "a": 2}', '{"a": NaN}', '{"a": Infinity}', '{"a": -Infinity}',
+                     '{"a": 1e999}', '{"a": -1e999}', '{"a": 1E400}', '{"a": [0, 1.5e999]}']:
+            with self.subTest(text):
+                result = self._validate_text(text)
+                self.assertEqual(result["status"], v.STATUS_FAIL)
+                self.assertEqual(result["errors"][0]["code"], "E_INVALID_JSON", text)
+
+    def test_finite_extremes_still_load(self):
+        # underflow vira 0.0 e o maior double finito continuam números finitos válidos
+        doc = v.load_json_strict(self._write_tmp('{"a": 1e-999, "b": 1.7976931348623157e308, "c": -0.0}'))
+        self.assertEqual(doc["a"], 0.0)
+        self.assertEqual(doc["b"], 1.7976931348623157e308)
+
+    def _write_tmp(self, text):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        path = Path(d.name) / "doc.json"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_overflow_in_limits_and_threshold_fails_via_file(self):
+        manifest = (FIXTURES / "valid" / M).read_text(encoding="utf-8")
+        spec = (FIXTURES / "valid" / S).read_text(encoding="utf-8")
+        cases = [
+            (manifest.replace('"max_steps": 30', '"max_steps": 1e999'), None),
+            (manifest.replace('"max_cost": 0', '"max_cost": -1e999'), None),
+            (manifest.replace('"seconds": 0', '"seconds": 1e999'), None),
+            (spec.replace('"threshold": 1', '"threshold": 1e999'), None),
+            (spec.replace('"max_tokens": 1000', '"max_tokens": 1e999'), None),
+        ]
+        for i, (text, kind) in enumerate(cases):
+            with self.subTest(i):
+                self.assertIn("e999", text)  # a substituição realmente ocorreu
+                result = self._validate_text(text, kind)
+                self.assertEqual(result["status"], v.STATUS_FAIL)
+                self.assertEqual(result["errors"][0]["code"], "E_INVALID_JSON")
+
+    def test_non_finite_reported_with_path_even_in_extension(self):
+        doc = copy.deepcopy(load("valid", M))
+        doc["x-note"] = {"k": [float("-inf")]}
+        result = v.validate_document(doc)
+        self.assertEqual([(e["code"], e["path"]) for e in result["errors"]], [("E_NON_FINITE", "/x-note/k/0")])
+
+    def test_holdout_collision_reports_both_indexes(self):
+        doc = copy.deepcopy(load("valid", M))
+        doc["dataset"]["files"].append(dict(doc["dataset"]["files"][0], role="holdout"))
+        errors = v.validate_document(doc)["errors"]
+        self.assertEqual([(e["code"], e["path"]) for e in errors], [("E_HOLDOUT_TRAINING", "/dataset/files/2")])
+        self.assertIn("files/0", errors[0]["message"])
+
+    def test_holdout_collision_checked_for_pending_manifest(self):
+        doc = copy.deepcopy(load("valid", "run_manifest_planned.json"))
+        files = doc["dataset"]["files"]
+        train = next(f for f in files if f["role"] == "train")
+        files.append(dict(train, role="holdout"))
+        result = v.validate_document(doc)
+        self.assertEqual(result["status"], v.STATUS_FAIL)
+        self.assertIn("E_HOLDOUT_TRAINING", [e["code"] for e in result["errors"]])
+
+    def test_budget_unknown_is_not_zero_and_not_proof(self):
+        # Contrato: observed.cost/retries ausentes = não informado. Nada é inferido nem acusado.
+        doc = load("valid", M)
+        self.assertNotIn("cost", doc["observed"])
+        result = v.validate_document(doc)
+        self.assertEqual(result["status"], v.STATUS_OK)
+        self.assertEqual([e for e in result["errors"] if e["code"] == "E_BUDGET_EXCEEDED"], [])
 
     def test_missing_file_fails(self):
         result = v.validate_file(FIXTURES / "nao-existe.json")
@@ -278,6 +410,71 @@ class ContractTests(unittest.TestCase):
             minischema.validate({}, v.load_schema(kind))
             minischema.validate({"schema_version": "x"}, v.load_schema(kind))
 
+    def test_every_keyword_in_every_subschema_is_supported(self):
+        """Inspeção recursiva independente do minischema, sem depender de a instância visitar o ramo."""
+        supported = minischema._KEYWORDS | minischema._ANNOTATIONS
+        containers = {"properties", "patternProperties", "$defs"}
+        singles = {"items", "additionalProperties", "if", "then", "else"}
+
+        def walk(node, where):
+            if not isinstance(node, dict):
+                return
+            for key, value in node.items():
+                if not (key in supported or key.startswith("x-")):
+                    self.fail("%s: palavra-chave não suportada %r" % (where, key))
+                if key in containers:
+                    for name, sub in value.items():
+                        walk(sub, "%s/%s/%s" % (where, key, name))
+                elif key in singles:
+                    walk(value, "%s/%s" % (where, key))
+                elif key == "allOf":
+                    for i, sub in enumerate(value):
+                        walk(sub, "%s/allOf/%d" % (where, i))
+
+        for kind in v.SCHEMA_FILES:
+            walk(v.load_schema(kind), kind)
+
+    def test_blank_text_pattern_and_integer_counters_in_all_schemas(self):
+        for kind in v.SCHEMA_FILES:
+            text = v.load_schema(kind)["$defs"]["text"]
+            self.assertEqual(text["pattern"], v.NONBLANK_PATTERN, kind)
+            self.assertEqual(text["minLength"], 1, kind)
+        for kind in ("run_manifest", "experiment_spec"):
+            defs = v.load_schema(kind)["$defs"]
+            self.assertEqual(defs["count"], {"type": "integer", "minimum": 0}, kind)
+            self.assertEqual(defs["limit"]["type"], "number", kind)
+
+    def test_error_codes_documented(self):
+        for code in ("E_NON_FINITE", "E_HOLDOUT_TRAINING", "E_INVALID_JSON"):
+            self.assertIn(code, v.ERROR_CODES)
+
+
+@unittest.skipIf(jsonschema is None, "jsonschema ausente: paridade com o draft 2020-12 não verificada aqui")
+class DraftParityTests(unittest.TestCase):
+    KIND = {M: "run_manifest", F: "run_manifest", S: "experiment_spec", R: "review"}
+
+    def test_schemas_are_valid_draft_2020_12(self):
+        for kind in v.SCHEMA_FILES:
+            jsonschema.Draft202012Validator.check_schema(v.load_schema(kind))
+
+    def test_structural_validity_matches_draft_on_corpus(self):
+        """Mesma aceitação/rejeição estrutural que o draft; regras procedurais extras ficam fora (ver README)."""
+        for name, base, mutate, _ in MUTATIONS + ACCEPTED:
+            if name.startswith(_DRAFT_DIVERGENCE_PREFIXES):
+                continue
+            with self.subTest(name):
+                doc = copy.deepcopy(load("valid", base))
+                mutate(doc)
+                schema = v.load_schema(self.KIND[base])
+                draft = list(jsonschema.Draft202012Validator(schema).iter_errors(doc))
+                self.assertEqual(bool(minischema.validate(doc, schema)), bool(draft), [e.message for e in draft])
+
+    def test_valid_fixtures_accepted_by_draft(self):
+        for name in VALID_EXPECTED:
+            doc = load("valid", name)
+            kind = v.validate_document(doc)["kind"]
+            self.assertEqual(list(jsonschema.Draft202012Validator(v.load_schema(kind)).iter_errors(doc)), [], name)
+
 
 class MiniSchemaTests(unittest.TestCase):
     def test_unknown_keyword_raises(self):
@@ -303,6 +500,48 @@ class MiniSchemaTests(unittest.TestCase):
         self.assertTrue(minischema.validate({"a": 1}, schema))
         self.assertFalse(minischema.validate({"c": 1}, schema))
         self.assertTrue(minischema.validate({}, schema))
+
+    def test_integer_follows_draft_but_not_bool_or_fraction(self):
+        self.assertFalse(minischema.validate(3.0, {"type": "integer"}))
+        self.assertTrue(minischema.validate(3.5, {"type": "integer"}))
+        self.assertTrue(minischema.validate(True, {"type": "integer"}))
+        self.assertTrue(minischema.validate(float("inf"), {"type": "integer"}))
+
+    def test_non_finite_is_not_a_number(self):
+        for bad in (float("inf"), float("-inf"), float("nan")):
+            self.assertTrue(minischema.validate(bad, {"type": "number"}), bad)
+            self.assertTrue(minischema.validate(bad, {"type": ["number", "null"]}), bad)
+        self.assertFalse(minischema.validate(1.5, {"type": "number", "minimum": 0}))
+
+    def test_pattern_is_search_not_full_match_and_dollar_means_end(self):
+        self.assertFalse(minischema.validate("  x ", {"pattern": "\\S"}))
+        self.assertTrue(minischema.validate("   ", {"pattern": "\\S"}))
+        self.assertFalse(minischema.validate("a$b", {"pattern": "[$]"}))
+        self.assertTrue(minischema.validate("ab\n", {"pattern": "b$"}))
+        self.assertFalse(minischema.validate("ab", {"pattern": "b$"}))
+        self.assertFalse(minischema.validate("a$", {"pattern": "\\$$"}))
+
+    def test_unique_items_follows_json_equality(self):
+        self.assertTrue(minischema.validate([1, 1.0], {"uniqueItems": True}))
+        self.assertFalse(minischema.validate([True, 1], {"uniqueItems": True}))
+        self.assertFalse(minischema.validate([{"a": 1}, {"a": True}], {"uniqueItems": True}))
+        self.assertTrue(minischema.validate([{"a": 1, "b": 2}, {"b": 2, "a": 1}], {"uniqueItems": True}))
+
+    def test_unsupported_keyword_in_unvisited_branch_raises(self):
+        branches = [
+            {"$defs": {"x": {"multipleOf": 2}}},
+            {"properties": {"a": {"format": "uri"}}},
+            {"patternProperties": {"^x": {"not": {}}}},
+            {"items": {"minProperties": 1}},
+            {"additionalProperties": {"dependentRequired": {}}},
+            {"allOf": [{"oneOf": []}]},
+            {"if": {"required": ["a"]}, "then": {"anyOf": []}},
+            {"if": {"required": ["a"]}, "else": {"contains": {}}},
+        ]
+        for schema in branches:
+            with self.subTest(schema):
+                with self.assertRaises(minischema.SchemaError):
+                    minischema.validate({}, schema)  # instância vazia não visita o ramo
 
     def test_additional_properties_and_pattern_properties(self):
         schema = {"additionalProperties": False, "patternProperties": {"^x-": {}}, "properties": {"a": {}}}

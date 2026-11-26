@@ -1,8 +1,13 @@
-# Fixtures provisórias
+# Fixtures provisorias
 
-Dados **sintéticos e provisórios** (CONVENTIONS.md): servem só para exercitar os schemas
-`*.v1`. Hashes como `a1a1…` não são de arquivos reais, `fixture/...` não existe, e nenhuma
-métrica, valor observado ou autorização aqui é evidência. Cada fixture traz `"x-provisional": true`.
+Dados sinteticos e provisorios, destinados exclusivamente aos testes dos schemas v1.
+As referencias repo-relative em artifacts/ apontam para bytes sinteticos reais e
+SHA-256 calculados sobre esses bytes. Os arquivos sao ASCII sem quebra de linha
+final, para preservar os hashes entre checkouts Windows e Linux.
+dataset.manifest_sha256 referencia o SHA-256 de artifacts/dataset-index.json.
+Nao representam execucao, dataset cientifico, metrica medida nem autorizacao real.
+Cada fixture valida contem x-provisional: true.
 
-- `valid/`: devem validar. `run_manifest_planned.json` resulta em `PENDENTE`; as demais em `OK`.
-- `invalid/`: devem resultar em `FAIL` com o código esperado (ver `harness/tests/test_schemas.py`).
+- valid/: devem validar; run_manifest_planned.json retorna PENDENTE.
+- invalid/: devem falhar com o codigo esperado em test_schemas.py. O arquivo
+  not_json.json e deliberadamente invalido. Nao usar como manifesto real.

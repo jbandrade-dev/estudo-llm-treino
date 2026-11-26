@@ -11,8 +11,9 @@
     "model_revision", "config_hash", "baseline", "budget", "gates"
   ],
   "$defs": {
-    "text": { "type": "string", "minLength": 1 },
-    "limit": { "type": "number", "minimum": 0 }
+    "text": { "type": "string", "minLength": 1, "pattern": "[^\\s\\u200b-\\u200d\\u2060\\ufeff]" },
+    "limit": { "type": "number", "minimum": 0 },
+    "count": { "type": "integer", "minimum": 0 }
   },
   "properties": {
     "schema_version": { "const": "experiment_spec/1" },
@@ -39,10 +40,10 @@
       "required": ["gpu_required", "max_steps", "max_tokens", "max_seconds", "max_retries", "max_cost"],
       "properties": {
         "gpu_required": { "type": "boolean" },
-        "max_steps": { "$ref": "#/$defs/limit" },
-        "max_tokens": { "$ref": "#/$defs/limit" },
+        "max_steps": { "$ref": "#/$defs/count" },
+        "max_tokens": { "$ref": "#/$defs/count" },
         "max_seconds": { "$ref": "#/$defs/limit" },
-        "max_retries": { "$ref": "#/$defs/limit" },
+        "max_retries": { "$ref": "#/$defs/count" },
         "max_cost": { "$ref": "#/$defs/limit" }
       }
     },

@@ -41,12 +41,46 @@ metrics_planned (>=1)`. Com `COMPLETED`: também `observed, metrics (path, sha25
 `hardware.device=cuda` exige `authorization.gpu_authorized=true`. `observed` não pode exceder os limites
 autorizados. `phase` é P0–P6; `legacy_checkpoint` (C0–C6) só com `experiment` `01`. Chaves `x-*` são extensões livres.
 
+## Regras de validação e contrato (revisão REV03)
+
+- **Números finitos.** `load_json_strict` rejeita `NaN`, `±Infinity` e overflow (`1e999`, `-1e999`) com
+  `E_INVALID_JSON`; `validate_document` rejeita floats não finitos em qualquer posição, inclusive extensões `x-*`
+  (`E_NON_FINITE`). Limites e `threshold` sempre finitos (ADR-0004: orçamento explícito). Underflow (`1e-999` → `0.0`) é finito.
+- **Contadores inteiros.** `steps/tokens/retries` e `max_steps/max_tokens/max_retries` são `integer >= 0`
+  (como no draft, `3.0` conta como inteiro; booleano nunca). `seconds/cost` e seus limites podem ser fracionários.
+- **Texto não vazio de verdade.** `$defs/text` exige ao menos um caractere que não seja espaço Unicode nem invisível comum
+  (ZWSP/ZWNJ/ZWJ, word joiner, BOM). `source`, identidades, nomes de métricas, `hypothesis` etc. só com espaço não valem.
+  Outros caracteres invisíveis ou confundíveis (homóglifos) não são cobertos. É checagem de **declaração**: `source` e
+  identidade não são autenticadas nem verificadas.
+- **Treino × holdout.** Além de `holdout_used_for_training=false`, é `E_HOLDOUT_TRAINING` quando um arquivo `holdout`
+  tem o mesmo `sha256` ou o mesmo caminho normalizado (NFKC, `\`→`/`, `normpath`, casefold) de um arquivo `train`.
+  Detecta só colisão *declarada e conhecida*; não prova ausência de vazamento (conteúdo, quase-duplicatas, derivados).
+- **Independência do revisor.** Identidades comparadas com NFKC, espaços colapsados e casefold. Compara declarações.
+- **Ausência em `observed`.** `retries`/`cost` ausentes significam *não informado* (desconhecido), não zero, e não provam
+  que o orçamento foi respeitado. `COMPLETED` exige a lista `artifacts`, mas ela pode ser vazia: não se exige artefato de
+  toda corrida sem decisão explícita (pendente de ADR/issue de avaliação).
+- **Fora do escopo de H01.** Hash é só formato: não há verificação de existência ou conteúdo dos arquivos, de autorização real
+  nem dos gates estatísticos (ADR-0003); isso pertence a camada posterior (#6/#25).
+
+### Paridade com o draft 2020-12
+
+`minischema.py` tem o mesmo resultado estrutural que `Draft202012Validator` para as palavras-chave usadas
+(`integer` aceita `3.0`; `uniqueItems` usa igualdade JSON; `pattern` é busca sem âncora implícita). Divergências deliberadas:
+
+1. `$` em `pattern` significa fim de texto (ECMA-262), então `"<hash>\n"` é rejeitado; o `jsonschema` em Python usa `re` e o aceitaria.
+2. NaN/Infinity não são números válidos (o `jsonschema` em Python os aceita como `number`).
+3. Regras procedurais além do schema (não expressáveis no draft): `E_BUDGET_EXCEEDED`, `E_NON_FINITE`, métricas planejadas ⊆
+   reportadas, colisão treino×holdout, independência do revisor.
+
+O schema inteiro é inspecionado antes de validar: palavra-chave não suportada em qualquer ramo levanta `SchemaError`.
+`test_schemas.DraftParityTests` compara com `jsonschema` quando instalado (senão é ignorado, não é CI obrigatório).
+
 ## Catálogo de erros (`engmath-validation-errors/1`)
 
 Códigos estáveis em `validate.ERROR_CODES`. Principais: `E_MISSING_HASH`, `E_MISSING_DATASET`,
 `E_MISSING_AUTHORIZATION`, `E_MISSING_METRIC`, `E_INVALID_HASH`, `E_VALUE_NOT_ALLOWED`, `E_HOLDOUT_TRAINING`,
-`E_GPU_NOT_AUTHORIZED`, `E_BUDGET_EXCEEDED`, `E_REVIEWER_NOT_INDEPENDENT`, `E_UNSUPPORTED_SCHEMA_VERSION`.
-Mudar o significado de um código exige nova versão do catálogo.
+`E_GPU_NOT_AUTHORIZED`, `E_BUDGET_EXCEEDED`, `E_NON_FINITE`, `E_REVIEWER_NOT_INDEPENDENT`, `E_UNSUPPORTED_SCHEMA_VERSION`.
+Mudar o significado de um código exige nova versão do catálogo; `E_NON_FINITE` é acréscimo.
 
 ## Testes
 
@@ -57,4 +91,4 @@ python -m pytest harness/tests        # opcional, se pytest estiver instalado
 
 Fixtures em `harness/tests/fixtures/` são sintéticas e provisórias. Não há dependência de `jsonschema`:
 `minischema.py` implementa o subconjunto usado e levanta erro para palavra-chave desconhecida. Os `.schema.json`
-seguem JSON Schema padrão, mas a equivalência com um validador externo não foi verificada.
+seguem JSON Schema padrão; a paridade com um validador externo só é checada se `jsonschema` estiver instalado (ver acima).

@@ -4,6 +4,7 @@ import io
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -53,6 +54,26 @@ class CliTests(unittest.TestCase):
     def test_invalid_json_and_missing_file_fail(self):
         self.assertEqual(run("validate-run", str(FIXTURES / "invalid" / "not_json.json"))[0], cli.EXIT_FAIL)
         self.assertEqual(run("validate-run", str(FIXTURES / "nao-existe.json"))[0], cli.EXIT_FAIL)
+
+    def test_overflow_limit_is_fail_not_ok(self):
+        text = (FIXTURES / "valid" / "run_manifest_completed.json").read_text(encoding="utf-8")
+        self.assertIn('"max_steps": 30', text)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "overflow.json"
+            path.write_text(text.replace('"max_steps": 30', '"max_steps": 1e999'), encoding="utf-8")
+            code, out = run("validate-run", "--format", "json", str(path))
+        self.assertEqual(code, cli.EXIT_FAIL)
+        self.assertEqual(json.loads(out)["errors"][0]["code"], "E_INVALID_JSON")
+
+    def test_holdout_collision_is_fail(self):
+        doc = json.loads((FIXTURES / "valid" / "run_manifest_completed.json").read_text(encoding="utf-8"))
+        doc["dataset"]["files"].append(dict(doc["dataset"]["files"][0], role="holdout"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "collision.json"
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            code, out = run("validate-run", "--format", "json", str(path))
+        self.assertEqual(code, cli.EXIT_FAIL)
+        self.assertIn("E_HOLDOUT_TRAINING", [e["code"] for e in json.loads(out)["errors"]])
 
     def test_usage_error(self):
         with self.assertRaises(SystemExit) as ctx:

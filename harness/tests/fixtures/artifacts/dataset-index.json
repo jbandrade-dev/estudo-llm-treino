@@ -1,0 +1,1 @@
+{"files":[{"path":"harness/tests/fixtures/artifacts/train.jsonl","sha256":"d488f85e084c14063f91927f477d0fd5fe556b83a40732ba238b79b72b760225"},{"path":"harness/tests/fixtures/artifacts/holdout.jsonl","sha256":"c01ffceef6b58887b0c8eee0b22c3083ec89e00f8e22813db626f4f39b784a9e"}],"synthetic_fixture":true}

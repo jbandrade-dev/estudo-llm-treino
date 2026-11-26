@@ -5,6 +5,7 @@ Palavra-chave desconhecida levanta SchemaError: nunca é ignorada em silêncio.
 """
 
 import json
+import math
 import re
 from dataclasses import dataclass
 
@@ -26,13 +27,76 @@ class Violation:
     path: str  # JSON Pointer da instância
     keyword: str
     message: str
+    expected: object = None  # valor da palavra-chave (ex.: o pattern) que originou a violação
 
 
 def validate(instance, schema):
-    """Retorna a lista de Violation (vazia se a instância é válida)."""
+    """Retorna a lista de Violation (vazia se a instância é válida).
+
+    O schema inteiro é inspecionado antes: palavra-chave desconhecida em qualquer
+    subschema (visitado ou não pela instância) levanta SchemaError.
+    """
+    _check_keywords(schema)
     out = []
     _check(instance, schema, schema, "", out)
     return out
+
+
+def _check_keywords(schema):
+    if not isinstance(schema, dict):
+        return
+    for key, value in schema.items():
+        if key in ("properties", "patternProperties", "$defs"):
+            for sub in value.values():
+                _check_keywords(sub)
+        elif key in ("items", "additionalProperties", "if", "then", "else"):
+            _check_keywords(value)
+        elif key == "allOf":
+            for sub in value:
+                _check_keywords(sub)
+        elif key not in _ANNOTATIONS and key not in _KEYWORDS and not key.startswith("x-"):
+            raise SchemaError("palavra-chave não suportada: %r" % (key,))
+
+
+def _ecma_pattern(pattern):
+    """Traduz o '$' de fim de texto (ECMA-262, sem flag multiline) para '\\Z' do Python.
+
+    '$' do Python também casa antes de uma quebra de linha final; no JSON Schema (ECMA-262) não.
+    O pattern continua sem âncora implícita (busca, como no draft).
+    """
+    out, i, in_class = [], 0, False
+    while i < len(pattern):
+        ch = pattern[i]
+        if ch == "\\" and i + 1 < len(pattern):
+            out.append(pattern[i:i + 2])
+            i += 2
+            continue
+        if ch == "[":
+            in_class = True
+        elif ch == "]":
+            in_class = False
+        elif ch == "$" and not in_class:
+            ch = "\\Z"
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _canon(value):
+    """Forma hashável para uniqueItems: 1 e 1.0 são iguais; True e 1 são distintos."""
+    if isinstance(value, bool):
+        return ("b", value)
+    if isinstance(value, (int, float)):
+        return ("n", value)
+    if isinstance(value, list):
+        return ("l", tuple(_canon(v) for v in value))
+    if isinstance(value, dict):
+        return ("d", frozenset((k, _canon(v)) for k, v in value.items()))
+    return ("v", value)
+
+
+def _finite(value):
+    return not isinstance(value, float) or math.isfinite(value)
 
 
 def _pointer(path, token):
@@ -50,10 +114,13 @@ def _is_type(value, name):
         return isinstance(value, bool)
     if name == "null":
         return value is None
+    # Como no draft, 3.0 é integer. NaN/Infinity não são números válidos aqui (JSON não os define).
     if name == "integer":
-        return isinstance(value, int) and not isinstance(value, bool)
+        if isinstance(value, bool):
+            return False
+        return isinstance(value, int) or (isinstance(value, float) and math.isfinite(value) and value.is_integer())
     if name == "number":
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and _finite(value)
     raise SchemaError("tipo desconhecido: %r" % (name,))
 
 
@@ -98,11 +165,10 @@ def _check(value, schema, root, path, out):
             out.append(Violation(path, "minLength", "texto menor que %d" % schema["minLength"]))
         if "maxLength" in schema and len(value) > schema["maxLength"]:
             out.append(Violation(path, "maxLength", "texto maior que %d" % schema["maxLength"]))
-        # \Z evita que "$" aceite uma quebra de linha final.
-        if "pattern" in schema and not re.search("(?:%s)\\Z" % schema["pattern"], value):
-            out.append(Violation(path, "pattern", "não casa com %s" % schema["pattern"]))
+        if "pattern" in schema and not re.search(_ecma_pattern(schema["pattern"]), value):
+            out.append(Violation(path, "pattern", "não casa com %s" % schema["pattern"], schema["pattern"]))
 
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and _finite(value):
         if "minimum" in schema and value < schema["minimum"]:
             out.append(Violation(path, "minimum", "menor que %s" % schema["minimum"]))
         if "maximum" in schema and value > schema["maximum"]:
@@ -116,7 +182,7 @@ def _check(value, schema, root, path, out):
         if "maxItems" in schema and len(value) > schema["maxItems"]:
             out.append(Violation(path, "maxItems", "mais de %d itens" % schema["maxItems"]))
         if schema.get("uniqueItems"):
-            seen = [json.dumps(v, sort_keys=True) for v in value]
+            seen = [_canon(v) for v in value]
             if len(set(seen)) != len(seen):
                 out.append(Violation(path, "uniqueItems", "itens repetidos"))
         if "items" in schema:

@@ -8,18 +8,34 @@
   "experiment": "02-mlp",
   "phase": "P1",
   "seed": 3407,
-  "environment": { "python": "fixture", "platform": "fixture" },
-  "hardware": { "device": "cpu" },
+  "environment": {
+    "python": "fixture",
+    "platform": "fixture"
+  },
+  "hardware": {
+    "device": "cpu"
+  },
   "dataset": {
     "revision": "fixture-dataset-r0",
-    "manifest_sha256": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+    "manifest_sha256": "cb4244c05424be72347c41888e6089771912c53edeaa3054208df4f0f24e5c44",
     "holdout_used_for_training": false,
     "files": [
-      { "path": "fixture/train.jsonl", "role": "train", "sha256": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3" },
-      { "path": "fixture/holdout.jsonl", "role": "holdout", "sha256": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4" }
+      {
+        "path": "harness/tests/fixtures/artifacts/train.jsonl",
+        "role": "train",
+        "sha256": "d488f85e084c14063f91927f477d0fd5fe556b83a40732ba238b79b72b760225"
+      },
+      {
+        "path": "harness/tests/fixtures/artifacts/holdout.jsonl",
+        "role": "holdout",
+        "sha256": "c01ffceef6b58887b0c8eee0b22c3083ec89e00f8e22813db626f4f39b784a9e"
+      }
     ]
   },
-  "config": { "path": "fixture/config.json", "sha256": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1" },
+  "config": {
+    "path": "harness/tests/fixtures/artifacts/config.json",
+    "sha256": "f49abe6c289fbc99bf5da16f157c61306fc6b622f43987779fc0a8064ff0c222"
+  },
   "authorization": {
     "source": "fixture: sem autorização real",
     "gpu_authorized": false,
@@ -29,14 +45,27 @@
     "max_retries": 1,
     "max_cost": 0
   },
-  "metrics_planned": ["metric_a", "metric_b"],
-  "observed": { "steps": 0, "tokens": 0, "seconds": 0 },
+  "metrics_planned": [
+    "metric_a",
+    "metric_b"
+  ],
+  "observed": {
+    "steps": 0,
+    "tokens": 0,
+    "seconds": 0
+  },
   "metrics": {
-    "path": "fixture/metrics.json",
-    "sha256": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
-    "names": ["metric_a", "metric_b"]
+    "path": "harness/tests/fixtures/artifacts/metrics.json",
+    "sha256": "f3324944adfcf70acac4b7be6132967003cde680ac0f383be2c7b0ff3d7e31b6",
+    "names": [
+      "metric_a",
+      "metric_b"
+    ]
   },
   "artifacts": [
-    { "path": "fixture/log.txt", "sha256": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6" }
+    {
+      "path": "harness/tests/fixtures/artifacts/log.txt",
+      "sha256": "c0213d97c707b18f5e9775cebc609e3bf5b750c616915ff39d3faa0f6520f6d2"
+    }
   ]
 }
