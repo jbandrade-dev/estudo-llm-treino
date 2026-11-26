@@ -25,7 +25,11 @@ class InvalidGeometry(ValueError):
 
 
 def span_width(width_mm: float, thickness_mm: float, dividers: int) -> float:
-    """Exact (float) useful span width in mm; raises InvalidGeometry otherwise."""
+    """Useful span width in mm (plain float arithmetic, no deliberate rounding).
+
+    Raises InvalidGeometry otherwise. Float evaluation is not decimal-exact;
+    resolution/tolerance policy belongs to #23.
+    """
     for name, v in (("width_mm", width_mm), ("thickness_mm", thickness_mm)):
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
             raise InvalidGeometry(f"{name} must be a finite number")
@@ -40,5 +44,15 @@ def span_width(width_mm: float, thickness_mm: float, dividers: int) -> float:
 
 
 def in_domain(width_mm: float, thickness_mm: float, dividers: int) -> bool:
+    """True only for well-typed, finite values inside the provisional DOMAIN.
+
+    Types follow span_width (no bool, no non-integer dividers); the domain is an
+    experimental range only, span_width itself stays unbounded (extrapolation).
+    """
+    for v in (width_mm, thickness_mm):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            return False
+    if isinstance(dividers, bool) or not isinstance(dividers, int):
+        return False
     (w0, w1), (t0, t1), (d0, d1) = DOMAIN.values()
     return w0 <= width_mm <= w1 and t0 <= thickness_mm <= t1 and d0 <= dividers <= d1

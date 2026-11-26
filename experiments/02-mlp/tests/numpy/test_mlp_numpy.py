@@ -6,6 +6,7 @@ Run (from repo root):
 import hashlib
 import sys
 import unittest
+from fractions import Fraction
 from pathlib import Path
 
 # Only the slice's own directory is added; its parent is NOT put on sys.path
@@ -94,6 +95,56 @@ class TestTraining(unittest.TestCase):
         h2 = m.MLP([1, 4, 1]).fit(x, x, lr=0.01, steps=5, batch_size=3)
         self.assertEqual(h1, h2)
 
+    @staticmethod
+    def _recorded_batches(seed, steps, n=10, batch_size=3):
+        """Run fit on x = 0..n-1 and return the batches (as x values) it consumed."""
+        seen = []
+
+        class Spy(m.MLP):
+            def loss_and_grads(self, xb, yb):
+                seen.append(tuple(xb[:, 0].astype(int)))
+                return super().loss_and_grads(xb, yb)
+
+        x = np.arange(n, dtype=float).reshape(-1, 1)  # value == row index
+        Spy([1, 4, 1]).fit(x, x * 0.01, lr=1e-6, steps=steps, batch_size=batch_size, seed=seed)
+        return seen
+
+    def test_minibatch_indices_valid_and_diverse(self):
+        batches = self._recorded_batches(seed=7, steps=12)
+        self.assertEqual(len(batches), 12)
+        for b in batches:
+            self.assertEqual(len(b), 3)
+            self.assertEqual(len(set(b)), 3, "no repeated rows within a batch")
+            self.assertTrue(all(0 <= i < 10 for i in b))
+        self.assertGreater(len(set(batches)), 3, "batches must vary between steps")
+        self.assertNotEqual(set(batches), {(0, 1, 2)})
+        covered = {i for b in batches for i in b}
+        self.assertGreater(len(covered), 6)
+
+    def test_minibatch_seed_controls_sampling(self):
+        a = self._recorded_batches(seed=1, steps=12)
+        b = self._recorded_batches(seed=2, steps=12)
+        self.assertEqual(a, self._recorded_batches(seed=1, steps=12))
+        self.assertNotEqual(a, b)
+
+    def test_minibatch_one_step_oracle(self):
+        n, bs, seed, lr = 10, 3, 5, 0.05
+        x = np.linspace(-1, 1, n).reshape(-1, 1)
+        y = x ** 2
+        net = m.MLP([1, 4, 1])
+        ref = m.MLP([1, 4, 1])
+        idx = np.random.default_rng(seed).choice(n, size=bs, replace=False)
+        _, g = ref.loss_and_grads(x[idx], y[idx])
+        expected = [p - lr * gi for p, gi in zip(ref.params, g)]
+        net.fit(x, y, lr=lr, steps=1, batch_size=bs, seed=seed)
+        self.assertEqual(len(net.params), len(expected))
+        for got, want in zip(net.params, expected):  # every W and b, not just W0/b1
+            np.testing.assert_allclose(got, want, rtol=1e-12, atol=1e-15)
+        # and it differs from the first-rows batch (guards fixed-slice sampling)
+        ref2 = m.MLP([1, 4, 1])
+        _, g2 = ref2.loss_and_grads(x[:bs], y[:bs])
+        self.assertFalse(np.allclose(g[0], g2[0]))
+
     def test_invalid_inputs(self):
         net = m.MLP([2, 3, 1])
         with self.assertRaises(ValueError):
@@ -109,6 +160,50 @@ class TestTraining(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.MLP([3])
 
+    def test_fit_rejects_non_finite_y_without_changes(self):
+        for bad in (np.nan, np.inf, -np.inf):
+            net = m.MLP([2, 3, 1])
+            before = [p.copy() for p in net.params]
+            y = np.zeros((4, 1))
+            y[1, 0] = bad
+            with self.assertRaises(ValueError):
+                net.fit(np.ones((4, 2)), y, lr=0.1, steps=2)
+            for b, p in zip(before, net.params):
+                np.testing.assert_array_equal(b, p)
+
+    def test_sgd_step_validates_grads_before_mutating(self):
+        net = m.MLP([2, 3, 1])
+        before = [p.copy() for p in net.params]
+        good = [np.ones_like(p) for p in net.params]
+        bad_cases = {
+            "empty": [],
+            "too_few": good[:-1],
+            "too_many": good + [np.ones(1)],
+            "wrong_shape_last": good[:-1] + [np.ones(5)],
+            "nan_last": good[:-1] + [np.array([np.nan])],
+            "inf_first": [np.full_like(good[0], np.inf)] + good[1:],
+        }
+        for name, grads in bad_cases.items():
+            with self.subTest(case=name), self.assertRaises(ValueError):
+                net.sgd_step(grads, 0.1)
+            for b, p in zip(before, net.params):  # nothing changed, even partially
+                np.testing.assert_array_equal(b, p)
+        net.sgd_step(good, 0.1)
+        for b, p in zip(before, net.params):
+            np.testing.assert_allclose(p, b - 0.1)
+
+    def test_numerical_grads_restores_params_and_validates_eps(self):
+        net = m.MLP([2, 3, 1])
+        before = [p.copy() for p in net.params]
+        x = np.ones((2, 2))
+        for eps in (0.0, -1e-6, float("nan"), float("inf")):
+            with self.subTest(eps=eps), self.assertRaises(ValueError):
+                m.numerical_grads(net, x, np.zeros((2, 1)), eps=eps)
+        with self.assertRaises(ValueError):  # loss fails (shape mismatch) mid-loop
+            m.numerical_grads(net, x, np.zeros((3, 1)))
+        for b, p in zip(before, net.params):
+            np.testing.assert_array_equal(b, p)
+
 
 class TestSpanReference(unittest.TestCase):
     def test_values(self):
@@ -118,6 +213,52 @@ class TestSpanReference(unittest.TestCase):
     def test_not_rounded(self):
         self.assertAlmostEqual(span_width(1000, 18, 2), (1000 - 72) / 3)
         self.assertNotEqual(span_width(1000, 18, 2), round(span_width(1000, 18, 2)))
+
+    def test_independent_table_all_dividers(self):
+        # Independent expected values (hand-derived, exact Fractions), n = 0..5.
+        table = [
+            (600, 15, 0, Fraction(570)),
+            (800, 18, 1, Fraction(373)),
+            (1000, 18, 2, Fraction(928, 3)),
+            (1000, 20, 3, Fraction(225)),
+            (1200, 18, 4, Fraction(1092, 5)),
+            (1200, 25, 5, Fraction(1025, 6)),
+        ]
+        for w, t, n, want in table:
+            with self.subTest(w=w, t=t, n=n):
+                self.assertAlmostEqual(span_width(w, t, n), float(want), places=9)
+
+    def test_conservation_invariant(self):
+        # W == 2t + n*t + (n+1)*span for every n, including domain margins.
+        for n in range(0, 6):
+            for w, t in ((400, 12), (400, 25), (1200, 12), (1200, 25), (733.5, 15)):
+                if w - (n + 2) * t <= 0:
+                    with self.assertRaises(InvalidGeometry):
+                        span_width(w, t, n)
+                    continue
+                with self.subTest(w=w, t=t, n=n):
+                    s = Fraction(span_width(w, t, n))
+                    total = 2 * Fraction(t) + n * Fraction(t) + (n + 1) * s
+                    self.assertLess(abs(total - Fraction(w)), Fraction(1, 10**9))
+
+    def test_margin_boundary(self):
+        self.assertAlmostEqual(span_width(36.5, 18, 0), 0.5)
+        with self.assertRaises(InvalidGeometry):
+            span_width(36, 18, 0)  # exactly zero span
+        with self.assertRaises(InvalidGeometry):
+            span_width(35.5, 18, 0)
+
+    def test_in_domain_coherent_with_span_width_types(self):
+        self.assertTrue(in_domain(400, 12, 0))
+        self.assertTrue(in_domain(1200.0, 25.0, 5))
+        for args in [(399.9, 18, 1), (1200.1, 18, 1), (800, 11.9, 1), (800, 25.1, 1),
+                     (800, 18, -1), (800, 18, 6),
+                     (800, 18, 1.5), (800, 18, True), (True, 18, 1), (800, True, 1),
+                     (float("nan"), 18, 1), (800, float("inf"), 1), ("800", 18, 1)]:
+            with self.subTest(args=args):
+                self.assertFalse(in_domain(*args))
+        # Domain is a provisional range only: the oracle itself still extrapolates.
+        self.assertGreater(span_width(1600, 18, 1), 0)
 
     def test_invalid(self):
         for args in [(0, 18, 1), (-5, 18, 1), (500, 0, 1), (500, 18, -1), (500, 18, 1.5),
@@ -144,12 +285,60 @@ class TestFixtures(unittest.TestCase):
         self.assertIn("PROVISIONAL", self.fx["status"])
         self.assertEqual(self.fx["seed"], 3407)
 
+    SPLITS = ["train", "val", "holdout_in_domain", "extrapolation"]
+
+    def test_expected_cardinalities(self):
+        for name, count in (("train", 400), ("val", 100), ("holdout_in_domain", 100),
+                            ("extrapolation", 100), ("edge_cases", 6), ("invalid", 10)):
+            self.assertEqual(len(self.fx[name]), count, name)
+
+    def test_unique_within_split(self):
+        for n in self.SPLITS + ["edge_cases"]:
+            keys = [self.key(r) for r in self.fx[n]]
+            self.assertEqual(len(keys), len(set(keys)), f"duplicates in {n}")
+
     def test_splits_disjoint(self):
-        names = ["train", "val", "holdout_in_domain", "extrapolation"]
-        sets = [{self.key(r) for r in self.fx[n]} for n in names]
-        for i in range(len(sets)):
-            for j in range(i + 1, len(sets)):
-                self.assertFalse(sets[i] & sets[j], (names[i], names[j]))
+        sets = {n: {self.key(r) for r in self.fx[n]} for n in self.SPLITS}
+        for n, s in sets.items():
+            self.assertTrue(s, f"{n} is empty")  # no vacuous pass
+        for i, a in enumerate(self.SPLITS):
+            for b in self.SPLITS[i + 1:]:
+                self.assertFalse(sets[a] & sets[b], (a, b))
+
+    def test_edge_cases_separate_and_cover_extremes(self):
+        edge = {self.key(r) for r in self.fx["edge_cases"]}
+        for n in self.SPLITS:
+            self.assertFalse(edge & {self.key(r) for r in self.fx[n]}, n)
+        (w0, w1), _, _ = DOMAIN.values()
+        self.assertEqual({k[0] for k in edge}, {w0, w1})
+        self.assertEqual({k[2] for k in edge}, {0, 5})
+        self.assertEqual({k[1] for k in edge}, {12.0, 25.0})
+
+    def test_in_domain_split_coverage(self):
+        # Every divider count and thickness is exercised in the training split.
+        train = self.fx["train"]
+        self.assertEqual({r["dividers"] for r in train}, set(range(0, 6)))
+        self.assertEqual({r["thickness_mm"] for r in train}, set(make_fixtures.THICKNESSES))
+        for r in self.fx["extrapolation"]:
+            self.assertLessEqual(r["width_mm"], DOMAIN["width_mm"][1] + 400.0)
+
+    def test_invalid_list_contents(self):
+        reasons = [r["reason"] for r in self.fx["invalid"]]
+        self.assertEqual(len(reasons), len(set(reasons)))
+        for needed in ("width zero", "thickness negative", "non-integer dividers",
+                       "panels consume whole width", "NaN width", "inf width"):
+            self.assertIn(needed, reasons)
+
+    def test_labels_match_independent_oracle(self):
+        # Exact-rational oracle written separately from span_reference.span_width.
+        def oracle(w, t, n):
+            return (Fraction(w) - (n + 2) * Fraction(t)) / (n + 1)
+
+        for name in self.SPLITS + ["edge_cases"]:
+            for r in self.fx[name]:
+                want = oracle(r["width_mm"], r["thickness_mm"], r["dividers"])
+                self.assertGreater(want, 0)
+                self.assertLess(abs(Fraction(r["span_mm"]) - want), Fraction(1, 10**9), (name, r))
 
     def test_domains_and_targets(self):
         for n in ("train", "val", "holdout_in_domain", "edge_cases"):

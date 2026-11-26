@@ -107,7 +107,20 @@ class MLP:
     def sgd_step(self, grads, lr: float) -> None:
         if not (lr > 0.0 and np.isfinite(lr)):
             raise ValueError("lr must be positive and finite")
-        for p, g in zip(self.params, grads):
+        params = self.params
+        grads = list(grads)
+        if len(grads) != len(params):
+            raise ValueError(f"expected {len(params)} gradients, got {len(grads)}")
+        checked = []
+        # Validate everything first so an invalid call leaves the model untouched.
+        for p, g in zip(params, grads):
+            g = np.asarray(g, dtype=np.float64)
+            if g.shape != p.shape:
+                raise ValueError(f"gradient shape {g.shape} != parameter shape {p.shape}")
+            if not np.all(np.isfinite(g)):
+                raise ValueError("gradient contains NaN/inf")
+            checked.append(g)
+        for p, g in zip(params, checked):
             p -= lr * g  # in place: params are the live arrays
 
     def fit(self, x, y, lr: float, steps: int, batch_size: int | None = None, seed: int = DEFAULT_SEED):
@@ -116,6 +129,8 @@ class MLP:
         y = np.asarray(y, dtype=np.float64)
         if y.ndim != 2 or y.shape[0] != x.shape[0] or y.shape[1] != self.sizes[-1]:
             raise ValueError(f"y must have shape ({x.shape[0]}, {self.sizes[-1]}), got {y.shape}")
+        if not np.all(np.isfinite(y)):
+            raise ValueError("y contains NaN/inf")
         if steps < 1:
             raise ValueError("steps must be >= 1")
         rng = np.random.default_rng(seed)
@@ -137,6 +152,8 @@ class MLP:
 
 def numerical_grads(model: MLP, x, y, eps: float = 1e-6):
     """Central finite-difference gradients of the MSE, same layout as backward."""
+    if not (eps > 0.0 and np.isfinite(eps)):
+        raise ValueError("eps must be positive and finite")
     out = []
     for p in model.params:
         g = np.zeros_like(p)
@@ -144,11 +161,13 @@ def numerical_grads(model: MLP, x, y, eps: float = 1e-6):
         for _ in it:
             idx = it.multi_index
             old = p[idx]
-            p[idx] = old + eps
-            lp = mse(model.forward(x), y)
-            p[idx] = old - eps
-            lm = mse(model.forward(x), y)
-            p[idx] = old
+            try:
+                p[idx] = old + eps
+                lp = mse(model.forward(x), y)
+                p[idx] = old - eps
+                lm = mse(model.forward(x), y)
+            finally:
+                p[idx] = old  # always restore, even if the loss raises
             g[idx] = (lp - lm) / (2.0 * eps)
         out.append(g)
     return out
