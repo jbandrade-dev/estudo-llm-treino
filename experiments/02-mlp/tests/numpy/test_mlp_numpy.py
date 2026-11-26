@@ -388,6 +388,66 @@ class TestLossMagnitude(unittest.TestCase):
             np.testing.assert_array_equal(a, b)
 
 
+class TestUnderflowAndGradientGuards(unittest.TestCase):
+    """R4-01/02/03: lower float64 boundary, ambient-errstate independence."""
+
+    POLICIES = TestLossMagnitude.POLICIES
+    SUBNORMAL_MIN = 5e-324  # 2**-1074
+
+    def test_representable_subnormal_mse_is_not_a_false_zero(self):
+        # Exact mean rounds to the smallest subnormal although each square is
+        # below it (Fraction oracle on the exact binary values).
+        for ys in ([2e-162, 1.4e-162], [2.3e-162, 1.2e-162]):
+            exact = sum(Fraction(v) ** 2 for v in ys) / len(ys)
+            self.assertEqual(float(exact), self.SUBNORMAL_MIN)
+            yt = np.array(ys).reshape(-1, 1)
+            for pol in TestLossMagnitude.POLICIES:
+                with self.subTest(ys=ys, policy=pol), np.errstate(**pol):
+                    self.assertEqual(m.mse(np.zeros_like(yt), yt), self.SUBNORMAL_MIN)
+                    net = TestLossMagnitude._zero_net()
+                    hist = net.fit(np.zeros((2, 1)), yt, 0.01, 1)
+                    self.assertEqual(hist, [self.SUBNORMAL_MIN])
+
+    def test_legitimate_zero_rounding_is_still_zero(self):
+        yt = np.full((2, 1), 1e-170)  # exact mean ~1e-340 rounds to 0
+        self.assertEqual(m.mse(np.zeros_like(yt), yt), 0.0)
+        self.assertEqual(m.mse(np.zeros((2, 1)), np.zeros((2, 1))), 0.0)
+
+    def test_sgd_underflow_is_independent_of_ambient_errstate(self):
+        for pol in self.POLICIES:
+            with self.subTest(policy=pol), np.errstate(**pol):
+                net = TestLossMagnitude._zero_net()
+                net.sgd_step([np.full((1, 1), 1e-160), np.full(1, 1e-160)], 1e-160)
+                np.testing.assert_array_equal(net.weights[0], [[-1e-320]])
+                np.testing.assert_array_equal(net.biases[0], [-1e-320])
+                self.assertLess(net.biases[0][0], 0.0)  # subnormal, not flushed to 0
+                net = TestLossMagnitude._zero_net()
+                hist = net.fit(np.zeros((1, 1)), np.full((1, 1), 1e-100), 1e-250, 1)
+                self.assertAlmostEqual(hist[0] / 1e-200, 1.0, delta=4e-16)
+
+    def test_errstate_is_restored_after_calls(self):
+        with np.errstate(under="raise", over="warn"):
+            net = TestLossMagnitude._zero_net()
+            net.sgd_step([np.ones((1, 1)), np.ones(1)], 0.1)
+            m.mse(np.zeros((2, 1)), np.full((2, 1), 2e-162))
+            self.assertEqual(np.geterr()["under"], "raise")
+            self.assertEqual(np.geterr()["over"], "warn")
+
+    def test_finite_loss_with_nonfinite_gradient_is_rejected(self):
+        # x=1e308, y=2: loss is 4 but dW = -4e308 overflows.
+        x, y = np.array([[1e308]]), np.array([[2.0]])
+        for pol in TestLossMagnitude.POLICIES:
+            with self.subTest(policy=pol), np.errstate(**pol):
+                net = TestLossMagnitude._zero_net()
+                before = [p.copy() for p in net.params]
+                with self.assertRaises(ValueError):
+                    net.loss_and_grads(x, y)
+                with self.assertRaises(ValueError):
+                    net.fit(x, y, 0.01, 1)
+                for b, p in zip(before, net.params):
+                    np.testing.assert_array_equal(b, p)
+
+
 class TestSpanReference(unittest.TestCase):
     def test_values(self):
         self.assertEqual(span_width(800, 18, 1), (800 - 3 * 18) / 2)

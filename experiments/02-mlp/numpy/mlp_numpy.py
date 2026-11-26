@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 
 DEFAULT_SEED = 3407
+_TINY = float(np.finfo(np.float64).tiny)  # smallest positive normal float64
 
 
 def relu(z: np.ndarray) -> np.ndarray:
@@ -32,11 +33,15 @@ def mse(y_pred: np.ndarray, y_true: np.ndarray) -> float:
         if not np.all(np.isfinite(diff)):
             raise ValueError("loss undefined: prediction/target difference is not finite")
         direct = float(np.mean(diff ** 2))
-        if np.isfinite(direct):
+        if np.isfinite(direct) and direct >= _TINY:
             return direct  # nominal path, bit-identical to the plain formula
-        # The plain sum overflowed although the mean may still be representable:
-        # rescale by the largest |diff| so every summand is <= 1.
+        # Either the plain sum overflowed although the mean may be representable,
+        # or the result is in the subnormal/zero range where squaring each term
+        # rounds prematurely (false zero). Rescale by the largest |diff| so every
+        # summand is <= 1. A result that still rounds to 0 is legitimate IEEE.
         scale = float(np.max(np.abs(diff)))
+        if scale == 0.0:
+            return 0.0
         ratio = float(np.mean((diff / scale) ** 2))  # in (0, 1]
         loss = (scale * ratio) * scale
     if not np.isfinite(loss):
@@ -143,7 +148,9 @@ class MLP:
                 raise ValueError(f"gradient shape {g.shape} != parameter shape {p.shape}")
             if not np.all(np.isfinite(g)):
                 raise ValueError("gradient contains NaN/inf")
-            with np.errstate(over="ignore", invalid="ignore"):
+            # Policy: underflow follows IEEE rounding (subnormal/zero accepted),
+            # independent of the ambient errstate; overflow is rejected below.
+            with np.errstate(all="ignore"):
                 new = p - lr * g
             if not np.all(np.isfinite(new)):
                 raise ValueError("SGD update overflows to NaN/inf")
