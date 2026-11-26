@@ -309,6 +309,85 @@ class TestTraining(unittest.TestCase):
             np.testing.assert_array_equal(b, p)
 
 
+class TestLossMagnitude(unittest.TestCase):
+    """R3-01: no false infinite loss; unsupported magnitudes are rejected."""
+
+    POLICIES = ({"all": "ignore"}, {"all": "warn"}, {"all": "raise"})
+
+    @staticmethod
+    def _zero_net():
+        net = m.MLP([1, 1])
+        net.weights[0][:] = 0.0
+        net.biases[0][:] = 0.0
+        return net
+
+    @staticmethod
+    def _decimal_mean_sq(diffs):
+        import decimal
+        with decimal.localcontext() as ctx:
+            ctx.prec = 100
+            vals = [decimal.Decimal.from_float(float(d)) for d in diffs]
+            return sum(v * v for v in vals) / len(vals)
+
+    def test_representable_mean_matches_decimal_oracle(self):
+        for pol in self.POLICIES:
+            for y in (1e154, 1.3e154, 5e153):  # mean <= float64 max (~1.797e308)
+                with self.subTest(policy=pol, y=y), np.errstate(**pol):
+                    net = self._zero_net()
+                    yt = np.full((2, 1), y)
+                    loss, grads = net.loss_and_grads(np.zeros((2, 1)), yt)
+                    expect = float(self._decimal_mean_sq([y, y]))
+                    self.assertTrue(np.isfinite(loss))
+                    self.assertAlmostEqual(loss / expect, 1.0, delta=4e-16)
+                    self.assertTrue(all(np.all(np.isfinite(g)) for g in grads))
+
+    def test_mixed_magnitudes_match_decimal_oracle(self):
+        diffs = [1e154, -1e154, 1e100, 3.0, 0.0, 2e154]
+        yt = np.array(diffs).reshape(-1, 1)
+        loss = m.mse(np.zeros_like(yt), yt)
+        expect = float(self._decimal_mean_sq(diffs))
+        self.assertAlmostEqual(loss / expect, 1.0, delta=1e-15)
+
+    def test_nominal_mse_is_unchanged(self):
+        rng = np.random.default_rng(5)
+        a, b = rng.normal(size=(7, 3)), rng.normal(size=(7, 3))
+        self.assertEqual(m.mse(a, b), float(np.mean((a - b) ** 2)))
+
+    def test_out_of_range_loss_is_rejected(self):
+        for pol in self.POLICIES:
+            for y in (1.4e154, 1e155, 1e200, 1e308):
+                with self.subTest(policy=pol, y=y), np.errstate(**pol):
+                    net = self._zero_net()
+                    before = [p.copy() for p in net.params]
+                    yt = np.full((2, 1), y)
+                    with self.assertRaises(ValueError):
+                        net.loss_and_grads(np.zeros((2, 1)), yt)
+                    with self.assertRaises(ValueError):
+                        net.fit(np.zeros((2, 1)), yt, 0.01, 1)
+                    for b, p in zip(before, net.params):
+                        np.testing.assert_array_equal(b, p)
+
+    def test_fit_accepts_representable_large_loss(self):
+        for pol in self.POLICIES:
+            net = self._zero_net()
+            with np.errstate(**pol):
+                hist = net.fit(np.zeros((2, 1)), np.full((2, 1), 1e154), 0.01, 1)
+            self.assertTrue(all(np.isfinite(hist)))
+            self.assertAlmostEqual(hist[0] / 1e308, 1.0, delta=1e-15)
+
+    def test_multipass_nonfinite_loss_raises_without_history(self):
+        x, y = np.ones((1, 1)), np.ones((1, 1))
+        ref = self._zero_net()
+        hist2 = ref.fit(x, y, 1e80, 2)  # first two passes are valid and finite
+        self.assertTrue(all(np.isfinite(hist2)))
+        net = self._zero_net()
+        with self.assertRaises(ValueError):  # third pass loss exceeds float64
+            net.fit(x, y, 1e80, 3)
+        # Earlier valid steps are NOT rolled back; the invalid step is not applied.
+        for a, b in zip(ref.params, net.params):
+            np.testing.assert_array_equal(a, b)
+
+
 class TestSpanReference(unittest.TestCase):
     def test_values(self):
         self.assertEqual(span_width(800, 18, 1), (800 - 3 * 18) / 2)

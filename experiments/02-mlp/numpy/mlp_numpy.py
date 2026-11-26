@@ -26,7 +26,22 @@ def mse(y_pred: np.ndarray, y_true: np.ndarray) -> float:
         raise ValueError(f"shape mismatch: {y_pred.shape} vs {y_true.shape}")
     if y_pred.size == 0:
         raise ValueError("empty batch")
-    return float(np.mean((y_pred - y_true) ** 2))
+    # Independent of the ambient np.errstate: finiteness is checked explicitly.
+    with np.errstate(all="ignore"):
+        diff = y_pred - y_true
+        if not np.all(np.isfinite(diff)):
+            raise ValueError("loss undefined: prediction/target difference is not finite")
+        direct = float(np.mean(diff ** 2))
+        if np.isfinite(direct):
+            return direct  # nominal path, bit-identical to the plain formula
+        # The plain sum overflowed although the mean may still be representable:
+        # rescale by the largest |diff| so every summand is <= 1.
+        scale = float(np.max(np.abs(diff)))
+        ratio = float(np.mean((diff / scale) ** 2))  # in (0, 1]
+        loss = (scale * ratio) * scale
+    if not np.isfinite(loss):
+        raise ValueError("loss exceeds the float64 range (unsupported magnitude)")
+    return float(loss)
 
 
 def mse_grad(y_pred: np.ndarray, y_true: np.ndarray) -> np.ndarray:
@@ -100,11 +115,17 @@ class MLP:
         return grads
 
     def loss_and_grads(self, x, y_true):
-        y_pred, cache = self.forward(x, return_cache=True)
         y_true = np.asarray(y_true, dtype=np.float64)
         if not np.all(np.isfinite(y_true)):
             raise ValueError("y contains NaN/inf")
-        return mse(y_pred, y_true), self.backward(cache, y_pred, y_true)
+        # Overflow is detected by explicit checks, not by the ambient errstate.
+        with np.errstate(all="ignore"):
+            y_pred, cache = self.forward(x, return_cache=True)
+            loss = mse(y_pred, y_true)  # raises if loss is not a finite float64
+            grads = self.backward(cache, y_pred, y_true)
+        if not all(np.all(np.isfinite(g)) for g in grads):
+            raise ValueError("gradient is not finite (unsupported magnitude)")
+        return loss, grads
 
     def sgd_step(self, grads, lr: float) -> None:
         if not (lr > 0.0 and np.isfinite(lr)):
