@@ -41,7 +41,7 @@ metrics_planned (>=1)`. Com `COMPLETED`: também `observed, metrics (path, sha25
 `hardware.device=cuda` exige `authorization.gpu_authorized=true`. `observed` não pode exceder os limites
 autorizados. `phase` é P0–P6; `legacy_checkpoint` (C0–C6) só com `experiment` `01`. Chaves `x-*` são extensões livres.
 
-## Regras de validação e contrato (revisões REV03 e REV03-R2)
+## Regras de validação e contrato (revisões REV03, REV03-R2 e REV03-R3)
 
 - **Números exatos e limitados (R2-01).** `load_json_strict` não converte números para `float`: inteiros viram `int` e
   números com fração ou expoente viram `Decimal` exato. Assim `30.000000000000001` continua fracionário (`E_TYPE` em
@@ -56,6 +56,21 @@ autorizados. `phase` é P0–P6; `legacy_checkpoint` (C0–C6) só com `experime
   contrato é o decimal exato. Não se exige que todo decimal seja representável em binário, e um consumidor `float`
   deve tratar arredondamento como divergência própria. Pela API (`validate_document`), `float`/`Decimal`/`int` não
   finitos dão `E_NON_FINITE`, e os fora da faixa dão `E_RANGE`.
+- **Domínio lexical numérico (R3-01).** Aceito: token da gramática de número do RFC 8259
+  (`-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`, só dígitos ASCII) com até 400 caracteres, cujo valor exato é zero
+  ou tem magnitude em `[DBL_MIN, DBL_MAX]`. Todo o resto é `E_INVALID_JSON`, nunca arredondado nem saturado: formas fora
+  da gramática (`+1`, `.5`, `1.`, `01`, `0x10`), token longo e valor não nulo fora da faixa **com qualquer expoente**,
+  inclusive expoentes que `Decimal` não representa (`1e` ou `1e-` seguidos de 40 noves). A ordem de grandeza é
+  calculada do texto antes da conversão, então esses casos saem como `FAIL` estruturado (JSON ou texto), sem traceback.
+  A faixa é decidida pelo valor, não pela grafia: `0.01e310` e `10e307` (`1e308`) são aceitos, `100e-310` (`1e-308`)
+  não. Zero com expoente extremo (`0e-` + 40 noves, `-0.0e` + 40 noves) é zero exato e aceito. O sinal fica, o expoente
+  não é guardado.
+- **Contexto decimal do chamador (R3-03).** Leitura e validação não dependem da precisão nem dos traps de
+  `decimal.getcontext()` e não alteram seus flags. `float` é comparado como `Decimal.from_float` (valor binário exato),
+  nunca por comparação mista `float`/`Decimal`, que marcaria `FloatOperation` ou levantaria exceção se esse sinal fosse
+  trap. Com `max_seconds=Decimal("900")` e `seconds=0.1`, o resultado é `OK` com qualquer contexto. `max_cost=0.1`
+  (`float`, exatamente `0.1000000000000000055…`) é excedido por `Decimal("0.1000000000000000056")`, mas não por
+  `Decimal("0.1000000000000000055")`.
 - **Contadores inteiros.** `steps/tokens/retries`, `max_steps/max_tokens/max_retries` e `seed` são `integer >= 0`
   (inteiro pelo valor, como no draft: `3.0` sim, `3.0000000000000001` e booleano não). `seconds/cost` e seus limites
   podem ser fracionários.
@@ -76,11 +91,18 @@ autorizados. `phase` é P0–P6; `legacy_checkpoint` (C0–C6) só com `experime
   - *nome/identificador* (`$defs/name`: identidades, modelos, métricas, revisões): nenhum controle (nem tab/LF),
     separador de linha, formato ou ignorável, mesmo embutido (`fixture-<ZWSP>executor` e `fixture-<NUL>executor` dão
     `E_INVALID_FORMAT`). Espaço interno é permitido.
+  - *fora do BMP (R3-02)*, mesma política e mesmos códigos: formato e ignoráveis suplementares
+    (`validate.SUPPLEMENTARY_FORMAT_AND_IGNORABLE`: `U+110BD`, `U+110CD`, `U+13430–1343F`, `U+1BCA0–1BCA3`,
+    `U+1D173–1D17A`, `U+E0000–E0FFF` com tags e seletores de variação `U+E0100–E01EF`) e não caracteres `U+nFFFE/nFFFF`
+    contam como vazio e são proibidos em nomes e caminhos. Em texto livre, como no BMP, só o não caractere é proibido.
+    Formato embutido continua permitido, por exemplo as tags de uma sequência de bandeira. Emoji, CJK, letras
+    matemáticas e demais caracteres suplementares significativos continuam aceitos.
 
   Não há detector universal de homóglifos: `а` cirílico e `a` latino são nomes distintos.
-- **Identidade declarada (R2-04).** Primeiro a gramática de nomes rejeita invisíveis e controles do BMP. Depois
-  `_identity_key` aplica NFKC, colapso de espaços Unicode, remoção de ignoráveis (inclusive fora do BMP, como tags
-  `U+E0000…` e seletores suplementares) e casefold. Chaves iguais dão `E_REVIEWER_NOT_INDEPENDENT`. A verificação compara
+- **Identidade declarada (R2-04, R3-02).** Primeiro a gramática de nomes rejeita invisíveis e controles, no BMP e fora
+  dele. Depois `_identity_key` aplica NFKC, colapso de espaços Unicode, remoção de ignoráveis (inclusive fora do BMP) e
+  casefold. Chave canônica vazia (identidade só de ignoráveis) dá `E_SIZE`, também na regra semântica independente do
+  pattern, e nunca conta como distinta. Chaves iguais dão `E_REVIEWER_NOT_INDEPENDENT`. A verificação compara
   **declarações**: chaves diferentes não provam pessoas ou agentes diferentes, e nada é autenticado.
 - **Caminhos repo-relative portáteis (R2-05).** Todo `path` (`$defs/path`, `validate.PATH_PATTERNS`, até 4096
   caracteres) usa só `/`. Rejeitados com `E_INVALID_PATH`:
@@ -88,7 +110,8 @@ autorizados. `phase` é P0–P6; `legacy_checkpoint` (C0–C6) só com `experime
   - `\`, segmento vazio ou `/` final, segmentos `.` e `..`;
   - segmento terminado em `.` ou espaço (aliases que o Windows remove: `train.jsonl.` e `train.jsonl␠` abrem o mesmo
     arquivo que `train.jsonl`) e `~` seguido de dígito (nome curto 8.3);
-  - os caracteres `"*:<>?|` (inclusive fluxo NTFS `:stream`), controles, formato/ignoráveis e espaços não ASCII;
+  - os caracteres `"*:<>?|` (inclusive fluxo NTFS `:stream`), controles, formato/ignoráveis (BMP e suplementares),
+    não caracteres e espaços não ASCII;
   - dispositivos reservados do Windows em qualquer segmento e caixa, com ou sem extensão (`CON`, `PRN`, `AUX`, `NUL`,
     `COM0–9`, `LPT0–9`, `COM¹²³`, `LPT¹²³`, `CONIN$`, `CONOUT$`).
 
@@ -118,6 +141,15 @@ Os `pattern` usam só classes explícitas com escapes `\uXXXX` (BMP), `\\` e `\$
 garante a sintaxe, e `test_ecma_whitespace_differences_are_explicit` cobre os casos divergentes. `$` é fim de texto,
 como em ECMA (ver abaixo).
 
+**Fora do BMP: contrato formal × procedural (R3-02).** Os patterns do schema enumeram só o BMP. Um caractere
+suplementar é um code point em Python e em ECMA com flag `u`, mas um par de surrogates sem a flag. Nenhuma classe de
+caracteres tem o mesmo significado nos três: uma faixa suplementar literal é até erro de sintaxe sem `u`. Por isso os
+schemas não mudam e um validador ECMA ou `jsonschema` que use só o schema **aceita** os invisíveis suplementares. O
+validador H01 aplica a política completa de forma procedural. `validate.PROCEDURAL_PATTERNS` mapeia cada pattern do schema
+para uma regex Python estendida com as faixas suplementares, o `minischema` a usa no lugar do pattern e o erro mantém
+o código da regra do schema. `test_procedural_patterns_complete_policy_outside_bmp_only` verifica que a extensão não
+muda nenhum caractere do BMP e cobre todo `Cf` e não caractere suplementar do `unicodedata` instalado.
+
 ### Paridade com o draft 2020-12
 
 `minischema.py` tem o mesmo resultado estrutural que `Draft202012Validator` para as palavras-chave usadas
@@ -127,7 +159,8 @@ como em ECMA (ver abaixo).
 2. NaN/Infinity não são números válidos (o `jsonschema` em Python os aceita como `number`).
 3. Regras procedurais além do schema (não expressáveis no draft): `E_BUDGET_EXCEEDED`, `E_NON_FINITE`, faixa de double
    normal (`E_RANGE`/`E_INVALID_JSON`), `E_INVALID_UNICODE`, métricas planejadas ⊆ reportadas, colisão treino×holdout,
-   independência do revisor.
+   independência do revisor, chave de identidade não vazia e invisíveis/não caracteres fora do BMP (casos
+   `fora do BMP:` ficam fora da paridade diferencial).
 4. `Decimal` inteiro pelo valor (`Decimal("30.0")`, vindo do JSON bruto) é `integer` aqui. O `jsonschema` em Python só
    reconhece `int` e `float` integral. Por isso a paridade diferencial usa os documentos como `float`/`int`.
 

@@ -2,7 +2,8 @@
 
 Implementa apenas as palavras-chave usadas pelos schemas de harness/schemas/.
 Palavra-chave desconhecida levanta SchemaError: nunca é ignorada em silêncio.
-Números podem ser int, float ou Decimal (exato); comparações entre eles não arredondam.
+Números podem ser int, float ou Decimal (exato); comparações entre eles não arredondam e não dependem do contexto
+decimal do chamador (float vira Decimal exato antes de comparar, ver exact).
 """
 
 import json
@@ -33,16 +34,27 @@ class Violation:
     expected: object = None  # valor da palavra-chave (ex.: o pattern) que originou a violação
 
 
-def validate(instance, schema):
+def validate(instance, schema, patterns=None):
     """Retorna a lista de Violation (vazia se a instância é válida).
 
     O schema inteiro é inspecionado antes: palavra-chave desconhecida em qualquer
     subschema (visitado ou não pela instância) levanta SchemaError.
+    patterns: mapa opcional pattern do schema -> regex Python mais estrita (regra procedural do chamador);
+    a Violation continua citando o pattern do schema.
     """
     _check_keywords(schema)
     out = []
-    _check(instance, schema, schema, "", out)
+    _check(instance, schema, schema, "", out, patterns or {})
     return out
+
+
+def exact(value):
+    """float finito -> Decimal exato; demais valores inalterados.
+
+    Comparar float com Decimal marca FloatOperation no contexto decimal do chamador, ou levanta exceção se esse sinal
+    for trap. Decimal.from_float é conversão explícita e exata: não consulta nem altera o contexto.
+    """
+    return Decimal.from_float(value) if isinstance(value, float) and math.isfinite(value) else value
 
 
 def _check_keywords(schema):
@@ -90,7 +102,7 @@ def _canon(value):
     if isinstance(value, bool):
         return ("b", value)
     if isinstance(value, _NUMBER):  # hash/igualdade numéricos são consistentes entre int, float e Decimal
-        return ("n", value)
+        return ("n", exact(value))
     if isinstance(value, list):
         return ("l", tuple(_canon(v) for v in value))
     if isinstance(value, dict):
@@ -141,7 +153,7 @@ def _is_type(value, name):
 def _eq(a, b):
     if isinstance(a, bool) != isinstance(b, bool):
         return False
-    return a == b
+    return exact(a) == exact(b)
 
 
 def _resolve(root, ref):
@@ -153,7 +165,7 @@ def _resolve(root, ref):
     return node
 
 
-def _check(value, schema, root, path, out):
+def _check(value, schema, root, path, out, patterns):
     for key in schema:
         if key in _ANNOTATIONS or key.startswith("x-"):
             continue
@@ -161,7 +173,7 @@ def _check(value, schema, root, path, out):
             raise SchemaError("palavra-chave não suportada: %r" % (key,))
 
     if "$ref" in schema:
-        _check(value, _resolve(root, schema["$ref"]), root, path, out)
+        _check(value, _resolve(root, schema["$ref"]), root, path, out, patterns)
 
     if "type" in schema:
         names = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
@@ -179,15 +191,18 @@ def _check(value, schema, root, path, out):
             out.append(Violation(path, "minLength", "texto menor que %d" % schema["minLength"]))
         if "maxLength" in schema and len(value) > schema["maxLength"]:
             out.append(Violation(path, "maxLength", "texto maior que %d" % schema["maxLength"]))
-        if "pattern" in schema and not re.search(_ecma_pattern(schema["pattern"]), value):
-            out.append(Violation(path, "pattern", "não casa com %s" % schema["pattern"], schema["pattern"]))
+        if "pattern" in schema:
+            regex = patterns.get(schema["pattern"], schema["pattern"])
+            if not re.search(_ecma_pattern(regex), value):
+                out.append(Violation(path, "pattern", "não casa com %s" % schema["pattern"], schema["pattern"]))
 
     if isinstance(value, _NUMBER) and not isinstance(value, bool) and _finite(value):
-        if "minimum" in schema and value < schema["minimum"]:
+        number = exact(value)
+        if "minimum" in schema and number < exact(schema["minimum"]):
             out.append(Violation(path, "minimum", "menor que %s" % schema["minimum"]))
-        if "maximum" in schema and value > schema["maximum"]:
+        if "maximum" in schema and number > exact(schema["maximum"]):
             out.append(Violation(path, "maximum", "maior que %s" % schema["maximum"]))
-        if "exclusiveMinimum" in schema and value <= schema["exclusiveMinimum"]:
+        if "exclusiveMinimum" in schema and number <= exact(schema["exclusiveMinimum"]):
             out.append(Violation(path, "exclusiveMinimum", "não maior que %s" % schema["exclusiveMinimum"]))
 
     if isinstance(value, list):
@@ -201,11 +216,11 @@ def _check(value, schema, root, path, out):
                 out.append(Violation(path, "uniqueItems", "itens repetidos"))
         if "items" in schema:
             for i, item in enumerate(value):
-                _check(item, schema["items"], root, _pointer(path, i), out)
+                _check(item, schema["items"], root, _pointer(path, i), out, patterns)
 
     if isinstance(value, dict):
         props = schema.get("properties", {})
-        patterns = schema.get("patternProperties", {})
+        pattern_props = schema.get("patternProperties", {})
         for name in schema.get("required", []):
             if name not in value:
                 out.append(Violation(_pointer(path, name), "required", "campo obrigatório ausente: %s" % name))
@@ -213,24 +228,24 @@ def _check(value, schema, root, path, out):
             matched = False
             if name in props:
                 matched = True
-                _check(item, props[name], root, _pointer(path, name), out)
-            for pat, sub in patterns.items():
+                _check(item, props[name], root, _pointer(path, name), out, patterns)
+            for pat, sub in pattern_props.items():
                 if re.search(pat, name):
                     matched = True
-                    _check(item, sub, root, _pointer(path, name), out)
+                    _check(item, sub, root, _pointer(path, name), out, patterns)
             if not matched and "additionalProperties" in schema:
                 extra = schema["additionalProperties"]
                 if extra is False:
                     out.append(Violation(_pointer(path, name), "additionalProperties", "campo não previsto: %s" % name))
                 elif extra is not True:
-                    _check(item, extra, root, _pointer(path, name), out)
+                    _check(item, extra, root, _pointer(path, name), out, patterns)
 
     for sub in schema.get("allOf", []):
-        _check(value, sub, root, path, out)
+        _check(value, sub, root, path, out, patterns)
 
     if "if" in schema:
         probe = []
-        _check(value, schema["if"], root, path, probe)
+        _check(value, schema["if"], root, path, probe, patterns)
         branch = schema.get("then") if not probe else schema.get("else")
         if branch is not None:
-            _check(value, branch, root, path, out)
+            _check(value, branch, root, path, out, patterns)

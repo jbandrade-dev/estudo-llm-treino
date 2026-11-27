@@ -145,6 +145,31 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, cli.EXIT_OK)
         self.assertEqual(json.loads(out)["errors"], [])
 
+    def test_extreme_exponent_is_structured_fail_and_zero_is_ok(self):
+        """R3-01: expoente além do limite de Decimal (ambos os sinais) dá exit 1 estruturado; zero com ele dá OK."""
+        nines = "9" * 40
+        for token in ("1e" + nines, "1e-" + nines, "-1E+" + nines):
+            for fmt in ("json", "text"):
+                with self.subTest(token=token[:4], fmt=fmt):
+                    code, out = self._ascii_subprocess(self._manifest_with('"max_cost": 0', '"max_cost": ' + token), fmt)
+                    self.assertEqual(code, cli.EXIT_FAIL)
+                    if fmt == "json":
+                        report = json.loads(out)
+                        self.assertEqual(report["status"], "FAIL")
+                        self.assertEqual([e["code"] for e in report["errors"]], ["E_INVALID_JSON"])
+                    else:
+                        self.assertTrue(out.startswith("FAIL "))
+                        self.assertIn("E_INVALID_JSON /:", out)
+        for token in ("0e" + nines, "0e-" + nines, "-0.0E+" + nines):
+            for fmt in ("json", "text"):
+                with self.subTest(token=token[:5], fmt=fmt):
+                    code, out = self._ascii_subprocess(self._manifest_with('"max_cost": 0', '"max_cost": ' + token), fmt)
+                    self.assertEqual(code, cli.EXIT_OK)
+                    if fmt == "json":
+                        self.assertEqual((json.loads(out)["status"], json.loads(out)["errors"]), ("OK", []))
+                    else:
+                        self.assertTrue(out.startswith("OK "))
+
     def test_in_process_writer_never_raises_on_surrogate(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "doc.json"

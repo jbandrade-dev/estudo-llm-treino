@@ -1,6 +1,7 @@
 """Testes dos schemas H01 (stdlib unittest; também rodam com pytest). CPU, sem rede."""
 
 import copy
+import decimal
 import json
 import re
 import shutil
@@ -11,6 +12,15 @@ import unicodedata
 import unittest
 from decimal import Decimal
 from pathlib import Path
+
+# Contextos decimais do chamador: todos os sinais como trap (precisão mínima) e nenhum trap. O validador não depende deles.
+_HOSTILE_CONTEXTS = (
+    ("todos os traps, prec=1", lambda: decimal.Context(prec=1, Emax=10, Emin=-10, traps=[
+        decimal.FloatOperation, decimal.InvalidOperation, decimal.Inexact, decimal.Rounded, decimal.Overflow,
+        decimal.Underflow, decimal.Subnormal, decimal.Clamped, decimal.DivisionByZero])),
+    ("nenhum trap", lambda: decimal.Context(traps=[])),
+)
+EXTREME = "9" * 40  # expoente além do limite de Decimal (MAX_EMAX ~ 1e18), token bem abaixo de 400 caracteres
 
 try:  # opcional: só para paridade diferencial com o draft 2020-12
     import jsonschema
@@ -115,6 +125,35 @@ PATH_REJECTIONS = [
     ("dispositivo com espaço antes da extensão", "harness/nul .txt"),
     ("nome curto 8.3", "harness/tests/fixtures/artifacts/TRAIN~1.JSO"),
     ("só espaço", " "),
+]
+
+# R3-02: formato, ignoráveis por padrão e não caracteres fora do BMP (amostras de cada faixa da política).
+SUPPLEMENTARY_INVISIBLES = [
+    "\U000e0000", "\U000e0001", "\U000e0020", "\U000e007f", "\U000e0100", "\U000e01ef", "\U000e0fff",
+    "\U0001bca0", "\U0001bca3", "\U0001d173", "\U0001d17a", "\U00013430", "\U0001343f", "\U000110bd", "\U000110cd",
+    "\U0001fffe", "\U0010ffff",
+]
+SUPPLEMENTARY_MUTATIONS = [
+    mutation
+    for ch in SUPPLEMENTARY_INVISIBLES
+    for mutation in (
+        ("fora do BMP: source só U+%X" % ord(ch), M, _set("authorization", "source", ch), "E_MISSING_AUTHORIZATION"),
+        ("fora do BMP: reviewer.identity só U+%X" % ord(ch), R, _set("reviewer", "identity", ch), "E_SIZE"),
+        ("fora do BMP: executor.identity só U+%X" % ord(ch), R, _set("executor", "identity", ch + ch), "E_SIZE"),
+        ("fora do BMP: metrics_planned só U+%X" % ord(ch), M, _set("metrics_planned", [ch]), "E_MISSING_METRIC"),
+        ("fora do BMP: reviewer.identity com U+%X embutido" % ord(ch), R,
+         _set("reviewer", "identity", "fixture-" + ch + "reviewer"), "E_INVALID_FORMAT"),
+        ("fora do BMP: metrics.names com U+%X embutido" % ord(ch), M,
+         _set("metrics", "names", ["metric_a", "metric_b" + ch]), "E_INVALID_FORMAT"),
+        ("fora do BMP: caminho folder/U+%X" % ord(ch), M, _holdout_path("harness/tests/" + ch), "E_INVALID_PATH"),
+        ("fora do BMP: caminho com U+%X embutido" % ord(ch), M, _holdout_path("harness/a" + ch + "b.jsonl"),
+         "E_INVALID_PATH"),
+    )
+]
+# Em texto livre, como no BMP, só não caractere embutido é proibido (formato embutido continua permitido, ver ACCEPTED).
+SUPPLEMENTARY_MUTATIONS += [
+    ("fora do BMP: source com não caractere U+%X" % ord(ch), M, _set("authorization", "source", "fixture " + ch),
+     "E_INVALID_FORMAT") for ch in ("\U0001fffe", "\U0001ffff", "\U0010fffe", "\U0010ffff")
 ]
 
 # (nome, fixture-base, mutação, código esperado)
@@ -278,11 +317,12 @@ MUTATIONS = [
     ("metrics_planned com NUL", M, _set("metrics_planned", ["metric_a\u0000"]), "E_INVALID_FORMAT"),
     ("metrics.names com BOM", M, _set("metrics", "names", ["metric_a", "\ufeffmetric_b"]), "E_INVALID_FORMAT"),
     ("dataset.revision com quebra de linha interna", M, _set("dataset", "revision", "r0\nr1"), "E_INVALID_FORMAT"),
-    # canonicalização também remove ignoráveis fora do BMP, que o pattern (só BMP) não cobre
-    ("revisor igual ao executor (tag Unicode fora do BMP)", R,
-     _set("reviewer", "identity", "fixture-\U000e0041executor"), "E_REVIEWER_NOT_INDEPENDENT"),
-    ("revisor igual ao executor (seletor de variação suplementar)", R,
-     _set("reviewer", "identity", "fixture-executor\U000e0100"), "E_REVIEWER_NOT_INDEPENDENT"),
+    # R3-02: ignorável fora do BMP embutido no nome já é rejeitado pela gramática procedural (antes da canonicalização)
+    ("fora do BMP: revisor = executor com tag embutida", R,
+     _set("reviewer", "identity", "fixture-\U000e0041executor"), "E_INVALID_FORMAT"),
+    ("fora do BMP: revisor = executor com seletor de variação suplementar", R,
+     _set("reviewer", "identity", "fixture-executor\U000e0100"), "E_INVALID_FORMAT"),
+    *SUPPLEMENTARY_MUTATIONS,
     # surrogate isolado (Unicode inválido) pela API, em chave, valor, métrica, identidade e extensão
     ("surrogate: chave desconhecida", M, _set("\ud800", 1), "E_INVALID_UNICODE"),
     ("surrogate: métrica planejada", M, _set("metrics_planned", ["\ud800"]), "E_INVALID_UNICODE"),
@@ -324,10 +364,22 @@ ACCEPTED = [
     # Unicode válido: par de surrogates (emoji), texto fora do BMP e identidade com acento
     ("Unicode válido fora do BMP", M, _set("authorization", "source", "autorização declarada \U0001F600 𝔸"), v.STATUS_OK),
     ("identidade distinta com acento", R, _set("reviewer", "identity", "revisora-joão"), v.STATUS_OK),
+    # R3-02, controles positivos: Unicode suplementar significativo continua aceito em texto, nome e caminho
+    ("Unicode suplementar válido: emoji na identidade", R, _set("reviewer", "identity", "revisora-\U0001F600"), v.STATUS_OK),
+    ("Unicode suplementar válido: CJK ext. B como identidade", R, _set("reviewer", "identity", "\U00020000"), v.STATUS_OK),
+    ("Unicode suplementar válido: métrica com letra matemática", M,
+     _multi(_set("metrics_planned", ["metric_\U0001D49C"]), _set("metrics", "names", ["metric_\U0001D49C"])), v.STATUS_OK),
+    ("Unicode suplementar válido: emoji no caminho", M, _holdout_path("harness/dados/\U0001F600.jsonl"), v.STATUS_OK),
+    ("Unicode suplementar válido: emoji só, como source", M, _set("authorization", "source", "\U0001F600"), v.STATUS_OK),
+    # texto livre aceita sequência de bandeira com tags (como aceita ZWJ/ZWSP do BMP): há conteúdo significativo
+    ("Unicode suplementar válido: bandeira com tags em source", M,
+     _set("authorization", "source", "autorização \U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F"),
+     v.STATUS_OK),
 ]
 
 # Divergências deliberadas em relação ao draft/jsonschema, fora da paridade diferencial.
-_DRAFT_DIVERGENCE_PREFIXES = ("não finito", "sha256 com quebra de linha final")
+# "fora do BMP": regra procedural (validate.PROCEDURAL_PATTERNS); os patterns do schema são só BMP.
+_DRAFT_DIVERGENCE_PREFIXES = ("não finito", "sha256 com quebra de linha final", "fora do BMP")
 
 
 class FixtureTests(unittest.TestCase):
@@ -486,6 +538,110 @@ class MutationTests(unittest.TestCase):
         self.assertEqual(seed, 9007199254740993)  # float daria 9007199254740992
         self.assertNotEqual(seed, 9007199254740992)
 
+    def test_extreme_exponents_are_structured_fail_or_exact_zero(self):
+        """R3-01: expoente além do limite de Decimal, nos dois sinais, é FAIL estruturado; zero é zero com qualquer expoente."""
+        for text, problem in (("1e" + EXTREME, "overflow"), ("1E+" + EXTREME, "overflow"), ("-1e" + EXTREME, "overflow"),
+                              ("1.5e" + EXTREME, "overflow"), ("1e-" + EXTREME, "underflow"),
+                              ("-1E-" + EXTREME, "underflow"), ("0.0001e-" + EXTREME, "underflow")):
+            with self.subTest(text):
+                result = self._validate_text('{"a": %s}' % text)
+                self.assertEqual(result["status"], v.STATUS_FAIL)
+                self.assertEqual([e["code"] for e in result["errors"]], ["E_INVALID_JSON"])
+                self.assertIn(problem, result["errors"][0]["message"])
+        for text in ("0e" + EXTREME, "0e-" + EXTREME, "0E+" + EXTREME, "-0.0e" + EXTREME, "0.000E-" + EXTREME):
+            with self.subTest(text):
+                value = v.load_json_strict(self._write_tmp('{"a": %s}' % text))["a"]
+                self.assertIsInstance(value, Decimal)
+                self.assertEqual(value, 0)
+                self.assertEqual(value.is_signed(), text.startswith("-"))
+        cases = [
+            ("max_cost 0e-<40 noves>", [('"max_cost": 0', '"max_cost": 0e-' + EXTREME)], v.STATUS_OK, None),
+            ("steps 0e+<40 noves> é inteiro", [('"steps": 0', '"steps": 0e+' + EXTREME)], v.STATUS_OK, None),
+            ("seed -0.0e<40 noves>", [('"seed": 3407', '"seed": -0.0e' + EXTREME)], v.STATUS_OK, None),
+            ("max_cost 1e-<40 noves>", [('"max_cost": 0', '"max_cost": 1e-' + EXTREME)], v.STATUS_FAIL, "E_INVALID_JSON"),
+            ("max_steps 1e<40 noves>", [('"max_steps": 30', '"max_steps": 1e' + EXTREME)], v.STATUS_FAIL, "E_INVALID_JSON"),
+        ]
+        for name, repl, status, code in cases:
+            with self.subTest(name):
+                result = self._validate_text(self._raw(M, *repl))
+                self.assertEqual(result["status"], status)
+                self.assertEqual([e["code"] for e in result["errors"]], [code] if code else [])
+
+    def test_numeric_lexical_domain_is_explicit(self):
+        """Faixa por valor exato, não pela grafia do expoente; o que sai do domínio é rejeitado, nunca arredondado."""
+        for text in ("0.01e310", "10e307", "179769313486231570e291", "22250738585072014e-324", "0.22250738585072014e-307"):
+            with self.subTest(text):
+                value = v.load_json_strict(self._write_tmp('{"a": %s}' % text))["a"]
+                self.assertEqual(value, Decimal(text))
+        for text in ("0.1e310", "17976931348623158e292", "100e-310", "22250738585072013e-324",
+                     "+1", ".5", "1.", "01", "-01.5", "0x10", "1e", "1e+", "--1", "1_000"):
+            with self.subTest(text):
+                result = self._validate_text('{"a": %s}' % text)
+                self.assertEqual([e["code"] for e in result["errors"]], ["E_INVALID_JSON"], text)
+        for text in ("١٢", "1٠", "1.٥", "１"):  # dígitos não ASCII fora da gramática JSON
+            with self.subTest(ascii(text)):
+                self.assertRaises(ValueError, v._bounded_int, text)
+                self.assertRaises(ValueError, v._exact_decimal, text)
+
+    def test_api_mixed_float_decimal_ignores_caller_decimal_context(self):
+        """R3-03: float e Decimal se comparam pelo valor exato, sem FloatOperation nem dependência de traps/precisão."""
+        cases = [
+            ("seconds float 0.1, max_seconds Decimal", {("authorization", "max_seconds"): Decimal("900"),
+                                                       ("observed", "seconds"): 0.1}, None),
+            ("seconds float igual ao limite Decimal", {("authorization", "max_seconds"): Decimal("900"),
+                                                      ("observed", "seconds"): 900.0}, None),
+            ("seconds float logo acima do limite Decimal", {("authorization", "max_seconds"): Decimal("900"),
+                                                           ("observed", "seconds"): 900.0000000000001}, "E_BUDGET_EXCEEDED"),
+            # float 0.1 vale exatamente 0.1000000000000000055511151231257827...
+            ("cost Decimal abaixo do float 0.1 exato", {("authorization", "max_cost"): 0.1,
+                                                       ("observed", "cost"): Decimal("0.1000000000000000055")}, None),
+            ("cost Decimal acima do float 0.1 exato", {("authorization", "max_cost"): 0.1,
+                                                      ("observed", "cost"): Decimal("0.1000000000000000056")},
+             "E_BUDGET_EXCEEDED"),
+            ("float subnormal com limites Decimal", {("authorization", "max_seconds"): 5e-324,
+                                                    ("authorization", "max_cost"): Decimal("0.5")}, "E_RANGE"),
+            ("Decimal underflow com floats", {("authorization", "max_cost"): Decimal("1e-999"),
+                                             ("observed", "seconds"): 0.5}, "E_RANGE"),
+        ]
+        for ctx_name, make_ctx in _HOSTILE_CONTEXTS:
+            for name, values, code in cases:
+                with self.subTest(ctx=ctx_name, case=name):
+                    doc = copy.deepcopy(load("valid", M))
+                    for (section, key), value in values.items():
+                        doc[section][key] = value
+                    ctx = make_ctx()
+                    traps_before = dict(ctx.traps)
+                    with decimal.localcontext(ctx) as local:
+                        local.clear_flags()
+                        result = v.validate_document(doc)
+                        raised = [s.__name__ for s, on in local.flags.items() if on]
+                        self.assertEqual((local.prec, dict(local.traps)), (ctx.prec, traps_before))
+                    self.assertEqual(raised, [])  # nenhum flag (FloatOperation, Inexact...) no contexto do chamador
+                    if code is None:
+                        self.assertEqual((result["status"], result["errors"]), (v.STATUS_OK, []))
+                    else:
+                        self.assertIn(code, [e["code"] for e in result["errors"]])
+
+    def test_raw_json_independent_of_caller_decimal_context(self):
+        cases = [
+            ("seconds 900.00000000000001", [('"seconds": 0', '"seconds": 900.00000000000001')], "E_BUDGET_EXCEEDED"),
+            ("max_cost 1e-<40 noves>", [('"max_cost": 0', '"max_cost": 1e-' + EXTREME)], "E_INVALID_JSON"),
+            ("max_steps 1e<40 noves>", [('"max_steps": 30', '"max_steps": 1e' + EXTREME)], "E_INVALID_JSON"),
+            ("max_cost 0e<40 noves>", [('"max_cost": 0', '"max_cost": 0e' + EXTREME)], None),
+            ("seed 9007199254740993.0", [('"seed": 3407', '"seed": 9007199254740993.0')], None),
+        ]
+        for ctx_name, make_ctx in _HOSTILE_CONTEXTS:
+            for name, repl, code in cases:
+                with self.subTest(ctx=ctx_name, case=name):
+                    path = self._write_tmp(self._raw(M, *repl))
+                    with decimal.localcontext(make_ctx()) as local:
+                        local.clear_flags()
+                        result = v.validate_file(path)
+                        raised = [s.__name__ for s, on in local.flags.items() if on]
+                    self.assertEqual(raised, [])
+                    self.assertEqual([e["code"] for e in result["errors"]], [code] if code else [])
+                    self.assertEqual(result["status"], v.STATUS_FAIL if code else v.STATUS_OK)
+
     def test_api_numbers_are_checked_like_raw_json(self):
         """Documento montado pela API (Decimal/float) segue a mesma política do JSON bruto."""
         cases = [
@@ -528,6 +684,52 @@ class MutationTests(unittest.TestCase):
         # par de surrogates válido (emoji) é Unicode válido e continua aceito
         ok = self._validate_text(self._raw(M, ('"fixture: sem autorização real"', '"fixture \\ud83d\\ude00 ok"')))
         self.assertEqual((ok["status"], ok["errors"]), (v.STATUS_OK, []))
+
+    def test_supplementary_invisibles_rejected_in_raw_json(self):
+        """R3-02 via JSON bruto: par de surrogates escapado (\\udb40\\udc01) e UTF-8 literal, em texto, nome e caminho."""
+        source = '"fixture: sem autorização real"'
+        holdout = '"harness/tests/fixtures/artifacts/holdout.jsonl"'
+        for ch in ("\U000e0001", "\U000e0100", "\U0001bca0", "\U0001d173", "\U00013430", "\U000110bd"):
+            escaped = json.dumps(ch)[1:-1]  # forma \\uXXXX\\uXXXX do par
+            for spelling in (escaped, ch):
+                cases = [
+                    (M, source, '"%s"' % spelling, ("E_MISSING_AUTHORIZATION", "/authorization/source")),
+                    (R, '"fixture-reviewer"', '"%s"' % spelling, ("E_SIZE", "/reviewer/identity")),
+                    (R, '"fixture-reviewer"', '"fixture-%sreviewer"' % spelling, ("E_INVALID_FORMAT", "/reviewer/identity")),
+                    (M, holdout, '"harness/tests/%s"' % spelling, ("E_INVALID_PATH", "/dataset/files/1/path")),
+                ]
+                for base, old, new, expected in cases:
+                    with self.subTest(cp="U+%X" % ord(ch), escaped=spelling == escaped, new=ascii(new)):
+                        result = self._validate_text(self._raw(base, (old, new)))
+                        self.assertEqual(result["status"], v.STATUS_FAIL)
+                        self.assertIn(expected, [(e["code"], e["path"]) for e in result["errors"]])
+        # controles positivos: emoji (par escapado e literal) em texto, identidade e caminho
+        for spelling in ("\\ud83d\\ude00", "\U0001F600"):
+            for base, old, new in ((M, source, '"%s"' % spelling), (R, '"fixture-reviewer"', '"revisora-%s"' % spelling),
+                                   (M, holdout, '"harness/tests/%s.jsonl"' % spelling)):
+                with self.subTest(positive=ascii(new)):
+                    result = self._validate_text(self._raw(base, (old, new)))
+                    self.assertEqual((result["status"], result["errors"]), (v.STATUS_OK, []))
+
+    def test_identity_key_must_be_nonempty(self):
+        """R3-02: identidade só de ignoráveis (chave canônica vazia) nunca é "distinta" do executor."""
+        for ch in ("\U000e0001", "\U000e0100", "\U0001bca0", "\U0001d173"):
+            with self.subTest(cp="U+%X" % ord(ch)):
+                self.assertEqual(v._identity_key(ch), "")
+                doc = copy.deepcopy(load("valid", R))
+                doc["reviewer"]["identity"] = ch
+                result = v.validate_document(doc)
+                self.assertEqual(result["status"], v.STATUS_FAIL)
+                self.assertIn(("E_SIZE", "/reviewer/identity"), [(e["code"], e["path"]) for e in result["errors"]])
+                # defesa em profundidade: a regra semântica também recusa chave vazia, sem depender do pattern
+                for role in ("reviewer", "executor"):
+                    raw = copy.deepcopy(load("valid", R))
+                    raw[role]["identity"] = ch
+                    self.assertEqual([(e["code"], e["path"]) for e in v._semantic_review(raw)],
+                                     [("E_SIZE", "/%s/identity" % role)])
+        # canonicalização continua removendo ignoráveis suplementares embutidos (igualdade de declaração)
+        self.assertEqual(v._identity_key("fixture-\U000e0041executor\U000e0100"), v._identity_key("fixture-executor"))
+        self.assertEqual(v._semantic_review(load("valid", R)), [])
 
     def _write_tmp(self, text):
         d = tempfile.TemporaryDirectory()
@@ -724,6 +926,47 @@ class ContractTests(unittest.TestCase):
         self.assertIsNotNone(re.search(minischema._ecma_pattern(v.TEXT_CHARS_PATTERN), "a\tb\nc\r\nd"))
         self.assertIsNone(re.search(minischema._ecma_pattern(v.NAME_CHARS_PATTERN), "a\tb"))
 
+    def test_procedural_patterns_complete_policy_outside_bmp_only(self):
+        """R3-02: o complemento procedural é idêntico ao pattern do schema no BMP e cobre todo Cf/não caractere suplementar.
+
+        Cf vem do unicodedata desta instalação: caractere Cf novo numa versão futura do Unicode faz o teste falhar,
+        em vez de passar como texto significativo.
+        """
+        self.assertEqual(set(v.PROCEDURAL_PATTERNS), {v.NONBLANK_PATTERN, v.TEXT_CHARS_PATTERN, v.NAME_CHARS_PATTERN,
+                                                      v.PATH_CHARS_PATTERN})
+        compiled = {k: (re.compile(minischema._ecma_pattern(k)), re.compile(minischema._ecma_pattern(p)))
+                    for k, p in v.PROCEDURAL_PATTERNS.items()}
+        for cp in range(0x10000):
+            if 0xD800 <= cp <= 0xDFFF:
+                continue
+            probe = "a" + chr(cp) + "b"
+            for key, (bmp, full) in compiled.items():
+                subject = chr(cp) if key == v.NONBLANK_PATTERN else probe
+                if bool(bmp.search(subject)) != bool(full.search(subject)):
+                    self.fail("U+%04X: complemento procedural muda o BMP (%r)" % (cp, key[:20]))
+        nonblank, text, name, path = (compiled[k][1] for k in (v.NONBLANK_PATTERN, v.TEXT_CHARS_PATTERN,
+                                                                v.NAME_CHARS_PATTERN, v.PATH_CHARS_PATTERN))
+        noncharacters = [cp for cp in range(0x10000, 0x110000) if cp & 0xFFFE == 0xFFFE]
+        formats = [cp for cp in range(0x10000, 0x110000) if unicodedata.category(chr(cp)) == "Cf"]
+        self.assertEqual(len(noncharacters), 32)
+        self.assertTrue(formats)
+        for cp in formats + noncharacters + [0xE0000, 0xE0100, 0xE01EF, 0xE0FFF, 0x1BCA3, 0x1D17A]:
+            ch = chr(cp)
+            with self.subTest("U+%X" % cp):
+                self.assertIsNone(nonblank.search(ch))
+                self.assertIsNone(name.search("a" + ch + "b"))
+                self.assertIsNone(path.search("a" + ch + "b"))
+        for cp in noncharacters:
+            self.assertIsNone(text.search("a" + chr(cp) + "b"), "U+%X" % cp)
+        # significativos fora do BMP continuam aceitos (emoji, CJK ext. B, letra matemática, uso privado)
+        for ch in ("\U0001F600", "\U00020000", "\U0001D49C", "\U0001F3F4", "\U000F0000", "\U00010000"):
+            with self.subTest(positive="U+%X" % ord(ch)):
+                self.assertIsNotNone(nonblank.search(ch))
+                for pattern in (text, name, path):
+                    self.assertIsNotNone(pattern.search("a" + ch + "b"))
+        # texto livre, como no BMP, aceita formato embutido (tags de bandeira, ZWJ)
+        self.assertIsNotNone(text.search("\U0001F3F4\U000E0067\U000E0062\U000E007F ‍"))
+
     def test_error_codes_documented(self):
         for code in ("E_NON_FINITE", "E_HOLDOUT_TRAINING", "E_INVALID_JSON"):
             self.assertIn(code, v.ERROR_CODES)
@@ -800,6 +1043,20 @@ class MiniSchemaTests(unittest.TestCase):
         self.assertTrue(minischema.validate("ab\n", {"pattern": "b$"}))
         self.assertFalse(minischema.validate("ab", {"pattern": "b$"}))
         self.assertFalse(minischema.validate("a$", {"pattern": "\\$$"}))
+
+    def test_mixed_float_decimal_without_float_operation(self):
+        """R3-03: comparação e igualdade mistas são exatas e não tocam traps/flags do contexto decimal do chamador."""
+        for ctx_name, make_ctx in _HOSTILE_CONTEXTS:
+            with self.subTest(ctx_name), decimal.localcontext(make_ctx()) as local:
+                local.clear_flags()
+                self.assertFalse(minischema.validate(0.1, {"type": "number", "minimum": Decimal("0.1")}))
+                self.assertTrue(minischema.validate(0.1, {"maximum": Decimal("0.1")}))  # float 0.1 > 1/10 exato
+                self.assertTrue(minischema.validate(Decimal("0.1"), {"exclusiveMinimum": 0.1}))
+                self.assertTrue(minischema.validate([Decimal("1.5"), 1.5], {"uniqueItems": True}))
+                self.assertFalse(minischema.validate([Decimal("0.1"), 0.1], {"uniqueItems": True}))
+                self.assertFalse(minischema.validate(Decimal("0.5"), {"enum": [0.5]}))
+                self.assertTrue(minischema.validate(Decimal("0.1"), {"const": 0.1}))
+                self.assertEqual([s.__name__ for s, on in local.flags.items() if on], [])
 
     def test_unique_items_follows_json_equality(self):
         self.assertTrue(minischema.validate([1, 1.0], {"uniqueItems": True}))
