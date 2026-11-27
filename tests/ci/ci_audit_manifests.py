@@ -28,7 +28,10 @@ Checks performed:
   ``git diff``, that every audited path and every manifest/JSON candidate
   of HEAD and the index is a regular file whose raw work tree bytes equal
   its HEAD blob, with an equal index entry and no hiding index flag; any
-  other state fails. local-diagnostic never claims a snapshot. Tracked
+  other state fails. An artifact declared external and absent from disk is
+  truly external only if HEAD, the index and conflicts hold nothing at its
+  path; otherwise those git paths join the proof (R27-R3-01).
+  local-diagnostic never claims a snapshot. Tracked
   candidates absent from disk or replaced by a directory always fail.
 - Rejection of path traversal / absolute local paths and leaked secrets.
 - Rejection of unsupported manifest formats (YAML, TOML, JSON5, JSONC).
@@ -1010,6 +1013,17 @@ def _verify_artifact_in_git(
     check.update(status="verified-git-blob", git_blob=oid, git_state="dirty" if dirty else "clean")
 
 
+def _git_paths_at(rel: str, git_paths: Iterable[str]) -> list[str]:
+    """HEAD/index/conflict paths holding content at ``rel``: the path itself,
+    entries below it (``rel`` is a directory in git) and case variants of
+    either, which a case-insensitive checkout places at ``rel``."""
+    folded = rel.casefold()
+    return sorted(
+        p for p in git_paths
+        if p.casefold() == folded or p.casefold().startswith(folded + "/")
+    )
+
+
 def _normalize_eol(data: bytes) -> bytes:
     return data.replace(b"\r\n", b"\n")
 
@@ -1106,8 +1120,9 @@ def audit_manifests(
     """Run provisional scientific & manifest audit across the repository.
 
     Content is always read from the work tree. With ``require_git_snapshot``
-    every audited path (manifest/JSON candidates and verified artifacts) and
-    every candidate path of HEAD or the index must be a tracked regular file
+    every audited path (manifest/JSON candidates, verified artifacts and git
+    paths held at an absent external artifact) and every candidate path of
+    HEAD or the index must be a tracked regular file
     whose raw bytes equal its HEAD blob (see _path_snapshot_issue), otherwise
     the audit fails. Without it (local diagnostic) those differences are
     warnings and ``snapshot_verified`` is always false. Tracked candidates
@@ -1191,12 +1206,33 @@ def audit_manifests(
             issue_cache[rel] = _path_snapshot_issue(rel, root=root, git_state=git_state)
         return issue_cache[rel]
 
+    git_paths: set[str] = set()
+    if git_state is not None:
+        git_paths = (
+            set(git_state["head_tree"]) | set(git_state["index_entries"]) | git_state["conflicted"]
+        )
     for check in artifact_checks:
         if check["status"] == "external-unverified":
-            # Declared external yet tracked: git holds bytes the audit did not
-            # read, which _snapshot_issues reports as a snapshot difference.
-            if tracked and check["path"] in tracked:
-                audited.add(check["path"])
+            if git_state is None:
+                # Declared external yet tracked: git holds bytes the audit did
+                # not read, which _snapshot_issues reports as a difference.
+                if tracked and check["path"] in tracked:
+                    audited.add(check["path"])
+                continue
+            # R27-R3-01: absent from disk, yet HEAD (also after a staged
+            # `git rm`), the index or a conflict may hold content there. Those
+            # git paths join the snapshot proof; only a path git does not hold
+            # is truly external.
+            held = _git_paths_at(check["path"], git_paths)
+            check["git_state"] = "held-by-git" if held else "absent-from-git"
+            if held:
+                check["git_paths"] = held
+                audited.update(held)
+                warnings.append(
+                    f"{check['manifest']}: '{check['field']}' artifact '{check['path']}' is "
+                    f"declared external and absent from the work tree, but HEAD/the git index "
+                    f"holds {', '.join(held)}; that content was not audited as the artifact"
+                )
             continue
         if check["status"] != "verified-local":
             continue
@@ -1217,11 +1253,7 @@ def audit_manifests(
     # R27-R2-01: the snapshot covers every candidate that HEAD or the index
     # holds, not only those that reached the work tree inventory.
     snapshot_paths = set(audited)
-    if git_state is not None:
-        git_paths = (
-            set(git_state["head_tree"]) | set(git_state["index_entries"]) | git_state["conflicted"]
-        )
-        snapshot_paths.update(p for p in git_paths if _candidate_kind(p) is not None)
+    snapshot_paths.update(p for p in git_paths if _candidate_kind(p) is not None)
     snapshot_issues = _snapshot_issues(
         snapshot_paths, git_state=git_state, inventory_mode=inventory_mode, issue_of=issue_of
     )

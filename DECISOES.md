@@ -113,6 +113,13 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 - Candidato removido do índice mas presente no HEAD e artefato declarado
   externo que está rastreado mas ausente do disco também impedem
   `snapshot_verified`, porque o Git guarda bytes que a auditoria não leu.
+  Desde REV27-R3 (R27-R3-01), o artefato externo ausente do disco conta como
+  guardado pelo Git quando HEAD, índice (qualquer modo) ou entrada em
+  conflito têm conteúdo no caminho, inclusive após `git rm` staged, como
+  diretório ou com outra caixa. Esses caminhos entram na prova
+  (`git_state: held-by-git`). `local-diagnostic` pode passar com aviso de
+  discrepância, sem afirmar snapshot. Só é externo de fato o caminho que o
+  Git não guarda (`absent-from-git`).
 - Candidato rastreado ausente do disco, ou de tipo diferente do registrado no
   índice (arquivo regular substituído por diretório), falha nos dois modos.
   Na varredura de segredos, esses caminhos são listados com aviso

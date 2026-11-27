@@ -124,8 +124,14 @@ which trusts `assume-unchanged`/`skip-worktree` flags and applies EOL filters:
   directory fail in both modes and are listed in
   `tracked_missing_from_worktree`.
 - Snapshot issues also cover candidates deleted from the index but still in
-  HEAD (`git rm`), and artifacts declared external that are tracked but absent
-  from disk. In both cases git holds bytes that the audit did not read.
+  HEAD (`git rm`), and artifacts declared external that are absent from disk
+  while HEAD, the index (any mode) or a conflict holds content at their path,
+  including after a staged `git rm`, as a directory in git or with another
+  case (R27-R3-01). Those git paths join `snapshot_paths_checked`, the entry
+  gets `git_state: held-by-git` with `git_paths`, and a warning records the
+  discrepancy in both modes. In all these cases git holds bytes that the
+  audit did not read. Only an external path that git does not hold is truly
+  external (`git_state: absent-from-git`) and does not affect the snapshot.
 - Limitation: text artifacts are hashed as raw bytes. On checkouts with EOL
   conversion the work tree bytes can differ from the blob, so mark such files
   `-text` in `.gitattributes`. SHA-1 collisions, object database tampering,

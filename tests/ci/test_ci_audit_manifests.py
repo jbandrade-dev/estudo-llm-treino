@@ -985,6 +985,138 @@ class TestGitEvidence(unittest.TestCase):
         self.assertTrue(any(ART_REL in w and "absent from the work tree" in w for w in local["warnings"]))
         self.assertFalse(strict["ok"])
 
+    def _external_repo(self, artifact: bytes, declared: bytes) -> tuple[Path, str]:
+        root = self._repo()
+        (root / "reports").mkdir()
+        (root / ART_REL).write_bytes(artifact)
+        manifest = _artifact_manifest(declared, must_exist_in_git=False)
+        manifest["artifacts"][0]["external"] = True
+        _write(root, MANIFEST_REL, manifest)
+        return root, self._commit(root, ART_REL, MANIFEST_REL)
+
+    def _assert_external_held_not_snapshot(
+        self, root: Path, head: str, reason: str, held: list[str]
+    ) -> None:
+        local, strict = self._both(root)
+        self.assertFalse(strict["ok"])
+        self.assertFalse(strict["snapshot_verified"])
+        self.assertIsNone(strict["snapshot_commit"])
+        # The diagnostic may pass, records the discrepancy and claims nothing.
+        self.assertTrue(local["ok"], local["errors"])
+        self.assertFalse(local["snapshot_verified"])
+        self.assertIsNone(local["snapshot_commit"])
+        self.assertEqual(local["git_head"], head)
+        for rel in held:
+            self.assertTrue(any(e.startswith(rel) and reason in e for e in strict["errors"]))
+            self.assertTrue(any(w.startswith(rel) and reason in w for w in local["warnings"]))
+        for res in (local, strict):
+            self.assertTrue(any("declared external" in w for w in res["warnings"]))
+            self.assertEqual(res["artifacts_external_unverified"], len(res["artifact_checks"]))
+            for check in res["artifact_checks"]:
+                self.assertEqual(check["git_state"], "held-by-git")
+            self.assertEqual(
+                sorted(p for c in res["artifact_checks"] for p in c["git_paths"]), sorted(held)
+            )
+
+    def test_external_artifact_held_by_head_after_removal_is_not_snapshot(self) -> None:
+        # R27-R3-01: after `git rm` the path is only in HEAD; R3 dropped it
+        # from the proof and claimed the snapshot even over a mismatching blob.
+        for declared in (b"abc", b"xyz"):
+            for removal, reason in (
+                ("staged", "present in HEAD"), ("unstaged", "absent from the work tree")
+            ):
+                with self.subTest(head_digest_matches=declared == b"abc", removal=removal):
+                    root, head = self._external_repo(b"abc", declared)
+                    clean = audit_manifests(root, require_git_snapshot=True)
+                    if declared == b"abc":
+                        self.assertTrue(clean["snapshot_verified"], clean["errors"])
+                        self.assertEqual(clean["artifact_checks"][0]["status"], "verified-git-blob")
+                    else:
+                        self.assertFalse(clean["ok"])
+                        self.assertTrue(any("SHA-256 mismatch" in e for e in clean["errors"]))
+                    if removal == "staged":
+                        _git(root, "rm", "-q", "--", ART_REL)
+                        self.assertEqual(_git(root, "ls-files", "--", ART_REL), "")
+                    else:
+                        (root / ART_REL).unlink()
+                    self._assert_external_held_not_snapshot(root, head, reason, [ART_REL])
+
+    def test_external_artifact_staged_readd_is_judged_against_head(self) -> None:
+        # HEAD holds "abc" but the manifest declares "xyz": re-adding matching
+        # bytes is a staged change, with or without the file on disk.
+        root, head = self._external_repo(b"abc", b"xyz")
+        _git(root, "rm", "-q", "--", ART_REL)
+        (root / ART_REL).write_bytes(b"xyz")
+        _git(root, "add", "--", ART_REL)
+        local, strict = self._both(root)
+        self.assertFalse(strict["ok"])
+        self.assertTrue(any(e.startswith(ART_REL) and "differs from HEAD" in e for e in strict["errors"]))
+        self.assertTrue(local["ok"], local["errors"])
+        self.assertFalse(local["snapshot_verified"])
+        self.assertEqual(local["artifact_checks"][0]["status"], "verified-git-blob")
+        self.assertEqual(local["artifact_checks"][0]["git_state"], "dirty")
+        (root / ART_REL).unlink()
+        self._assert_external_held_not_snapshot(root, head, "differs from HEAD", [ART_REL])
+        # Positive control: re-adding the HEAD bytes restores the snapshot.
+        root, head = self._external_repo(b"abc", b"abc")
+        _git(root, "rm", "-q", "--", ART_REL)
+        (root / ART_REL).write_bytes(b"abc")
+        _git(root, "add", "--", ART_REL)
+        strict = audit_manifests(root, require_git_snapshot=True)
+        self.assertTrue(strict["ok"], strict["errors"])
+        self.assertTrue(strict["snapshot_verified"])
+        self.assertEqual(strict["snapshot_commit"], head)
+        self.assertEqual(strict["artifact_checks"][0]["git_state"], "clean")
+
+    def test_truly_external_artifact_absent_from_git_keeps_snapshot(self) -> None:
+        root = self._repo()
+        (root / "reports").mkdir()
+        (root / ART_REL).write_bytes(b"abc")
+        sha = hashlib.sha256(b"abc").hexdigest()
+        # "reports/a" is a name prefix of a tracked file, not a directory in git.
+        _write(root, MANIFEST_REL, {"run_id": "remote", "artifacts": [
+            {"path": "remote/run.bin", "sha256": sha, "external": True},
+            {"path": "reports/a", "sha256": sha, "storage": "private"},
+        ]})
+        head = self._commit(root, ART_REL, MANIFEST_REL)
+        local, strict = self._both(root)
+        self.assertTrue(strict["ok"], strict["errors"])
+        self.assertTrue(strict["snapshot_verified"])
+        self.assertEqual(strict["snapshot_commit"], head)
+        self.assertEqual(strict["snapshot_paths_checked"], 1)
+        self.assertTrue(local["ok"], local["errors"])
+        self.assertFalse(local["snapshot_verified"])
+        self.assertIsNone(local["snapshot_commit"])
+        for res in (local, strict):
+            self.assertEqual(res["warnings"], [])
+            self.assertEqual(res["artifacts_external_unverified"], 2)
+            for check in res["artifact_checks"]:
+                self.assertEqual(check["git_state"], "absent-from-git")
+                self.assertNotIn("git_paths", check)
+
+    def test_external_path_held_as_git_directory_or_case_variant_is_not_snapshot(self) -> None:
+        # Analogous inventory gaps: git holds the path as a directory, or
+        # with other case (which a case-insensitive checkout reads).
+        root = self._repo()
+        dir_rel, part_rel = "reports/payload", "reports/payload/part.bin"
+        (root / "reports" / "payload").mkdir(parents=True)
+        (root / part_rel).write_bytes(b"abc")
+        (root / ART_REL).write_bytes(b"abc")
+        sha = hashlib.sha256(b"abc").hexdigest()
+        _write(root, MANIFEST_REL, {"run_id": "held", "artifacts": [
+            {"path": dir_rel, "sha256": sha, "external": True},
+            {"path": ART_REL.upper(), "sha256": sha, "external": True},
+        ]})
+        head = self._commit(root, part_rel, ART_REL, MANIFEST_REL)
+        for res in self._both(root):
+            self.assertFalse(res["ok"])
+            self.assertTrue(any(dir_rel in e and "not a regular file" in e for e in res["errors"]))
+        _git(root, "rm", "-q", "--", part_rel, ART_REL)
+        self.assertFalse((root / dir_rel).exists())
+        self._assert_external_held_not_snapshot(
+            root, head, "present in HEAD", [part_rel, ART_REL]
+        )
+
     def test_candidate_replaced_by_directory_fails(self) -> None:
         # R27-R2-01: the forbidden HEAD bytes were neither inventoried nor
         # reported missing, and the snapshot was claimed with 0 manifests.
