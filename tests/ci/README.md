@@ -27,7 +27,8 @@ python tests/ci/ci_runner.py --mode all
 
 While editing locally, audit work tree bytes and get dirty/untracked paths as
 warnings instead. The report then says `evidence_mode: local-diagnostic` and
-`snapshot_verified: false`, and it is not evidence for a commit:
+always `snapshot_verified: false` / `snapshot_commit: null` (even on a clean
+tree), and it is not evidence for a commit:
 
 ```bash
 python tests/ci/ci_runner.py --mode all --local-diagnostic
@@ -74,27 +75,44 @@ and an independent review. See [DECISOES.md](../../DECISOES.md).
 - Without a usable git work tree (`file_inventory: filesystem-walk-all`): every
   file except VCS metadata and `__pycache__` bytecode. This fails closed and
   may scan local virtualenvs.
-- Tracked paths deleted from the work tree are never omitted silently. The
+- Tracked paths deleted from the work tree, or not of their tracked type (a
+  regular file replaced by a directory), are never omitted silently. The
   secret scan lists them in `tracked_missing_not_scanned` with a warning,
-  because their index bytes are not scanned. In the manifest audit a missing
-  tracked candidate fails (R27-3).
+  because their index bytes are not scanned. In the manifest audit such a
+  tracked candidate fails in both modes (R27-3, R27-R2-01).
 
-### Git evidence: index, HEAD and work tree (R27-1/R27-3)
+### Git evidence: index, HEAD and work tree (R27-1/R27-3, R27-R2-01/02/04)
 
-The audit always reads **work tree bytes**. Git is consulted only to say
-whether those bytes are the snapshot:
+The audit always reads **work tree bytes**. Git is consulted only to prove
+whether those bytes are the HEAD snapshot. The proof does not use `git diff`,
+which trusts `assume-unchanged`/`skip-worktree` flags and applies EOL filters:
 
-- `snapshot_verified: true` (with `snapshot_commit`) means that git reported
-  every audited path (manifest/JSON candidates and verified artifacts) as
-  tracked, with no difference between work tree, index and HEAD. The claim
-  covers the audited paths only, not the whole tree. Differences are judged
-  with `git diff`, so git's EOL/filter rules apply.
+- Inventory: every manifest/JSON candidate of `git ls-tree -r HEAD` and of
+  the index (`git ls-files --stage`) is checked whether or not it exists on
+  disk, together with the audited work tree paths and verified artifacts
+  (`snapshot_paths_checked`).
+- Per path: tracked and in HEAD, a regular file blob in HEAD (mode
+  `100644`/`100755`), index entry equal to HEAD (mode and object id), no
+  `assume-unchanged`/`skip-worktree` flag (rejected even if the bytes are
+  identical), a regular file in the work tree (not absent, not a directory,
+  not a symlink), and **raw work tree bytes equal to the raw HEAD blob**
+  (`git cat-file blob`, no filters, replace refs disabled).
+- EOL: a difference only in CRLF/LF is reported as such ("only in line
+  endings") and still fails the snapshot, because the audit read converted
+  bytes, not the blob. On Windows checkouts with `core.autocrlf=true`, use
+  `--local-diagnostic` or an LF checkout; CircleCI (Linux) checks out raw
+  blobs.
+- `snapshot_verified: true` (with `snapshot_commit`) is emitted **only** in
+  `evidence_mode: git-snapshot` when no path has an issue. It covers
+  `snapshot_paths_checked`, not the whole tree. In `local-diagnostic` it is
+  always `false`/`null`; `snapshot_issues` there are informational warnings
+  and an empty list is not a snapshot claim.
 - `git_head` is HEAD even when the snapshot is not verified; it is not a
   claim that the audited bytes belong to that commit.
 - `evidence_mode: git-snapshot` (runner default, CircleCI) fails on any
-  `snapshot_issues` (untracked, dirty or staged-only audited path, no git
-  index, unborn HEAD). `local-diagnostic` (`--local-diagnostic`, and the
-  `audit_manifests()` default) reports them as warnings.
+  `snapshot_issues` (including no git index and unborn HEAD).
+  `local-diagnostic` (`--local-diagnostic`, and the `audit_manifests()`
+  default) reports them as warnings.
 - Artifacts: `verified-git-blob` means the staged blob bytes (`git_blob`)
   hash to the declared SHA-256 (`git_state`: `clean` or `dirty`).
   `verified-local` means only the work tree bytes were hashed (`git_state`:
@@ -102,14 +120,16 @@ whether those bytes are the snapshot:
 - `must_exist_in_git: true` requires a git index entry whose blob matches the
   declared digest, in both modes. Untracked files, a blob with other bytes
   (even if the work tree matches), or a tree without a git index fail.
-- Tracked manifest/JSON candidates absent from disk fail in both modes and are
-  listed in `tracked_missing_from_worktree`.
+- Tracked manifest/JSON candidates absent from disk or replaced by a
+  directory fail in both modes and are listed in
+  `tracked_missing_from_worktree`.
 - Snapshot issues also cover candidates deleted from the index but still in
   HEAD (`git rm`), and artifacts declared external that are tracked but absent
   from disk. In both cases git holds bytes that the audit did not read.
 - Limitation: text artifacts are hashed as raw bytes. On checkouts with EOL
   conversion the work tree bytes can differ from the blob, so mark such files
-  `-text` in `.gitattributes`.
+  `-text` in `.gitattributes`. SHA-1 collisions, object database tampering,
+  custom filters and concurrent edits during the audit are out of scope.
 
 ### Manifest classification
 
@@ -144,8 +164,11 @@ contains `manifest` or that live under any `manifests/` directory
   case-insensitive key collisions).
 - Artifact integrity: every item of an `artifacts` list/object must be an
   entry with `path` and `sha256`. An object pairing `path` with another digest
-  key (`hash`, `digest`, `checksum`, `*_sha256`, ...) but no `sha256` fails,
-  because it would not be verified. A locally verified artifact must also be in
+  key (`hash`, `digest`, `checksum`, `*_sha256`, and every `*_hash` spelling
+  such as `datasetHash` or `config_hash`) but no `sha256` fails, because it
+  would not be verified (R27-R2-03). A hash of another object (dataset,
+  config) belongs beside the object that names `path`, where it is
+  format-checked only. A locally verified artifact must also be in
   the audited file inventory with exact case. A file that is untracked and
   ignored, under an excluded directory, or referenced with different case (which
   passes on Windows) fails, because a clean Linux checkout would not

@@ -229,7 +229,7 @@ def _git_ls_files(root: Path, args: list[str]) -> list[str] | None:
 def _run_git(root: Path, args: list[str]) -> bytes | None:
     try:
         proc = subprocess.run(
-            ["git", "--no-optional-locks", "-c", "core.quotepath=off", *args],
+            ["git", "--no-optional-locks", "--no-replace-objects", "-c", "core.quotepath=off", *args],
             cwd=str(root), capture_output=True, timeout=120, check=False,
         )
     except (OSError, subprocess.SubprocessError):
@@ -237,24 +237,29 @@ def _run_git(root: Path, args: list[str]) -> bytes | None:
     return proc.stdout if proc.returncode == 0 else None
 
 
-def _split_z(raw: bytes) -> set[str]:
-    return {p for p in raw.decode("utf-8", errors="replace").split("\0") if p}
+REGULAR_BLOB_MODES = frozenset({"100644", "100755"})
+GITLINK_MODE = "160000"
+SYMLINK_MODE = "120000"
 
 
 def read_git_snapshot_state(repo_root: Path) -> dict[str, Any] | None:
-    """Index, HEAD and dirty paths of the git work tree rooted at repo_root.
+    """HEAD and index inventory of the git work tree rooted at repo_root.
 
-    Returns None without a usable git work tree. ``index`` maps stage-0
-    tracked paths to staged blob ids; ``head`` is None on an unborn branch.
-    Dirty sets come from ``git diff`` (worktree vs index, index vs HEAD), so
-    they follow git's own filters/EOL conversion rather than raw byte diffs.
-    Conflicted paths are dirty in both sets.
+    Returns None without a usable git work tree. ``head`` is None on an
+    unborn branch. ``head_tree`` (``git ls-tree -r HEAD``) and
+    ``index_entries`` (stage-0 ``git ls-files --stage``) map every path to
+    ``(mode, oid)`` whether or not it exists on disk; ``index`` keeps the
+    stage-0 non-gitlink entries as path -> blob id. ``hidden`` maps index
+    paths marked assume-unchanged/skip-worktree, whose work tree changes git
+    itself ignores. No ``git diff`` is used (R27-R2-02): callers compare raw
+    work tree bytes with the blobs.
     """
     root = repo_root.resolve()
     staged = _git_ls_files(root, ["--cached", "--stage"])
-    if staged is None:
+    tags = _git_ls_files(root, ["--cached", "-v"])
+    if staged is None or tags is None:
         return None
-    index: dict[str, str] = {}
+    index_entries: dict[str, tuple[str, str]] = {}
     conflicted: set[str] = set()
     for line in staged:
         meta, _, path = line.partition("\t")
@@ -264,21 +269,40 @@ def read_git_snapshot_state(repo_root: Path) -> dict[str, Any] | None:
         mode, oid, stage = fields
         if stage != "0":
             conflicted.add(path)
-        elif mode != "160000":  # gitlinks have no blob in this repository
-            index[path] = oid
+        else:
+            index_entries[path] = (mode, oid)
+    # `ls-files -v`: lowercase tag = assume-unchanged, S/s = skip-worktree.
+    hidden: dict[str, str] = {}
+    for line in tags:
+        tag, _, path = line.partition(" ")
+        if len(tag) != 1 or not path:
+            continue
+        flags = [
+            name for name, marked in (
+                ("assume-unchanged", tag.islower()), ("skip-worktree", tag in "Ss")
+            ) if marked
+        ]
+        if flags:
+            hidden[path] = "+".join(flags)
     head_raw = _run_git(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
-    diff = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"]
-    worktree = _run_git(root, diff)
-    cached = _run_git(root, [*diff, "--cached"])
-    if worktree is None or cached is None:
-        return None
     head = head_raw.decode("ascii", errors="replace").strip() if head_raw else ""
+    head_tree: dict[str, tuple[str, str]] = {}
+    if head:
+        listing = _run_git(root, ["ls-tree", "-r", "-z", "--full-tree", head])
+        if listing is None:
+            return None
+        for entry in listing.decode("utf-8", errors="replace").split("\0"):
+            meta, _, path = entry.partition("\t")
+            fields = meta.split()
+            if len(fields) == 3 and path:
+                head_tree[path] = (fields[0], fields[2])
     return {
         "head": head or None,
-        "index": index,
+        "head_tree": head_tree,
+        "index_entries": index_entries,
+        "index": {p: oid for p, (mode, oid) in index_entries.items() if mode != GITLINK_MODE},
         "conflicted": conflicted,
-        "dirty_worktree": _split_z(worktree) | conflicted,
-        "dirty_index": _split_z(cached) | conflicted,
+        "hidden": hidden,
     }
 
 
@@ -287,21 +311,46 @@ def read_git_blob(repo_root: Path, oid: str) -> bytes | None:
     return _run_git(repo_root.resolve(), ["cat-file", "blob", oid])
 
 
+def worktree_matches_git_mode(path: Path, mode: str | None) -> bool:
+    """Whether the work tree entry has the type of its git entry.
+
+    Regular-file modes (and simulated tracked lists, ``mode=None``) need a
+    regular file, so a tracked file replaced by a directory does not match
+    (R27-R2-01). Gitlinks need a directory; symlink entries any link or file
+    (checkouts without symlink support write a plain file).
+    """
+    if mode == GITLINK_MODE:
+        return path.is_dir()
+    if mode == SYMLINK_MODE:
+        return path.is_symlink() or path.exists()
+    return path.is_file() and not path.is_symlink()
+
+
 def list_tracked_missing(
     repo_root: Path, *, tracked_files: Iterable[str] | None = None
 ) -> list[str] | None:
-    """Tracked paths (git index or simulated list) absent from the work tree.
+    """Tracked paths (git index or simulated list) absent from the work tree
+    or not of their tracked type (see worktree_matches_git_mode).
 
     None when no tracked list is available (filesystem-walk-all inventory).
     """
     root = repo_root.resolve()
-    tracked = list(tracked_files) if tracked_files is not None else _git_ls_files(root, ["--cached"])
-    if tracked is None:
-        return None
-    # exists(), not is_file(): a gitlink (submodule) is a tracked directory.
+    entries: dict[str, str | None]
+    if tracked_files is not None:
+        entries = {r.replace("\\", "/"): None for r in tracked_files}
+    else:
+        staged = _git_ls_files(root, ["--cached", "--stage"])
+        if staged is None:
+            return None
+        entries = {}
+        for line in staged:
+            meta, _, path = line.partition("\t")
+            fields = meta.split()
+            if fields and path:
+                entries[path] = fields[0]
     return sorted(
-        rel for rel in {r.replace("\\", "/") for r in tracked}
-        if not set(rel.split("/")) & VCS_DIRS and not (root / rel).exists()
+        rel for rel, mode in entries.items()
+        if not set(rel.split("/")) & VCS_DIRS and not worktree_matches_git_mode(root / rel, mode)
     )
 
 
@@ -314,7 +363,8 @@ def list_repo_files(
     fixtures) plus untracked, non-ignored files outside EXCLUDED_DIRS.
     `tracked_files` simulates git mode for tests. Without a usable git work
     tree, fail closed and walk everything except VCS metadata. Tracked paths
-    absent from disk are not returned; see list_tracked_missing().
+    absent from disk or not regular files are not returned; see
+    list_tracked_missing().
     """
     root = repo_root.resolve()
     if tracked_files is not None:
@@ -760,13 +810,14 @@ def audit_ci_policy(
         )
         errors.extend(scan_text_for_secrets(text, rel_path, allowed_token_digests=allowed))
 
-    # Staged/committed bytes of tracked files deleted from the work tree are
-    # not scanned here; report them instead of omitting them silently.
+    # Staged/committed bytes of tracked files deleted from the work tree (or
+    # replaced by a directory) are not scanned here; report them instead of
+    # omitting them silently.
     tracked_missing = list_tracked_missing(root, tracked_files=tracked_files) or []
     if tracked_missing:
         warnings.append(
-            f"{len(tracked_missing)} tracked path(s) absent from the work tree were not "
-            f"scanned for secrets: {', '.join(tracked_missing[:20])}"
+            f"{len(tracked_missing)} tracked path(s) absent from the work tree or not of "
+            f"their tracked type were not scanned for secrets: {', '.join(tracked_missing[:20])}"
         )
 
     return {

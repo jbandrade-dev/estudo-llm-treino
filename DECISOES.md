@@ -94,18 +94,17 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 
 - Estado: PROPOSTO (issue #27).
 - Decisão: a auditoria de manifestos sempre lê os bytes do work tree. O Git
-  apenas qualifica esses bytes. `snapshot_verified: true` (com
-  `snapshot_commit`) só é emitido quando `git diff` não mostra diferença
-  entre work tree, índice e HEAD em nenhum caminho auditado (candidatos e
-  artefatos verificados) e todos estão rastreados. A afirmação cobre apenas
-  esses caminhos. `git_head` sozinho não afirma que os bytes auditados
-  pertencem ao commit.
+  apenas qualifica esses bytes. Desde REV27-R2, `snapshot_verified: true`
+  (com `snapshot_commit`) segue a prova de D-27-10, não `git diff`. A
+  afirmação cobre apenas `snapshot_paths_checked`. `git_head` sozinho não
+  afirma que os bytes auditados pertencem ao commit.
 - O runner usa `evidence_mode: git-snapshot` por padrão (comando CircleCI
-  inalterado). Nesse modo, caminho auditado não rastreado, alterado, só
-  staged, ausência de índice Git ou HEAD sem commit falham. `--local-diagnostic`
-  rebaixa esses casos a avisos e o relatório declara `snapshot_verified:
-  false`. Esse relatório não é evidência do SHA. O cross audit com overlay
-  staged de #3 deve usar `--local-diagnostic` ou um commit temporário.
+  inalterado). Nesse modo, qualquer problema de snapshot falha, inclusive
+  ausência de índice Git ou HEAD sem commit. `--local-diagnostic` rebaixa
+  esses casos a avisos e o relatório declara sempre `snapshot_verified:
+  false` e `snapshot_commit: null`, mesmo com árvore limpa (R27-R2-04). Esse
+  relatório não é evidência do SHA. O cross audit com overlay staged de #3
+  deve usar `--local-diagnostic` ou um commit temporário.
 - `must_exist_in_git: true` exige entrada no índice Git cujo blob tenha o
   SHA-256 declarado, nos dois modos. Bytes locais iguais não bastam. Sem
   índice Git, a flag falha por falta de prova. Artefatos rastreados com blob
@@ -114,12 +113,58 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 - Candidato removido do índice mas presente no HEAD e artefato declarado
   externo que está rastreado mas ausente do disco também impedem
   `snapshot_verified`, porque o Git guarda bytes que a auditoria não leu.
-- Candidato rastreado ausente do disco falha nos dois modos. Na varredura de
-  segredos, esses caminhos são listados com aviso (`tracked_missing_not_scanned`),
-  porque os bytes do índice não são varridos.
+- Candidato rastreado ausente do disco, ou de tipo diferente do registrado no
+  índice (arquivo regular substituído por diretório), falha nos dois modos.
+  Na varredura de segredos, esses caminhos são listados com aviso
+  (`tracked_missing_not_scanned`), porque os bytes do índice não são varridos.
 - Limitação: o hash é sobre bytes brutos. Com conversão de EOL no checkout,
   artefatos de texto devem ser marcados `-text` em `.gitattributes`. Não há
   verificação contra colisão SHA-1 de objetos Git (fora de escopo).
+
+## D-27-10 — Prova de snapshot por inventário HEAD/índice e bytes brutos (REV27-R2 R27-R2-01/02)
+
+- Estado: PROPOSTO (issue #27).
+- Contexto: em 7dd1eb0 a prova dependia de `git diff` e do inventário do work
+  tree. Um candidato substituído por diretório sumia do inventário, e flags
+  `assume-unchanged`/`skip-worktree` escondiam bytes locais diferentes do
+  blob de HEAD. Nos dois casos o relatório afirmava `snapshot_verified`.
+- Decisão: a prova não usa `git diff`. Entram todos os candidatos de
+  `git ls-tree -r HEAD` e do índice (`git ls-files --stage`), existam ou não
+  no disco, além dos caminhos auditados e artefatos verificados. Para cada
+  caminho, exige-se: rastreado e presente em HEAD; blob regular em HEAD
+  (modo `100644`/`100755`); entrada do índice igual à de HEAD (modo e object
+  id); nenhuma flag `assume-unchanged`/`skip-worktree` (rejeitada mesmo com
+  bytes iguais); arquivo regular no work tree; e bytes brutos do work tree
+  idênticos ao blob bruto de HEAD (`git cat-file blob`, sem filtros, com
+  `--no-replace-objects`).
+- EOL: diferença só de CRLF/LF é relatada como tal e também impede o
+  snapshot, porque a auditoria leu bytes convertidos, não o blob. Checkouts
+  Windows com `core.autocrlf=true` devem usar `--local-diagnostic` ou
+  checkout LF. Não há certificação por normalização.
+- Fora de escopo: colisão SHA-1, adulteração do banco de objetos, filtros
+  customizados, links simbólicos além do modo registrado e alterações
+  concorrentes durante a auditoria.
+
+## D-27-11 — Chave de digest ao lado de `path` (REV27-R2 R27-R2-03)
+
+- Estado: PROPOSTO (issue #27).
+- Decisão: os predicados foram harmonizados. Toda chave que o auditor valida
+  como digest (`sha256`, `*_sha256`, `*_hash` em qualquer grafia com
+  fronteira visível, e `hash`/`digest`/`checksum`/...) falha quando está num
+  objeto com `path` e sem `sha256`, porque sugere integridade do arquivo sem
+  verificá-la. Hash de outro objeto (dataset, config) fica fora do objeto que
+  nomeia `path` e recebe só verificação de formato.
+- Limite: é regra do auditor provisório. Não altera nem amplia o contrato de
+  #3/#5. Se um fixture de #3/#5 legítimo for afetado no cross audit, a
+  resolução é decisão revisada (renomear fora dos padrões de candidato,
+  `NEGATIVE_MANIFEST_FIXTURES` ou revisão desta regra), não mudança
+  unilateral em #3/#5.
+
+## Pendências mantidas após REV27-R2
+
+- B4 (hashes de dependências) continua bloqueado conforme D-27-07. I1 continua
+  gate procedimental conforme D-27-01. Nenhum dos dois foi resolvido nem
+  presumido aceito.
 
 ## D-27-09 — Contabilização de testes por módulo (REV27-R1 R27-6)
 

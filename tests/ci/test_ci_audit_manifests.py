@@ -136,6 +136,11 @@ M3_DICT_MUTATIONS: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
     ("Pascal digest suffix ConfigSHA256", _set(["ConfigSHA256"], METRICS_SHA[:12])),
     ("nested camelCase digest suffix", _set(["outputs"], {"splitHash": 7})),
     ("camelCase alias datasetHashes", _rename("dataset_hashes", "datasetHashes")),
+    # R27-R2-03: any digest suffix key next to 'path' without 'sha256'.
+    ("path missing with valid datasetHash outside artifact keys",
+     _set(["outputs"], {"path": "reports/missing.txt", "datasetHash": METRICS_SHA})),
+    ("path with config_hash outside artifact keys",
+     _set(["outputs"], [{"path": "reports/metrics.txt", "config_hash": METRICS_SHA}])),
 ]
 
 
@@ -325,6 +330,20 @@ class TestM3Mutations(unittest.TestCase):
                          "hashing_note": "free text", "rehash": "not a digest key"})
         res = self._audit(json.dumps(manifest))
         self.assertTrue(res["ok"], res["errors"])
+
+    def test_independent_hash_metadata_outside_path_objects_passes(self) -> None:
+        # R27-R2-03 policy: a hash of another object sits beside, not inside,
+        # the object that names 'path'; it is format-checked only.
+        manifest = _base_manifest()
+        manifest["outputs"] = {
+            "file": {"path": "reports/metrics.txt", "sha256": METRICS_SHA},
+            "datasetHash": METRICS_SHA,
+        }
+        res = self._audit(json.dumps(manifest))
+        self.assertTrue(res["ok"], res["errors"])
+        self.assertIn("outputs.file", {c["field"] for c in res["artifact_checks"]})
+        manifest["outputs"]["datasetHash"] = METRICS_SHA[:12]
+        self.assertFalse(self._audit(json.dumps(manifest))["ok"])
 
     def test_duplicate_keys_fail_even_when_last_value_is_benign(self) -> None:
         bad_first = _base_manifest()
@@ -771,6 +790,7 @@ class TestInventoryAndFormats(unittest.TestCase):
 GIT = shutil.which("git")
 ART_REL = "reports/a.txt"
 MANIFEST_REL = "reports/run_manifest.json"
+GOLD_MODIFIED = {"run_id": "r2", "gold_modified": True}
 
 
 def _git(root: Path, *args: str) -> str:
@@ -810,17 +830,38 @@ class TestGitEvidence(unittest.TestCase):
     def _both(self, root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
         return audit_manifests(root), audit_manifests(root, require_git_snapshot=True)
 
+    def _clone(self, src: Path) -> Path:
+        """Clean checkout of src's HEAD (local clone, index flags not copied)."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        dst = Path(tmp.name) / "clone"
+        _git(src, "clone", "-q", "--no-hardlinks", "--config", "core.autocrlf=false",
+             str(src), str(dst))
+        return dst
+
+    def _assert_head_content_fails(self, root: Path) -> None:
+        for res in self._both(self._clone(root)):
+            self.assertFalse(res["ok"])
+            self.assertTrue(any(MANIFEST_REL in e and "gold_modified" in e for e in res["errors"]))
+
     def test_tracked_clean_artifact_is_git_blob_evidence(self) -> None:
         root = self._repo()
         (root / "reports").mkdir()
         (root / ART_REL).write_bytes(b"abc")
         _write(root, MANIFEST_REL, _artifact_manifest(b"abc", must_exist_in_git=True))
         head = self._commit(root, ART_REL, MANIFEST_REL)
-        for res in self._both(root):
+        local, strict = self._both(root)
+        self.assertTrue(strict["snapshot_verified"])
+        self.assertEqual(strict["snapshot_commit"], head)
+        self.assertEqual(strict["snapshot_paths_checked"], 2)
+        # R27-R2-04: a clean local diagnostic still makes no snapshot claim.
+        self.assertFalse(local["snapshot_verified"])
+        self.assertIsNone(local["snapshot_commit"])
+        self.assertEqual(local["git_head"], head)
+        for res in (local, strict):
             self.assertTrue(res["ok"], res["errors"])
             self.assertEqual(res["file_inventory"], "git-ls-files")
-            self.assertTrue(res["snapshot_verified"])
-            self.assertEqual(res["snapshot_commit"], head)
+            self.assertEqual(res["snapshot_issues"], [])
             self.assertEqual(res["warnings"], [])
             (check,) = res["artifact_checks"]
             self.assertEqual(check["status"], "verified-git-blob")
@@ -943,6 +984,116 @@ class TestGitEvidence(unittest.TestCase):
         self.assertFalse(local["snapshot_verified"])
         self.assertTrue(any(ART_REL in w and "absent from the work tree" in w for w in local["warnings"]))
         self.assertFalse(strict["ok"])
+
+    def test_candidate_replaced_by_directory_fails(self) -> None:
+        # R27-R2-01: the forbidden HEAD bytes were neither inventoried nor
+        # reported missing, and the snapshot was claimed with 0 manifests.
+        root = self._repo()
+        _write(root, MANIFEST_REL, GOLD_MODIFIED)
+        head = self._commit(root, MANIFEST_REL)
+        (root / MANIFEST_REL).unlink()
+        (root / MANIFEST_REL).mkdir()
+        local, strict = self._both(root)
+        for res in (local, strict):
+            self.assertFalse(res["ok"])
+            self.assertFalse(res["snapshot_verified"])
+            self.assertIsNone(res["snapshot_commit"])
+            self.assertEqual(res["git_head"], head)
+            self.assertEqual(res["manifests_checked"], 0)
+            self.assertEqual(res["snapshot_paths_checked"], 1)
+            self.assertIn(MANIFEST_REL, res["tracked_missing_from_worktree"])
+            self.assertTrue(any(
+                e.startswith(MANIFEST_REL) and "work tree holds a directory" in e
+                for e in res["errors"]
+            ))
+        self.assertTrue(any(
+            MANIFEST_REL in e and "a directory in the work tree" in e for e in strict["errors"]
+        ))
+        self._assert_head_content_fails(root)
+
+    def test_index_flags_hiding_work_tree_bytes_fail_snapshot(self) -> None:
+        # R27-R2-02: git diff honours these flags, so R1 claimed the snapshot
+        # while auditing benign work tree bytes over a forbidden HEAD blob.
+        for flag, tag in (("assume-unchanged", "h"), ("skip-worktree", "S")):
+            with self.subTest(flag=flag):
+                root = self._repo()
+                _write(root, MANIFEST_REL, GOLD_MODIFIED)
+                head = self._commit(root, MANIFEST_REL)
+                _git(root, "update-index", f"--{flag}", "--", MANIFEST_REL)
+                _write(root, MANIFEST_REL, {"run_id": "r2", "gold_modified": False})
+                self.assertEqual(_git(root, "ls-files", "-v", "--", MANIFEST_REL)[0], tag)
+                self.assertEqual(_git(root, "diff", "--name-only"), "")
+                local, strict = self._both(root)
+                self.assertFalse(strict["ok"])
+                self.assertFalse(strict["snapshot_verified"])
+                self.assertIsNone(strict["snapshot_commit"])
+                self.assertTrue(any(
+                    MANIFEST_REL in e and flag in e and "raw HEAD blob" in e
+                    for e in strict["errors"]
+                ))
+                # The diagnostic audits the work tree bytes and claims nothing.
+                self.assertTrue(local["ok"], local["errors"])
+                self.assertFalse(local["snapshot_verified"])
+                self.assertIsNone(local["snapshot_commit"])
+                self.assertEqual(local["git_head"], head)
+                self.assertTrue(any(MANIFEST_REL in w and flag in w for w in local["warnings"]))
+                self._assert_head_content_fails(root)
+
+    def test_hiding_flag_fails_snapshot_even_with_identical_bytes(self) -> None:
+        root = self._repo()
+        _write(root, MANIFEST_REL, {"run_id": "a"})
+        self._commit(root, MANIFEST_REL)
+        _git(root, "update-index", "--assume-unchanged", "--", MANIFEST_REL)
+        strict = audit_manifests(root, require_git_snapshot=True)
+        self.assertFalse(strict["ok"])
+        self.assertEqual(len(strict["snapshot_issues"]), 1)
+        self.assertNotIn("raw HEAD blob", strict["snapshot_issues"][0])
+
+    def test_eol_only_difference_is_reported_and_not_snapshot(self) -> None:
+        root = self._repo()
+        (root / "reports").mkdir()
+        (root / MANIFEST_REL).write_bytes(b'{"run_id": "eol"}\n')
+        self._commit(root, MANIFEST_REL)
+        (root / MANIFEST_REL).write_bytes(b'{"run_id": "eol"}\r\n')
+        local, strict = self._both(root)
+        self.assertFalse(strict["ok"])
+        self.assertFalse(strict["snapshot_verified"])
+        self.assertTrue(any(MANIFEST_REL in e and "only in line endings" in e for e in strict["errors"]))
+        self.assertTrue(local["ok"], local["errors"])
+        self.assertTrue(any("only in line endings" in w for w in local["warnings"]))
+        (root / MANIFEST_REL).write_bytes(b'{"run_id": "eol"}\n')
+        self.assertTrue(audit_manifests(root, require_git_snapshot=True)["snapshot_verified"])
+
+    def test_candidate_with_non_regular_git_mode_is_not_snapshot(self) -> None:
+        root = self._repo()
+        rel = "reports/link_manifest.json"
+        _write(root, rel, {"run_id": "link"})
+        oid = _git(root, "hash-object", "-w", "--", rel)
+        _git(root, "update-index", "--add", "--cacheinfo", f"120000,{oid},{rel}")
+        _git(root, "commit", "-q", "--no-verify", "-m", "symlink entry")
+        self.assertTrue(_git(root, "ls-tree", "HEAD", "--", rel).startswith("120000 "))
+        local, strict = self._both(root)
+        self.assertFalse(strict["ok"])
+        self.assertTrue(any(rel in e and "mode 120000" in e for e in strict["errors"]))
+        self.assertFalse(local["snapshot_verified"])
+        self.assertTrue(any(rel in w and "mode 120000" in w for w in local["warnings"]))
+
+    def test_clean_clone_of_valid_head_is_snapshot_evidence(self) -> None:
+        # Positive control: a clean checkout of a valid HEAD passes both modes.
+        root = self._repo()
+        (root / "reports").mkdir()
+        (root / ART_REL).write_bytes(b"abc")
+        _write(root, MANIFEST_REL, _artifact_manifest(b"abc", must_exist_in_git=True))
+        head = self._commit(root, ART_REL, MANIFEST_REL)
+        local, strict = self._both(self._clone(root))
+        self.assertTrue(strict["ok"], strict["errors"])
+        self.assertTrue(strict["snapshot_verified"])
+        self.assertEqual(strict["snapshot_commit"], head)
+        self.assertEqual(strict["snapshot_paths_checked"], 2)
+        self.assertEqual(strict["artifacts_verified_git_blob"], 1)
+        self.assertTrue(local["ok"], local["errors"])
+        self.assertFalse(local["snapshot_verified"])
+        self.assertEqual(local["warnings"], [])
 
 
 class TestNoGitEvidence(unittest.TestCase):

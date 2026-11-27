@@ -20,13 +20,16 @@ Checks performed:
   spellings of ``*_hash``/``*_sha256``); local artifact SHA-256 verification;
   non-external artifacts must exist locally and be in the audited file
   inventory with exact case; `artifacts` entries and `path` objects carrying
-  a digest must use `path` + `sha256`.
-- Git evidence (R27-1/R27-3): tracked artifacts are also verified against
-  their staged blob bytes; ``must_exist_in_git: true`` requires a git index
-  entry whose blob matches. Bytes are always read from the work tree; the
-  report states whether the audited paths equal HEAD (``snapshot_verified``).
-  ``require_git_snapshot`` turns dirty, staged-only and untracked audited
-  paths into errors; tracked candidates absent from disk always fail.
+  any digest key (including ``*_hash``) must use `path` + `sha256`.
+- Git evidence (R27-1/R27-3/R27-R2-01/02): tracked artifacts are also
+  verified against their staged blob bytes; ``must_exist_in_git: true``
+  requires a git index entry whose blob matches. Bytes are always read from
+  the work tree. In git-snapshot mode ``snapshot_verified`` proves, without
+  ``git diff``, that every audited path and every manifest/JSON candidate
+  of HEAD and the index is a regular file whose raw work tree bytes equal
+  its HEAD blob, with an equal index entry and no hiding index flag; any
+  other state fails. local-diagnostic never claims a snapshot. Tracked
+  candidates absent from disk or replaced by a directory always fail.
 - Rejection of path traversal / absolute local paths and leaked secrets.
 - Rejection of unsupported manifest formats (YAML, TOML, JSON5, JSONC).
 - Listed negative fixtures must still fail; manifests under tests/**/fixtures
@@ -37,6 +40,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import posixpath
 import re
 import sys
@@ -49,6 +53,7 @@ if str(_CI_DIR) not in sys.path:
     sys.path.insert(0, str(_CI_DIR))
 
 from ci_audit_policy import (
+    REGULAR_BLOB_MODES,
     list_repo_files,
     list_tracked_missing,
     read_git_blob,
@@ -113,7 +118,8 @@ ARTIFACT_KEYS = frozenset({"path", "sha256", "external", "storage", "must_exist_
 ARTIFACT_LIST_KEYS = frozenset({"artifacts"})
 EXTERNAL_STORAGE = frozenset({"private", "external", "remote"})
 # Compacted digest-like keys that, next to 'path', claim file integrity but
-# would not be verified unless spelled 'sha256' (keys ending in sha256 too).
+# would not be verified unless spelled 'sha256' (keys ending in sha256 and
+# every generic digest suffix key, e.g. datasetHash, too: R27-R2-03).
 DIGEST_KEY_COMPACTS = frozenset(
     {"hash", "digest", "checksum", "sha", "sha1", "md5", "sha512", "sha256sum",
      "contenthash", "filehash"}
@@ -414,11 +420,14 @@ def _unverifiable_digest_errors(
     if "path" not in compacts:
         return []
     label = field_path or "<root>"
+    # Same predicate as the digest format rule: a hash of another object
+    # belongs outside the object that names 'path'.
     return [
         f"{rel_file}: '{label}' pairs 'path' with digest key '{key}' but has no "
         f"'sha256'; the local artifact would not be verified"
         for compact, key in compacts.items()
         if compact in DIGEST_KEY_COMPACTS or compact.endswith("sha256")
+        or _is_digest_suffix_key(key)
     ]
 
 
@@ -960,11 +969,13 @@ def _verify_artifact_in_git(
     tracked: set[str] | None,
     require_git_snapshot: bool,
     errors: list[str],
+    issue_of: Any = None,
 ) -> None:
     """Upgrade a worktree-verified artifact to git blob evidence when possible.
 
     ``must_exist_in_git`` needs a stage-0 index entry whose blob bytes match
     the declared SHA-256; matching work tree bytes alone never satisfy it.
+    ``git_state`` is ``dirty`` when the path has a snapshot issue.
     """
     where = f"{check['manifest']}: '{check['field']}' artifact '{check['path']}'"
     must = check["must_exist_in_git"]
@@ -995,16 +1006,80 @@ def _verify_artifact_in_git(
                 f"the declared digest; only the work tree bytes match"
             )
         return
-    dirty = check["path"] in git_state["dirty_worktree"] | git_state["dirty_index"]
+    dirty = issue_of is not None and issue_of(check["path"]) is not None
     check.update(status="verified-git-blob", git_blob=oid, git_state="dirty" if dirty else "clean")
 
 
+def _normalize_eol(data: bytes) -> bytes:
+    return data.replace(b"\r\n", b"\n")
+
+
+def _path_snapshot_issue(rel: str, *, root: Path, git_state: dict[str, Any]) -> str | None:
+    """Why the work tree bytes of ``rel`` are not proven to be its HEAD blob.
+
+    Not based on ``git diff``, which trusts index flags and applies EOL
+    filters (R27-R2-02): HEAD/index entries come from ls-tree/ls-files even
+    when the path is missing locally, the index entry must equal HEAD by
+    mode and object id, hiding index flags are rejected, and the raw work
+    tree bytes must equal the raw HEAD blob.
+    """
+    if rel in git_state["conflicted"]:
+        return "has unresolved merge conflicts"
+    head = git_state["head_tree"].get(rel)
+    staged = git_state["index_entries"].get(rel)
+    if staged is None:
+        if head is not None:
+            return "deleted from the git index but present in HEAD; its HEAD content was not audited"
+        return "is untracked, so it is not part of the git snapshot"
+    if head is None:
+        return "is in the git index but not in HEAD"
+    if head[0] not in REGULAR_BLOB_MODES:
+        return f"is not a regular file blob in HEAD (mode {head[0]}); its content was not audited as a file"
+    if staged != head:
+        return "has staged content or mode that differs from HEAD"
+    reasons: list[str] = []
+    flag = git_state["hidden"].get(rel)
+    if flag:
+        reasons.append(f"is marked {flag} in the git index, so git ignores its work tree changes")
+    path = root / rel
+    if path.is_symlink() or not path.is_file():
+        if not os.path.lexists(path):
+            reasons.append("is tracked but absent from the work tree, so its HEAD content was not audited")
+        else:
+            kind = "a directory" if path.is_dir() else "not a regular file"
+            reasons.append(
+                f"is a regular file in HEAD but {kind} in the work tree, so its HEAD "
+                f"content was not audited"
+            )
+        return "; ".join(reasons)
+    blob = read_git_blob(root, head[1])
+    try:
+        data: bytes | None = path.read_bytes()
+    except OSError as exc:
+        data = None
+        reasons.append(f"is unreadable in the work tree ({exc.strerror})")
+    if blob is None:
+        reasons.append(f"has an unreadable HEAD blob {head[1]}")
+    elif data is not None and data != blob:
+        if _normalize_eol(data) == _normalize_eol(blob):
+            reasons.append(
+                "has work tree bytes that differ from the raw HEAD blob only in line "
+                "endings (EOL conversion); the audit read the converted bytes, not the blob"
+            )
+        else:
+            reasons.append(
+                "has work tree bytes that differ from the raw HEAD blob; the audit read "
+                "the work tree bytes"
+            )
+    return "; ".join(reasons) or None
+
+
 def _snapshot_issues(
-    audited: Iterable[str],
+    paths: Iterable[str],
     *,
-    root: Path,
     git_state: dict[str, Any] | None,
     inventory_mode: str,
+    issue_of: Any,
 ) -> list[str]:
     """Reasons why the audited bytes may differ from the HEAD snapshot."""
     if git_state is None:
@@ -1015,30 +1090,10 @@ def _snapshot_issues(
     issues: list[str] = []
     if git_state["head"] is None:
         issues.append("HEAD has no commit; audited paths are not part of a git snapshot")
-    audited = set(audited)
-    for rel in sorted(audited):
-        if rel in git_state["conflicted"]:
-            reason = "has unresolved merge conflicts"
-        elif rel not in git_state["index"]:
-            reason = "is untracked, so it is not part of the git snapshot"
-        elif not (root / rel).exists():
-            reason = "is tracked but absent from the work tree, so its git content was not audited"
-        elif rel in git_state["dirty_worktree"]:
-            reason = "differs between the work tree and the git index"
-        elif rel in git_state["dirty_index"]:
-            reason = "has staged content that differs from HEAD"
-        else:
-            continue
-        issues.append(f"{rel}: {reason}; the audit read the work tree bytes")
-    # Staged deletions: HEAD still holds these candidates but the audit never
-    # saw them, so the audited paths alone would not describe the snapshot.
-    staged_deleted = git_state["dirty_index"] - set(git_state["index"]) - git_state["conflicted"]
-    for rel in sorted(staged_deleted - audited):
-        if _candidate_kind(rel) is not None:
-            issues.append(
-                f"{rel}: deleted from the git index but present in HEAD; its HEAD "
-                f"content was not audited"
-            )
+    for rel in sorted(set(paths)):
+        reason = issue_of(rel)
+        if reason:
+            issues.append(f"{rel}: {reason}")
     return issues
 
 
@@ -1051,11 +1106,13 @@ def audit_manifests(
     """Run provisional scientific & manifest audit across the repository.
 
     Content is always read from the work tree. With ``require_git_snapshot``
-    every audited path (manifest/JSON candidates and verified artifacts) must
-    be tracked and equal to HEAD per git, otherwise the audit fails; without
-    it (local diagnostic) those differences are warnings and
-    ``snapshot_verified`` is false. Tracked candidates missing from disk and
-    unproven ``must_exist_in_git`` claims fail in both modes.
+    every audited path (manifest/JSON candidates and verified artifacts) and
+    every candidate path of HEAD or the index must be a tracked regular file
+    whose raw bytes equal its HEAD blob (see _path_snapshot_issue), otherwise
+    the audit fails. Without it (local diagnostic) those differences are
+    warnings and ``snapshot_verified`` is always false. Tracked candidates
+    missing from disk or of the wrong type, and unproven
+    ``must_exist_in_git`` claims, fail in both modes.
     """
     root = repo_root.resolve()
     tracked_list = list(tracked_files) if tracked_files is not None else None
@@ -1084,12 +1141,23 @@ def audit_manifests(
 
     errors: list[str] = []
     warnings: list[str] = []
-    tracked_missing = (list_tracked_missing(root, tracked_files=tracked) or []) if tracked else []
+    if git_state is not None:
+        # Uses index modes, so a regular file replaced by a directory counts.
+        tracked_missing = list_tracked_missing(root) or []
+    elif tracked_list is not None:
+        tracked_missing = list_tracked_missing(root, tracked_files=tracked_list) or []
+    else:
+        tracked_missing = []
     missing_candidates = [p for p in tracked_missing if _candidate_kind(p) is not None]
     for rel in missing_candidates:
+        if not os.path.lexists(root / rel):
+            state = "tracked but absent from the work tree"
+        else:
+            kind = "a directory" if (root / rel).is_dir() else "a non-regular file"
+            state = f"tracked as a file but the work tree holds {kind}"
         errors.append(
-            f"{rel}: tracked but absent from the work tree; its staged/committed content "
-            f"was not audited (restore the file or stage its deletion)"
+            f"{rel}: {state}; its staged/committed content was not audited "
+            f"(restore the file or stage its deletion)"
         )
     classification: dict[str, str] = {}
     artifact_checks: list[dict[str, Any]] = []
@@ -1116,6 +1184,13 @@ def audit_manifests(
     inventory = {f.relative_to(root).as_posix() for f in files}
     audited = {f.relative_to(root).as_posix() for f in manifest_files + json_files + jsonl_files}
     audited.update(negative_fixtures)
+    issue_cache: dict[str, str | None] = {}
+
+    def issue_of(rel: str) -> str | None:
+        if rel not in issue_cache:
+            issue_cache[rel] = _path_snapshot_issue(rel, root=root, git_state=git_state)
+        return issue_cache[rel]
+
     for check in artifact_checks:
         if check["status"] == "external-unverified":
             # Declared external yet tracked: git holds bytes the audit did not
@@ -1136,14 +1211,27 @@ def audit_manifests(
         _verify_artifact_in_git(
             check, root=root, git_state=git_state, tracked=tracked,
             require_git_snapshot=require_git_snapshot, errors=errors,
+            issue_of=issue_of if git_state is not None else None,
         )
 
+    # R27-R2-01: the snapshot covers every candidate that HEAD or the index
+    # holds, not only those that reached the work tree inventory.
+    snapshot_paths = set(audited)
+    if git_state is not None:
+        git_paths = (
+            set(git_state["head_tree"]) | set(git_state["index_entries"]) | git_state["conflicted"]
+        )
+        snapshot_paths.update(p for p in git_paths if _candidate_kind(p) is not None)
     snapshot_issues = _snapshot_issues(
-        audited, root=root, git_state=git_state, inventory_mode=inventory_mode
+        snapshot_paths, git_state=git_state, inventory_mode=inventory_mode, issue_of=issue_of
     )
     (errors if require_git_snapshot else warnings).extend(snapshot_issues)
     git_head = git_state["head"] if git_state is not None else None
-    snapshot_verified = not snapshot_issues and not missing_candidates
+    # R27-R2-04: only git-snapshot mode makes a snapshot claim.
+    snapshot_verified = (
+        require_git_snapshot and git_state is not None
+        and not snapshot_issues and not missing_candidates
+    )
 
     roles = {p: _manifest_role(p) for p in classification}
     schema_files = sorted(p for p, k in classification.items() if k == "json-schema-definition")
@@ -1155,10 +1243,13 @@ def audit_manifests(
         "notice": AUDIT_NOTICE,
         "evidence_mode": "git-snapshot" if require_git_snapshot else "local-diagnostic",
         "content_source": "worktree",
-        # True only when git reports every audited path tracked and equal to
-        # HEAD; it covers audited paths, not the whole tree.
+        # git-snapshot mode only: every path in snapshot_paths_checked is a
+        # regular file whose raw work tree bytes equal its HEAD blob. Covers
+        # those paths, not the whole tree. Always false in local-diagnostic,
+        # where snapshot_issues are informational warnings.
         "snapshot_verified": snapshot_verified,
         "snapshot_commit": git_head if snapshot_verified else None,
+        "snapshot_paths_checked": len(snapshot_paths) if git_state is not None else 0,
         "git_head": git_head,
         "snapshot_issues": snapshot_issues,
         "tracked_missing_from_worktree": tracked_missing,
