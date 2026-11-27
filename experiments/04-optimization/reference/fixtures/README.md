@@ -1,4 +1,4 @@
-# Provisional Local Nesting Fixtures (`0.1.0-provisional`)
+# Provisional Local Nesting Fixtures (`0.2.0-provisional`)
 
 > **PROVISIONAL LOCAL FORMAT**: Per `docs/CONVENTIONS.md`, these fixtures use a local provisional JSON schema (`format_status: "PROVISIONAL_LOCAL_ONLY"`, `interoperable_manifest: false`) valid until shared contracts #3/#5 are established.
 

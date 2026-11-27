@@ -2,29 +2,29 @@
 
 | Field | Value |
 | --- | --- |
-| Proposal ID / version | CCP-0001, proposal version 1 |
-| Status | **PROPOSTO (PROPOSED). NOT ACEITO (not accepted).** |
+| Addendum ID / version | CCP-0001, version 2 (owner decision) |
+| Status | **ACEITO (accepted)** by the owner on 2026-11-26 (BRT); technical delta validation pending. |
 | Scope | `experiments/04-optimization/reference/` only (issue #15, PR #30) |
-| Contract affected | Local provisional format `0.1.0-provisional` (`PROVISIONAL_LOCAL_ONLY`) |
+| Contract affected | Local provisional format 0.1.0-provisional -> 0.2.0-provisional (PROVISIONAL_LOCAL_ONLY) |
 | Baseline | R2 = `392647a` (head reviewed by REV15-R2) |
-| Revisions covered | R3 = `e17fd23` (head reviewed by REV15-R3); R4 = the change set answering REV15-R3 (R3-01, R3-02), uncommitted at the time of writing |
+| Revisions covered | R3 = e17fd23; R4 = 99e00eec2fb79ededc3c00a355e964d5638208e2 (REV15-R4 technical PASS) |
 | Decision owner | Human owner of the `jbandrade-dev` account (AGENTS.md, ADR index) |
-| Merge gate | **The owner must explicitly accept or reject this record before PR #30 is merged.** |
+| Merge gate | Owner acceptance recorded; independent delta review and CircleCI on the new SHA required. Human merge only. |
 
 ## 1. Governance position
 
-- This document is a **proposal**. It is not an ADR and does not amend, supersede, or reinterpret any accepted ADR. ADR-0002 (deterministic calculation) and ADR-0005 (isolation, contract-based integration) stay exactly as accepted.
+- This document is an accepted, versioned local contract addendum, not a change to accepted ADR-0002 or ADR-0005. It records the owner's decision and does not itself authorize merge.
 - `docs/CONVENTIONS.md` allows #11/#13/#15 to use "formato provisório próprio, explicitamente marcado, sem prometer compatibilidade". AGENTS.md says "Não … alterar contratos sem ADR", and ADR-0005 makes "alterações de contrato versionadas" a VALIDADO criterion. This record gives the owner a versioned, reviewable list of every incompatible change to this local provisional contract so a decision can be recorded. Per the ADR index, only the owner can record a decision. Merging does not accept anything.
 - No new architecture is proposed. Everything below stays local to `experiments/04-optimization/reference/`. There is no interoperable manifest before #3/#5.
 - Consumer evidence (REV15-R3): `git grep` at `e17fd23` found no tracked consumers of these symbols or of the package outside `reference/`. That does not prove there are no external consumers or no work in successor-issue worktrees (#16).
 
-## 2. Decision requested from the owner
+## 2. Owner decision (accepted 2026-11-26 BRT)
 
-1. **Accept or reject** the incompatible changes in sections 3 and 4 as the local provisional contract for #15.
-2. **Contract version label.** `PROVISIONAL_CONTRACT_VERSION` is still `"0.1.0-provisional"` in R4, because this proposal deliberately does not change it before a decision. Proposed on acceptance: bump it to `"0.2.0-provisional"` in a follow-up commit. That bump would change the `contract_version` field in every report, so it is listed here instead of being applied unilaterally.
-3. **Record form.** Either record acceptance on this proposal (status → ACEITO with date and author), or request a short ADR or a versioned addendum instead. The owner chooses. This proposal assumes neither.
+The human owner of jbandrade-dev explicitly accepted CCP-0001 as a versioned contract addendum and authorized the upgrade to 0.2.0-provisional, preserving scientific gates and without automatic merge. Recorded by the coordinator in https://github.com/jbandrade-dev/estudo-llm-treino/issues/15#issuecomment-7207368341.
 
-If rejected, the coordinator should list which items to revert. Items in section 4 can be reverted independently of section 3.
+The incompatible changes R3-C1..C6 and R4-C1..C4 are accepted for this local provisional contract. This version-only delta synchronizes the public constant, documentation, and version metadata in the 24 fixtures. All problem/solution payloads and expectations remain unchanged. The 120-digit precision, arithmetic domain, geometry, gates, and PROVISIONAL_LOCAL_ONLY status remain unchanged.
+
+REV15-R4 technical approval applies to the source SHA above. The version delta requires regression tests, payload identity checks, CircleCI, and independent review before human merge. No fabrication or model promotion is authorized.
 
 ## 3. Incompatible changes R2 → R3 (`392647a` → `e17fd23`)
 
@@ -57,15 +57,15 @@ Unchanged by R4: 120-digit exact geometry precision and the REV15-R2 sufficiency
 ## 5. Proposed migration for #16 (solver successor)
 
 1. **Identifiers.** Emit canonical IDs only. IDs are exact, case-sensitive strings with no leading or trailing whitespace. Do not rely on the validator to strip or normalize them. Apply Unicode normalization yourself, before emitting, if your source data needs it. Use the same string for a definition and every reference to it.
-2. **Numerals.** Emit lengths as JSON numbers or strings within the canonical domain (|v| ≤ 10^9 mm, ≤ 32 fractional digits in mm, ≤ 512 characters). Never use exponents outside ±999999, even for zero. Prefer plain decimal notation (`"0"`, `"12.5"`).
+2. **Numerals.** Emit lengths as JSON numbers or strings within the existing canonical domain (absolute value <= 10^9 mm, <= 32 fractional digits in mm, <= 512 characters). The stored Decimal exponent (written exponent minus fractional digit count) must be within +/-999999, including for zero. Prefer plain decimal notation.
 3. **Loader output.** If you consume `load_json_exact` output directly instead of passing it to `parse_problem`/`parse_solution`, handle `int`, `Decimal`, `OversizedNumericLiteral`, and `UnrepresentableNumericLiteral`, or reject the last two. Do not expect `decimal.InvalidOperation` from the loader.
 4. **Direct API.** Construct dataclasses with `Unit`/`Grain`/`CutOrientation` members, `Decimal` mm values, tuples (or lists) of the proper dataclasses, and non-`bool` ints. Call `to_mm(value, Unit.X)`, not `to_mm(value, "x")`.
 5. **Decimal contexts.** Do not import or mutate validator context objects (there are none). Wrap your own arithmetic in your own contexts. Validator verdicts do not depend on the ambient context, and validator calls never modify it.
-6. **Diagnostics.** Key on `ViolationCode` and `details["reason"]` (`OUT_OF_ARITHMETIC_DOMAIN`, `UNREPRESENTABLE_NUMERIC_LITERAL`, `NON_CANONICAL_ID`), not on message text. Expect problem violations alone whenever the problem is invalid.
-7. **Version pinning.** Record `report.contract_version` with every result. Pending the owner's decision in section 2, treat `0.1.0-provisional` at R4 as incompatible with `0.1.0-provisional` at R2/R3, because the label was not bumped.
+6. **Diagnostics.** Use ViolationCode as the primary key; details.reason is optional. NON_CANONICAL_ID is supplied by the parser, not required from direct APIs. Do not depend on message text. Invalid problems take precedence over solution diagnostics.
+7. **Version pinning.** Record report.contract_version and the exact validator Git SHA with each #16 artifact. Pin 0.2.0-provisional only after the version delta is independently reviewed. The previous 0.1.0-provisional label covered incompatible revisions.
 
-## 6. Evidence and verification to attach before decision
+## 6. Evidence and verification before merge
 
 - Regression suites: `tests/test_rev15_exact_arithmetic.py`, `tests/test_rev15_r2_findings.py`, `tests/test_rev15_r3_findings.py` (R3-01: tokens/strings, zero/sign/extreme, traps on/off, ambient flags, problem-first precedence, CLI; R3-02: parser/direct-API parity for every ID slot and reference, the reviewer's aliased-stock reproduction, case and internal-whitespace identity).
 - CLI: `validate-fixtures fixtures/` must still report 24/24 matched.
-- Test runs and the focal re-review of the new SHA are done by the coordinator. This document records no test results.
+- Test runs and the focal re-review of the new SHA are done by the coordinator. REV15-R4 recorded 87/87 tests, 24/24 fixtures, 11/11 prior mutations and 6/6 infeasibility proofs on the reviewed R4 SHA. The version delta must be verified separately.

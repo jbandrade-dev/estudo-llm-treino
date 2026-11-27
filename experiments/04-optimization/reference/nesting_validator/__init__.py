@@ -1,6 +1,6 @@
 """Provisional reference nesting contract and independent geometric validator.
 
-Local provisional format (0.1.0-provisional) per docs/CONVENTIONS.md.
+Local provisional format (0.2.0-provisional) per docs/CONVENTIONS.md.
 No interoperable manifest is promised before contracts #3/#5.
 """
 

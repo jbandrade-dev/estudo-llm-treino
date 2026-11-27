@@ -1,6 +1,6 @@
 {
   "format_status": "PROVISIONAL_LOCAL_ONLY",
-  "provisional_schema_version": "0.1.0-provisional",
+  "provisional_schema_version": "0.2.0-provisional",
   "interoperable_manifest": false,
   "fixture_id": "invalid_06_kerf_violation_adjacent",
   "category": "invalid_solution",

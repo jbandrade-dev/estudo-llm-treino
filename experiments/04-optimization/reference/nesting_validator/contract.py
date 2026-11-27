@@ -1,6 +1,6 @@
 """Provisional nesting problem/solution contract and exact-Decimal parsers.
 
-This module defines the local provisional contract (0.1.0-provisional) for
+This module defines the local provisional contract (0.2.0-provisional) for
 Experiment 04 (issue #15). All physical dimensions are canonicalized to
 millimeters (`mm`) under an explicit, bounded exact `decimal.Decimal`
 arithmetic policy isolated from Python's ambient `decimal.getcontext()`.
@@ -33,7 +33,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-PROVISIONAL_CONTRACT_VERSION = "0.1.0-provisional"
+PROVISIONAL_CONTRACT_VERSION = "0.2.0-provisional"
 PROVISIONAL_FORMAT_STATUS = "PROVISIONAL_LOCAL_ONLY"
 
 # Bounded exact arithmetic domain policy (REV15).
