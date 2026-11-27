@@ -1,0 +1,93 @@
+{
+  "format_status": "PROVISIONAL_LOCAL_ONLY",
+  "provisional_schema_version": "0.2.0-provisional",
+  "interoperable_manifest": false,
+  "fixture_id": "invalid_11_guillotine_stage_exceeded",
+  "category": "invalid_solution",
+  "description": "Candidate layout requires 3 guillotine stages (V -> H -> V) on a sheet limited to max_guillotine_stages=2.",
+  "expected_problem_feasible": true,
+  "expected_valid": false,
+  "expected_error_codes": ["GUILLOTINE_STAGE_EXCEEDED"],
+  "problem": {
+    "problem_id": "prob_invalid_11",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_id": "sheet_2stage",
+        "width": 1400,
+        "height": 1000,
+        "grain": "none",
+        "kerf": 0,
+        "guillotine_required": true,
+        "max_guillotine_stages": 2,
+        "quantity": 1
+      }
+    ],
+    "parts": [
+      {
+        "part_id": "left_tall",
+        "width": 300,
+        "height": 1000,
+        "quantity": 1,
+        "allow_rotation": false,
+        "grain": "none"
+      },
+      {
+        "part_id": "right_bot",
+        "width": 700,
+        "height": 500,
+        "quantity": 1,
+        "allow_rotation": false,
+        "grain": "none"
+      },
+      {
+        "part_id": "top_small",
+        "width": 350,
+        "height": 500,
+        "quantity": 2,
+        "allow_rotation": false,
+        "grain": "none"
+      }
+    ]
+  },
+  "solution": {
+    "solution_id": "sol_invalid_11",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_instance_id": "sheet_1",
+        "sheet_id": "sheet_2stage",
+        "placements": [
+          {
+            "placement_id": "p_left",
+            "part_id": "left_tall",
+            "x": 0,
+            "y": 0,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "p_rbot",
+            "part_id": "right_bot",
+            "x": 300,
+            "y": 0,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "p_tl",
+            "part_id": "top_small",
+            "x": 300,
+            "y": 500,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "p_tr",
+            "part_id": "top_small",
+            "x": 650,
+            "y": 500,
+            "rotation_deg": 0
+          }
+        ]
+      }
+    ]
+  }
+}

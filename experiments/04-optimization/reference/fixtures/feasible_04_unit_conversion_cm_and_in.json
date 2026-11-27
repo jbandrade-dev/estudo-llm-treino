@@ -1,0 +1,68 @@
+{
+  "format_status": "PROVISIONAL_LOCAL_ONLY",
+  "provisional_schema_version": "0.2.0-provisional",
+  "interoperable_manifest": false,
+  "fixture_id": "feasible_04_unit_conversion_cm_and_in",
+  "category": "feasible",
+  "description": "Problem defined in cm (120x60 cm sheet, 1 cm trim, 0.4 cm kerf) with candidate solution expressed in mm, verifying exact Decimal unit conversion.",
+  "expected_problem_feasible": true,
+  "expected_valid": true,
+  "expected_error_codes": [],
+  "problem": {
+    "problem_id": "prob_feasible_04",
+    "unit": "cm",
+    "sheets": [
+      {
+        "sheet_id": "sheet_cm",
+        "width": 120,
+        "height": 60,
+        "grain": "none",
+        "kerf": 0.4,
+        "trim": {
+          "left": 1,
+          "right": 1,
+          "top": 1,
+          "bottom": 1
+        },
+        "guillotine_required": true,
+        "quantity": 1
+      }
+    ],
+    "parts": [
+      {
+        "part_id": "panel_a",
+        "width": 50,
+        "height": 50,
+        "quantity": 2,
+        "allow_rotation": false,
+        "grain": "none"
+      }
+    ]
+  },
+  "solution": {
+    "solution_id": "sol_feasible_04",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_instance_id": "sheet_1",
+        "sheet_id": "sheet_cm",
+        "placements": [
+          {
+            "placement_id": "p1",
+            "part_id": "panel_a",
+            "x": 10,
+            "y": 10,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "p2",
+            "part_id": "panel_a",
+            "x": 514,
+            "y": 10,
+            "rotation_deg": 0
+          }
+        ]
+      }
+    ]
+  }
+}

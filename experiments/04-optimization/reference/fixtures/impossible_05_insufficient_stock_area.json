@@ -1,0 +1,76 @@
+{
+  "format_status": "PROVISIONAL_LOCAL_ONLY",
+  "provisional_schema_version": "0.2.0-provisional",
+  "interoperable_manifest": false,
+  "fixture_id": "impossible_05_insufficient_stock_area",
+  "category": "impossible_problem",
+  "description": "Three 500x400 mm parts (600,000 mm^2 total) on a single 1000x500 mm sheet (500,000 mm^2 available): violates the necessary stock area bound; candidate attempt uses a second sheet and triggers SHEET_STOCK_EXCEEDED.",
+  "expected_problem_feasible": false,
+  "expected_necessary_conditions_codes": ["SHEET_STOCK_EXCEEDED"],
+  "expected_valid": false,
+  "expected_error_codes": ["SHEET_STOCK_EXCEEDED"],
+  "problem": {
+    "problem_id": "prob_impossible_05",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_id": "sheet_single",
+        "width": 1000,
+        "height": 500,
+        "grain": "none",
+        "kerf": 0,
+        "guillotine_required": true,
+        "quantity": 1
+      }
+    ],
+    "parts": [
+      {
+        "part_id": "panel",
+        "width": 500,
+        "height": 400,
+        "quantity": 3,
+        "allow_rotation": true,
+        "grain": "none"
+      }
+    ]
+  },
+  "solution": {
+    "solution_id": "sol_impossible_05_attempt",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_instance_id": "sheet_1",
+        "sheet_id": "sheet_single",
+        "placements": [
+          {
+            "placement_id": "s1_p1",
+            "part_id": "panel",
+            "x": 0,
+            "y": 0,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "s1_p2",
+            "part_id": "panel",
+            "x": 500,
+            "y": 0,
+            "rotation_deg": 0
+          }
+        ]
+      },
+      {
+        "sheet_instance_id": "sheet_2",
+        "sheet_id": "sheet_single",
+        "placements": [
+          {
+            "placement_id": "s2_p1",
+            "part_id": "panel",
+            "x": 0,
+            "y": 0,
+            "rotation_deg": 0
+          }
+        ]
+      }
+    ]
+  }
+}

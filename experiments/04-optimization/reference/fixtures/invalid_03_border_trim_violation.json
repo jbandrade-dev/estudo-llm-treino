@@ -1,0 +1,61 @@
+{
+  "format_status": "PROVISIONAL_LOCAL_ONLY",
+  "provisional_schema_version": "0.2.0-provisional",
+  "interoperable_manifest": false,
+  "fixture_id": "invalid_03_border_trim_violation",
+  "category": "invalid_solution",
+  "description": "Placement lies inside raw sheet bounds but violates the 15 mm left trim border (x0 = 5 < 15 mm).",
+  "expected_problem_feasible": true,
+  "expected_valid": false,
+  "expected_error_codes": ["BORDER_VIOLATION"],
+  "problem": {
+    "problem_id": "prob_invalid_03",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_id": "sheet_trimmed",
+        "width": 1000,
+        "height": 500,
+        "grain": "none",
+        "kerf": 0,
+        "trim": {
+          "left": 15,
+          "right": 15,
+          "top": 15,
+          "bottom": 15
+        },
+        "guillotine_required": false,
+        "quantity": 1
+      }
+    ],
+    "parts": [
+      {
+        "part_id": "panel",
+        "width": 400,
+        "height": 300,
+        "quantity": 1,
+        "allow_rotation": false,
+        "grain": "none"
+      }
+    ]
+  },
+  "solution": {
+    "solution_id": "sol_invalid_03",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_instance_id": "sheet_1",
+        "sheet_id": "sheet_trimmed",
+        "placements": [
+          {
+            "placement_id": "p1",
+            "part_id": "panel",
+            "x": 5,
+            "y": 20,
+            "rotation_deg": 0
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "format_status": "PROVISIONAL_LOCAL_ONLY",
+  "provisional_schema_version": "0.2.0-provisional",
+  "interoperable_manifest": false,
+  "fixture_id": "invalid_08_guillotine_pinwheel",
+  "category": "invalid_solution",
+  "description": "Classic 5-part pinwheel packing with valid 3 mm kerf clearance placed on a sheet that requires guillotine cuts.",
+  "expected_problem_feasible": true,
+  "expected_valid": false,
+  "expected_error_codes": ["GUILLOTINE_VIOLATION"],
+  "problem": {
+    "problem_id": "prob_invalid_08",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_id": "guillotine_sheet",
+        "width": 1000,
+        "height": 1000,
+        "grain": "none",
+        "kerf": 3,
+        "trim": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        },
+        "guillotine_required": true,
+        "quantity": 1
+      }
+    ],
+    "parts": [
+      {
+        "part_id": "center_sq",
+        "width": 300,
+        "height": 300,
+        "quantity": 1,
+        "allow_rotation": false,
+        "grain": "none"
+      },
+      {
+        "part_id": "arm",
+        "width": 603,
+        "height": 300,
+        "quantity": 4,
+        "allow_rotation": true,
+        "grain": "none"
+      }
+    ]
+  },
+  "solution": {
+    "solution_id": "sol_invalid_08",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_instance_id": "sheet_1",
+        "sheet_id": "guillotine_sheet",
+        "placements": [
+          {
+            "placement_id": "center",
+            "part_id": "center_sq",
+            "x": 303,
+            "y": 303,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "arm_bottom",
+            "part_id": "arm",
+            "x": 0,
+            "y": 0,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "arm_right",
+            "part_id": "arm",
+            "x": 606,
+            "y": 0,
+            "rotation_deg": 90
+          },
+          {
+            "placement_id": "arm_top",
+            "part_id": "arm",
+            "x": 303,
+            "y": 606,
+            "rotation_deg": 0
+          },
+          {
+            "placement_id": "arm_left",
+            "part_id": "arm",
+            "x": 0,
+            "y": 303,
+            "rotation_deg": 90
+          }
+        ]
+      }
+    ]
+  }
+}

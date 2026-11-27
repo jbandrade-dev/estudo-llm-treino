@@ -1,0 +1,97 @@
+{
+  "format_status": "PROVISIONAL_LOCAL_ONLY",
+  "provisional_schema_version": "0.2.0-provisional",
+  "interoperable_manifest": false,
+  "fixture_id": "feasible_02_multi_sheet_rotation_grain",
+  "category": "feasible",
+  "description": "Two-sheet layout with y-grain parts rotated 90 and 270 degrees to align with x-grain sheets, verified by implicit 2-stage guillotine separability.",
+  "expected_problem_feasible": true,
+  "expected_valid": true,
+  "expected_error_codes": [],
+  "problem": {
+    "problem_id": "prob_feasible_02",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_id": "ply_15mm",
+        "width": 1000,
+        "height": 600,
+        "grain": "x",
+        "kerf": 3,
+        "trim": {
+          "left": 5,
+          "right": 5,
+          "top": 5,
+          "bottom": 5
+        },
+        "guillotine_required": true,
+        "max_guillotine_stages": 2,
+        "quantity": 2
+      }
+    ],
+    "parts": [
+      {
+        "part_id": "door_vgrain",
+        "width": 250,
+        "height": 600,
+        "quantity": 2,
+        "allow_rotation": true,
+        "grain": "y"
+      },
+      {
+        "part_id": "cleat",
+        "width": 300,
+        "height": 150,
+        "quantity": 2,
+        "allow_rotation": true,
+        "grain": "none"
+      }
+    ]
+  },
+  "solution": {
+    "solution_id": "sol_feasible_02",
+    "unit": "mm",
+    "sheets": [
+      {
+        "sheet_instance_id": "sheet_1",
+        "sheet_id": "ply_15mm",
+        "placements": [
+          {
+            "placement_id": "s1_p1",
+            "part_id": "door_vgrain",
+            "x": 5,
+            "y": 5,
+            "rotation_deg": 90
+          },
+          {
+            "placement_id": "s1_p2",
+            "part_id": "door_vgrain",
+            "x": 5,
+            "y": 258,
+            "rotation_deg": 270
+          },
+          {
+            "placement_id": "s1_p3",
+            "part_id": "cleat",
+            "x": 608,
+            "y": 5,
+            "rotation_deg": 0
+          }
+        ]
+      },
+      {
+        "sheet_instance_id": "sheet_2",
+        "sheet_id": "ply_15mm",
+        "placements": [
+          {
+            "placement_id": "s2_p1",
+            "part_id": "cleat",
+            "x": 5,
+            "y": 5,
+            "rotation_deg": 180
+          }
+        ]
+      }
+    ]
+  }
+}
