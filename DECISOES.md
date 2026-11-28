@@ -6,7 +6,7 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 
 ## D-27-01 — CircleCI verde é gate procedimental (I1)
 
-- Estado: PROPOSTO (issue #27, follow-up REV04 R2).
+- Estado: ACEITO como provisório pelo dono em 2026-11-28 (chat do projeto; registrado após o merge do PR #31). Vale somente até a proteção técnica da `main` entrar em vigor (issue #34); a partir daí o gate deixa de ser apenas procedimental. Origem: PROPOSTO (issue #27, follow-up REV04 R2).
 - Contexto: o PASS da REV04 R2 refere-se exclusivamente ao bootstrap no SHA
   `e7def128517b6136b2d3684858007fd02e2884d2` (PR #26), que não é alterado aqui.
   O revisor recebeu 403 ao consultar proteção de branch/rulesets. A sessão que
@@ -23,7 +23,7 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 
 ## D-27-02 — Auditoria de manifestos é diagnóstico provisório
 
-- Estado: PROPOSTO (issue #27).
+- Estado: ACEITO como provisório pelo dono em 2026-11-28 (chat do projeto; registrado após o merge do PR #31). Origem: PROPOSTO (issue #27).
 - Decisão: `audit:manifests-scientific` é diagnóstico, não certificação de
   integridade (`certifies_integrity: false` no relatório). #3 e #5 podem
   desenvolver e validar seus contratos sem depender desse gate. Ele só pode
@@ -34,7 +34,7 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 
 ## D-27-03 — Definições JSON Schema versus instâncias
 
-- Estado: PROPOSTO (issue #27).
+- Estado: ACEITO como provisório pelo dono em 2026-11-28 (chat do projeto; registrado após o merge do PR #31). Origem: PROPOSTO (issue #27).
 - Decisão: um candidato a manifesto é definição JSON Schema somente se o nome
   termina em `.schema.json` **e** `$schema` aponta para um meta-schema
   json-schema.org. Qualquer sinal isolado falha. Definições são auditadas
@@ -45,14 +45,14 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 
 ## D-27-04 — Política para manifestos YAML (M13)
 
-- Estado: PROPOSTO (issue #27).
+- Estado: ACEITO como provisório pelo dono em 2026-11-28 (chat do projeto; registrado após o merge do PR #31). Origem: PROPOSTO (issue #27).
 - Decisão: manifestos YAML/TOML/JSON5/JSONC são rejeitados como formato não
   suportado. Apenas JSON/JSONL são auditados. Adotar outro formato exige
   decisão nos contratos #3/#5 e extensão do auditor com as mesmas garantias.
 
 ## D-27-05 — Execução duplicada do selftest (I2)
 
-- Estado: PROPOSTO (issue #27).
+- Estado: ACEITO como provisório pelo dono em 2026-11-28 (chat do projeto; registrado após o merge do PR #31). Origem: PROPOSTO (issue #27).
 - Decisão: `python scripts/kaggle_ops.py selftest` reexecuta
   `unittest discover -s tests`, o que roda `tests/ci` duas vezes no CircleCI.
   Aceita-se a duplicação (custo de CPU pequeno, `resource_class: small`)
@@ -63,7 +63,7 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 
 ## D-27-06 — Entradas de teste negativas versus evidência científica
 
-- Estado: PROPOSTO (issue #27).
+- Estado: ACEITO como provisório pelo dono em 2026-11-28 (chat do projeto; registrado após o merge do PR #31). Origem: PROPOSTO (issue #27).
 - Decisão: manifestos sob `tests/**/fixtures/` são rotulados `test-input` no
   relatório (`manifest_roles`) e nunca contam como evidência. O rótulo não
   isenta o arquivo de auditoria. Somente os caminhos explícitos de
@@ -92,7 +92,7 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 
 ## D-27-08 — Evidência Git: índice/HEAD versus work tree (REV27-R1 R27-1/R27-3)
 
-- Estado: PROPOSTO (issue #27).
+- Estado: ACEITO como provisório pelo dono em 2026-11-28 (chat do projeto; registrado após o merge do PR #31). Origem: PROPOSTO (issue #27).
 - Decisão: a auditoria de manifestos sempre lê os bytes do work tree. O Git
   apenas qualifica esses bytes. Desde REV27-R2, `snapshot_verified: true`
   (com `snapshot_commit`) segue a prova de D-27-10, não `git diff`. A
@@ -130,7 +130,7 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 
 ## D-27-10 — Prova de snapshot por inventário HEAD/índice e bytes brutos (REV27-R2 R27-R2-01/02)
 
-- Estado: PROPOSTO (issue #27).
+- Estado: ACEITO como provisório pelo dono em 2026-11-28 (chat do projeto; registrado após o merge do PR #31). Origem: PROPOSTO (issue #27).
 - Contexto: em 7dd1eb0 a prova dependia de `git diff` e do inventário do work
   tree. Um candidato substituído por diretório sumia do inventário, e flags
   `assume-unchanged`/`skip-worktree` escondiam bytes locais diferentes do
@@ -154,7 +154,7 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 
 ## D-27-11 — Chave de digest ao lado de `path` (REV27-R2 R27-R2-03)
 
-- Estado: PROPOSTO (issue #27).
+- Estado: ACEITO como provisório pelo dono em 2026-11-28 (chat do projeto; registrado após o merge do PR #31). Origem: PROPOSTO (issue #27).
 - Decisão: os predicados foram harmonizados. Toda chave que o auditor valida
   como digest (`sha256`, `*_sha256`, `*_hash` em qualquer grafia com
   fronteira visível, e `hash`/`digest`/`checksum`/...) falha quando está num
@@ -169,7 +169,7 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 
 ## D-27-12 — Componentes de caminho com ponto/espaço terminal (REV27-R4 R27-R4-01)
 
-- Estado: PROPOSTO (issue #27).
+- Estado: ACEITO como provisório pelo dono em 2026-11-28 (chat do projeto; registrado após o merge do PR #31). Origem: PROPOSTO (issue #27).
 - Contexto: no Windows, `payload.bin.`, `payload.bin ` e `payload./part.bin`
   resolviam para o arquivo de HEAD, mas o caminho registrado era o texto
   original. Após `git rm` do arquivo real, o alias era classificado como
@@ -194,7 +194,7 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 
 ## D-27-09 — Contabilização de testes por módulo (REV27-R1 R27-6)
 
-- Estado: PROPOSTO (issue #27).
+- Estado: ACEITO como provisório pelo dono em 2026-11-28 (chat do projeto; registrado após o merge do PR #31). Origem: PROPOSTO (issue #27).
 - Decisão: cada `test_*.py` esperado num alvo precisa de pelo menos um teste
   unittest aprovado (`details.modules`). Hook `load_tests` com suíte vazia,
   módulo só com funções pytest e módulo inteiramente pulado falham, mesmo com
