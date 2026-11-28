@@ -19,6 +19,7 @@ if str(_CI_DIR) not in sys.path:
 
 from ci_audit_manifests import (
     NEGATIVE_MANIFEST_FIXTURES,
+    _ambiguous_path_components,
     _walk_manifest_node,
     audit_manifests,
     inspect_manifest_file,
@@ -151,6 +152,15 @@ def _artifact_alias(m: dict[str, Any]) -> None:
 
 
 M3_DICT_MUTATIONS.append(("artifact key aliases Path/SHA256", _artifact_alias))
+# R27-R4-01: Windows aliases of an absent external artifact, rejected lexically
+# (on Linux these names simply do not exist and used to pass as external).
+M3_DICT_MUTATIONS.extend(
+    (f"external path alias {alias!r}", _set(["artifact_hashes", "checkpoint", "path"], alias))
+    for alias in (
+        "artifacts/private/model.bin.", "artifacts/private/model.bin ",
+        "artifacts/private./model.bin", "artifacts\\private.\\model.bin",
+    )
+)
 
 
 class TestCIAuditManifests(unittest.TestCase):
@@ -275,6 +285,23 @@ class TestCIAuditManifests(unittest.TestCase):
             res = audit_manifests(root)
             self.assertFalse(res["ok"])
             self.assertGreaterEqual(len(res["errors"]), 2)
+
+    def test_ambiguous_trailing_dot_or_space_components_are_lexical(self) -> None:
+        # R27-R4-01: raw components split on both separators; no filesystem.
+        for raw, expected in (
+            ("reports/payload.bin.", ["payload.bin."]),
+            ("reports/payload.bin ", ["payload.bin "]),
+            ("reports/payload./part.bin", ["payload."]),
+            ("reports\\payload. \\part.bin", ["payload. "]),
+            ("a/.../b", ["..."]),
+            ("a/. /b", [". "]),
+            ("reports/run 01.v2/model file.bin", []),
+            ("./reports/./a.txt", []),
+            (".cache/x.bin", []),
+            ("reports\\a.txt", []),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(_ambiguous_path_components(raw), expected)
 
     def test_validates_strict_jsonl_in_reports(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -423,6 +450,27 @@ class TestSchemaVersusInstance(unittest.TestCase):
                 res["manifest_classification"]["harness/schemas/examples/run_manifest.example.json"],
                 "instance:canonical-claimed",
             )
+
+    def test_path_alias_rule_applies_to_instances_not_schema_keywords(self) -> None:
+        # R27-R4-01: a schema definition may describe the rule; only instance
+        # artifact paths are judged.
+        schema = {"$schema": META_2020_12, "type": "object", "properties": {"path": {
+            "type": "string", "pattern": "^(?!(?:[^/]*/)*[^/]*(?:[. ](?:/|$)|~[0-9]))",
+            "description": "No component may end in '.' or ' ', e.g. 'payload.bin.'",
+        }}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root, "harness/schemas/artifact_manifest.schema.json", schema)
+            clean = audit_manifests(root)
+            self.assertTrue(clean["ok"], clean["errors"])
+            _write(root, "reports/run_manifest.json", {"run_id": "x", "artifacts": [
+                {"path": "remote/payload.bin.", "sha256": METRICS_SHA, "external": True},
+            ]})
+            res = audit_manifests(root)
+            self.assertFalse(res["ok"])
+            self.assertTrue(all(e.startswith("reports/run_manifest.json") for e in res["errors"]))
+            self.assertTrue(any("ending in '.' or ' '" in e for e in res["errors"]))
+            self.assertEqual(res["artifact_checks"], [])
 
     def test_disguised_or_malformed_schemas_fail(self) -> None:
         bad_instance = {"run_id": "x", "run_state": "SHIP_IT", "trained_on_holdout": True}
@@ -1116,6 +1164,95 @@ class TestGitEvidence(unittest.TestCase):
         self._assert_external_held_not_snapshot(
             root, head, "present in HEAD", [part_rel, ART_REL]
         )
+
+    def test_windows_alias_artifact_paths_are_rejected_before_resolution(self) -> None:
+        # R27-R4-01: on Windows these aliases resolved to the HEAD file (SHA
+        # mismatch); after `git rm` they became "truly external" and the
+        # snapshot was claimed for the same HEAD. The rejection is lexical, so
+        # Linux, where the alias names do not exist, fails identically.
+        cases = (
+            ("reports/payload.bin.", "reports/payload.bin", "payload.bin."),
+            ("reports/payload.bin ", "reports/payload.bin", "payload.bin "),
+            ("reports/payload./part.bin", "reports/payload/part.bin", "payload."),
+            ("reports\\payload.bin.", "reports/payload.bin", "payload.bin."),
+            ("reports\\payload.\\part.bin", "reports/payload/part.bin", "payload."),
+        )
+        for alias, real, component in cases:
+            for removal in ("clean", "staged"):
+                with self.subTest(alias=alias, removal=removal):
+                    root = self._repo()
+                    (root / real).parent.mkdir(parents=True, exist_ok=True)
+                    (root / real).write_bytes(b"abc")
+                    _write(root, MANIFEST_REL, {"run_id": "alias", "artifacts": [{
+                        "path": alias, "sha256": hashlib.sha256(b"xyz").hexdigest(),
+                        "external": True,
+                    }]})
+                    head = self._commit(root, real, MANIFEST_REL)
+                    if removal == "staged":
+                        _git(root, "rm", "-q", "--", real)
+                        self.assertEqual(_git(root, "ls-files", "--", real), "")
+                    for res in self._both(root):
+                        self.assertFalse(res["ok"])
+                        # Byte provenance is independent of content validity.
+                        # Only the invalid manifest itself is audited here;
+                        # the rejected path never enters artifact_checks.
+                        strict = res["evidence_mode"] == "git-snapshot"
+                        self.assertEqual(res["snapshot_verified"], strict)
+                        self.assertEqual(res["snapshot_commit"], head if strict else None)
+                        self.assertEqual(res["snapshot_paths_checked"], 1)
+                        self.assertFalse(res["certifies_integrity"])
+                        self.assertEqual(res["git_head"], head)
+                        self.assertEqual(res["artifact_checks"], [])
+                        self.assertEqual(len(res["errors"]), 1, res["errors"])
+                        error = res["errors"][0]
+                        self.assertTrue(error.startswith(
+                            f"{MANIFEST_REL}: 'artifacts[0].path' has path component(s) "
+                            f"ending in '.' or ' ' ({component!r})"
+                        ), error)
+                        self.assertIn(repr(alias), error)
+
+    def test_internal_dot_space_and_dot_segment_paths_are_unaffected(self) -> None:
+        # R27-R4-01 positive controls: internal '.'/' ', leading-dot names,
+        # bare '.' segments and '\\' separators keep their previous behavior.
+        local_rel = "reports/run 01.v2/model file.bin"
+        remote_rel = "remote/.cache/run 01.v2/model file.bin"
+        sha = hashlib.sha256(b"abc").hexdigest()
+        root = self._repo()
+        (root / local_rel).parent.mkdir(parents=True)
+        (root / local_rel).write_bytes(b"abc")
+        _write(root, MANIFEST_REL, {"run_id": "portable", "artifacts": [
+            {"path": local_rel, "sha256": sha, "must_exist_in_git": True},
+            {"path": "./reports\\run 01.v2/./model file.bin", "sha256": sha},
+            {"path": remote_rel, "sha256": sha, "external": True},
+        ]})
+        head = self._commit(root, local_rel, MANIFEST_REL)
+        local, strict = self._both(root)
+        self.assertTrue(strict["ok"], strict["errors"])
+        self.assertTrue(strict["snapshot_verified"])
+        self.assertEqual(strict["snapshot_commit"], head)
+        self.assertEqual(strict["snapshot_paths_checked"], 2)
+        self.assertTrue(local["ok"], local["errors"])
+        self.assertFalse(local["snapshot_verified"])
+        self.assertIsNone(local["snapshot_commit"])
+        for res in (local, strict):
+            self.assertEqual(res["warnings"], [])
+            self.assertEqual(
+                [(c["path"], c["status"], c["git_state"]) for c in res["artifact_checks"]],
+                [(local_rel, "verified-git-blob", "clean"),
+                 (local_rel, "verified-git-blob", "clean"),
+                 (remote_rel, "external-unverified", "absent-from-git")],
+            )
+        # The same legitimate name declared external and removed with a
+        # staged `git rm` is still held by git (R27-R3-01 preserved).
+        root = self._repo()
+        (root / local_rel).parent.mkdir(parents=True)
+        (root / local_rel).write_bytes(b"abc")
+        _write(root, MANIFEST_REL, {"run_id": "held", "artifacts": [
+            {"path": local_rel, "sha256": hashlib.sha256(b"xyz").hexdigest(), "external": True},
+        ]})
+        head = self._commit(root, local_rel, MANIFEST_REL)
+        _git(root, "rm", "-q", "--", local_rel)
+        self._assert_external_held_not_snapshot(root, head, "present in HEAD", [local_rel])
 
     def test_candidate_replaced_by_directory_fails(self) -> None:
         # R27-R2-01: the forbidden HEAD bytes were neither inventoried nor

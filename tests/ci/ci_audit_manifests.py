@@ -33,7 +33,9 @@ Checks performed:
   path; otherwise those git paths join the proof (R27-R3-01).
   local-diagnostic never claims a snapshot. Tracked
   candidates absent from disk or replaced by a directory always fail.
-- Rejection of path traversal / absolute local paths and leaked secrets.
+- Rejection of path traversal / absolute local paths, artifact path
+  components ending in '.' or ' ' (Windows aliases, R27-R4-01) and leaked
+  secrets.
 - Rejection of unsupported manifest formats (YAML, TOML, JSON5, JSONC).
 - Listed negative fixtures must still fail; manifests under tests/**/fixtures
   are reported as test inputs, never as evidence (but are fully audited).
@@ -255,6 +257,23 @@ def _is_unsafe_path_string(raw_path: str) -> bool:
     return ".." in parts
 
 
+def _ambiguous_path_components(raw_path: str) -> list[str]:
+    """Raw components (split on '/' and '\\') ending in an ASCII dot or space.
+
+    Windows drops those trailing characters when resolving, so
+    ``payload.bin.``, ``payload.bin `` and ``payload./part.bin`` read
+    ``payload.bin``/``payload/part.bin`` there, while git and Linux keep them
+    as other names (R27-R4-01). Same rule as the #3 PATH_ALIASES_PATTERN,
+    except that a bare ``.`` (current directory, identical everywhere) stays
+    accepted and ``..`` is rejected by _is_unsafe_path_string. Paths are
+    rejected, never stripped.
+    """
+    return [
+        part for part in re.split(r"[\\/]", raw_path)
+        if part not in ("", ".", "..") and part.endswith((".", " "))
+    ]
+
+
 def _is_artifact_like(node: dict[str, Any]) -> bool:
     compact = {_compact_key(k) for k in node}
     return "path" in compact and "sha256" in compact
@@ -356,6 +375,17 @@ def _validate_artifact_entry(
     if _is_unsafe_path_string(raw_path):
         errors.append(
             f"{rel_file}: '{field_path}.path' must be a repo-relative path without '..' or absolute prefix: '{raw_path}'"
+        )
+        return
+
+    # Before any filesystem resolution or external classification: the
+    # recorded path must be the one git and every checkout read.
+    ambiguous = _ambiguous_path_components(raw_path)
+    if ambiguous:
+        errors.append(
+            f"{rel_file}: '{field_path}.path' has path component(s) ending in '.' or ' ' "
+            f"({', '.join(repr(p) for p in ambiguous)}), which Windows resolves to another "
+            f"name; rename the artifact (not normalized): {raw_path!r}"
         )
         return
 

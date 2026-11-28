@@ -174,8 +174,13 @@ contains `manifest` or that live under any `manifests/` directory
   such as `datasetHash` or `config_hash`) but no `sha256` fails, because it
   would not be verified (R27-R2-03). A hash of another object (dataset,
   config) belongs beside the object that names `path`, where it is
-  format-checked only. A locally verified artifact must also be in
-  the audited file inventory with exact case. A file that is untracked and
+  format-checked only. An artifact `path` with a component (split on `/` and
+  `\`) ending in an ASCII `.` or space, such as `payload.bin.`,
+  `payload.bin ` or `payload./part.bin`, fails before any filesystem lookup or
+  external classification, in both modes and on every platform: Windows
+  resolves it to another name that git does not record (R27-R4-01). It is
+  never stripped. Bare `.` segments stay accepted. A locally verified
+  artifact must also be in the audited file inventory with exact case. A file that is untracked and
   ignored, under an excluded directory, or referenced with different case (which
   passes on Windows) fails, because a clean Linux checkout would not
   reproduce it.

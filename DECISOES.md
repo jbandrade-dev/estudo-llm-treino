@@ -167,6 +167,25 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
   `NEGATIVE_MANIFEST_FIXTURES` ou revisão desta regra), não mudança
   unilateral em #3/#5.
 
+## D-27-12 — Componentes de caminho com ponto/espaço terminal (REV27-R4 R27-R4-01)
+
+- Estado: PROPOSTO (issue #27).
+- Contexto: no Windows, `payload.bin.`, `payload.bin ` e `payload./part.bin`
+  resolviam para o arquivo de HEAD, mas o caminho registrado era o texto
+  original. Após `git rm` do arquivo real, o alias era classificado como
+  externo de fato e o snapshot era afirmado para o mesmo HEAD que antes
+  falhava.
+- Decisão: `path` de artefato com componente bruto (separado por `/` ou `\`)
+  terminado em `.` ou espaço ASCII falha nos dois modos, antes da resolução
+  no sistema de arquivos e da classificação externa. O caminho não é
+  normalizado. A regra é lexical e não depende da plataforma.
+- Compatibilidade: segue a parte de ponto/espaço terminal do
+  `PATH_ALIASES_PATTERN` de #3 em `44821efc144c65ec31d0f0fbe285b9b3c4c48106`,
+  sem alterá-lo. O auditor continua aceitando segmentos `.` e o separador `\`
+  e não aplica as regras de nome curto `~N` nem de dispositivos, por falta de
+  evidência nesta revisão. Não foi verificada compatibilidade com contrato
+  de caminho de #5.
+
 ## Pendências mantidas após REV27-R2
 
 - B4 (hashes de dependências) continua bloqueado conforme D-27-07. I1 continua
