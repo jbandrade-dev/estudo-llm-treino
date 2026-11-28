@@ -17,7 +17,6 @@ import ci_audit_policy
 from ci_audit_policy import (
     audit_ci_policy,
     audit_circleci_config,
-    audit_workflow_file,
     scan_text_for_secrets,
     token_sha256,
 )
@@ -97,97 +96,6 @@ class TestCIAuditPolicy(unittest.TestCase):
         result = audit_ci_policy(REPO_ROOT)
         self.assertTrue(result["ok"], f"Repo CI policy audit failed: {result['errors']}")
         self.assertGreaterEqual(result["workflows_checked"], 1)
-
-    def test_rejects_secret_reference_in_workflow(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            wf = root / ".github" / "workflows" / "ci-cpu.yml"
-            wf.parent.mkdir(parents=True)
-            wf.write_text(
-                MINIMAL_VALID_WORKFLOW
-                + "      - run: echo ${{ " + "secrets." + "API_TOKEN }}\n",
-                encoding="utf-8",
-            )
-            errors = audit_workflow_file(wf, root)
-            self.assertTrue(
-                any("secret reference" in e for e in errors),
-                f"Expected secret reference violation, got: {errors}",
-            )
-
-    def test_rejects_kaggle_execution_on_push(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            wf = root / ".github" / "workflows" / "kaggle-push.yml"
-            wf.parent.mkdir(parents=True)
-            wf.write_text(
-                MINIMAL_VALID_WORKFLOW + "      - run: kaggle kernels push -p notebooks/\n",
-                encoding="utf-8",
-            )
-            errors = audit_workflow_file(wf, root)
-            self.assertTrue(
-                any("Kaggle" in e for e in errors),
-                f"Expected Kaggle push violation, got: {errors}",
-            )
-
-    def test_rejects_gpu_or_self_hosted_runner(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            wf = root / ".github" / "workflows" / "gpu.yml"
-            wf.parent.mkdir(parents=True)
-            wf.write_text(
-                MINIMAL_VALID_WORKFLOW.replace("ubuntu-latest", "[self-hosted, gpu]"),
-                encoding="utf-8",
-            )
-            errors = audit_workflow_file(wf, root)
-            self.assertTrue(
-                any("forbidden GPU/self-hosted runner" in e for e in errors),
-                f"Expected GPU runner violation, got: {errors}",
-            )
-
-    def test_rejects_missing_timeout_or_excessive_cpu_smoke_timeout(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            wf = root / ".github" / "workflows" / "ci-cpu.yml"
-            wf.parent.mkdir(parents=True)
-            wf.write_text(
-                MINIMAL_VALID_WORKFLOW.replace("timeout-minutes: 15", "timeout-minutes: 45"),
-                encoding="utf-8",
-            )
-            errors = audit_workflow_file(wf, root)
-            self.assertTrue(
-                any("timeout-minutes" in e for e in errors),
-                f"Expected timeout violation, got: {errors}",
-            )
-
-    def test_rejects_write_permissions(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            wf = root / ".github" / "workflows" / "ci.yml"
-            wf.parent.mkdir(parents=True)
-            wf.write_text(
-                MINIMAL_VALID_WORKFLOW.replace("contents: read", "contents: write"),
-                encoding="utf-8",
-            )
-            errors = audit_workflow_file(wf, root)
-            self.assertTrue(
-                any("forbidden write permission" in e for e in errors),
-                f"Expected write permission violation, got: {errors}",
-            )
-
-    def test_rejects_publishing_command(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            wf = root / ".github" / "workflows" / "ci.yml"
-            wf.parent.mkdir(parents=True)
-            wf.write_text(
-                MINIMAL_VALID_WORKFLOW + "      - run: huggingface-cli upload org/model .\n",
-                encoding="utf-8",
-            )
-            errors = audit_workflow_file(wf, root)
-            self.assertTrue(
-                any("automated publishing" in e for e in errors),
-                f"Expected publishing violation, got: {errors}",
-            )
 
     def test_detects_committed_secret_and_kaggle_json_but_ignores_placeholders(self) -> None:
         synthetic_pat = "ghp_" + "A1b2C3d4E5f6" * 3

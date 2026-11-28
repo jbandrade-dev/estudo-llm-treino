@@ -76,11 +76,10 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 
 ## D-27-07 — Ferramentas legadas (B2) e hashes de dependências (B4)
 
-- Estado: PROPOSTO (issue #27). B4 resolvido na #33. B2 segue na #35.
-- B2: `ci_install_deps.py` e `audit_workflow_file` não são usados pelo job
-  CircleCI. Permanecem apenas com os próprios testes e são candidatos a
-  remoção em alteração revisada. A remoção não foi feita aqui para não mudar
-  o escopo de testes aceito no bootstrap.
+- Estado: PROPOSTO (issue #27). B4 resolvido na #33. B2 resolvido na #35.
+- B2: **RESOLVIDO na issue #35.** `ci_install_deps.py`, `test_ci_install_deps.py`,
+  `audit_workflow_file` e os testes dela foram removidos. Nenhum outro código
+  os importava (grep registrado no PR da #35). Nenhum gate mudou.
 - B4: **RESOLVIDO na issue #33.** `tests/ci/requirements.txt` agora traz
   `--hash=sha256:...` para os wheels cp311 linux x86_64 (manylinux e
   musllinux) de `PyYAML==6.0.3` e `numpy==2.2.6`, obtidos do PyPI e
