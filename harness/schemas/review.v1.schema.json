@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:engmath:schema:review:1",
+  "title": "Review v1 (provisório)",
+  "description": "Revisão independente de uma corrida. verdict e promotion são vocabulários distintos.",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": { "^x-": {} },
+  "required": ["schema_version", "run_id", "reviewed_commit", "reviewer", "executor", "verdict", "evidence", "limitations"],
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "[^\\u0000-\\u001f\\u007f-\\u009f\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u2800\\ufdd0-\\ufdef\\ufffe\\uffff]",
+      "allOf": [
+        { "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069\\ufdd0-\\ufdef\\ufffe\\uffff]*$" }
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "[^\\u0000-\\u001f\\u007f-\\u009f\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u2800\\ufdd0-\\ufdef\\ufffe\\uffff]",
+      "allOf": [
+        { "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\ufdd0-\\ufdef\\ufffe\\uffff]*$" }
+      ]
+    },
+    "path": {
+      "description": "Caminho repo-relative portátil: só '/', sem absoluto, '.', '..', segmento vazio, aliases nem nomes reservados do Windows.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "[^\\u0000-\\u001f\\u007f-\\u009f\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u2800\\ufdd0-\\ufdef\\ufffe\\uffff]",
+      "allOf": [
+        { "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\ufdd0-\\ufdef\\ufffe\\uffff\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\"*:<>?\\\\|]*$" },
+        { "pattern": "^[^/]+(?:/[^/]+)*$" },
+        { "pattern": "^(?!(?:[^/]*/)*[^/]*(?:[. ](?:/|$)|~[0-9]))" },
+        { "pattern": "^(?!(?:[^/]*/)*(?:[Cc][Oo][Nn](?:[Ii][Nn]\\$|[Oo][Uu][Tt]\\$)?|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|(?:[Cc][Oo][Mm]|[Ll][Pp][Tt])[0-9\\u00b9\\u00b2\\u00b3])(?:[. ][^/]*)?(?:/|$))" }
+      ]
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["identity", "model"],
+      "properties": {
+        "identity": { "$ref": "#/$defs/name" },
+        "model": { "$ref": "#/$defs/name" }
+      }
+    }
+  },
+  "properties": {
+    "schema_version": { "const": "review/1" },
+    "run_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$" },
+    "reviewed_commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "reviewer": { "$ref": "#/$defs/actor" },
+    "executor": { "$ref": "#/$defs/actor" },
+    "verdict": { "enum": ["PASS", "NEEDS_CHANGES", "BLOCKED", "INVALIDATED", "INCONCLUSIVO"] },
+    "promotion": { "enum": ["GO", "NO-GO", "INCONCLUSIVO"] },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["description", "path", "sha256"],
+        "properties": {
+          "description": { "$ref": "#/$defs/text" },
+          "path": { "$ref": "#/$defs/path" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
+    "limitations": { "type": "array", "items": { "$ref": "#/$defs/text" } }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["promotion"], "properties": { "promotion": { "const": "GO" } } },
+      "then": { "properties": { "verdict": { "const": "PASS" } } }
+    }
+  ]
+}

@@ -267,13 +267,10 @@ pattern label.
   patterns, and tests in excluded directories.
 - `ci_install_deps.py` and `audit_workflow_file` (GitHub Actions parser) were
   unused by the CircleCI job and were removed in issue #35 (B2).
-- `requirements.txt` pins versions but not hashes. `numpy` is not imported by
-  any Python file in this tree and is kept only for future slices. **B4
-  blocker**: `--require-hashes` needs the exact wheel/sdist SHA-256 for the
-  CircleCI platform (`cimg/python:3.11.14`, linux x86_64). Those hashes can
-  only be obtained from PyPI or by `pip download`/`pip hash` on that platform.
-  This session had no network or installs, so no hashes were added (none were
-  invented). See DECISOES.md D-27-07.
+- `requirements.txt` pins versions and SHA-256 hashes (cp311, linux x86_64
+  wheels) and CircleCI installs it with `--require-hashes` (B4, issue #33).
+  `numpy` is not imported by any Python file in this tree and is kept only for
+  future slices. See DECISOES.md D-27-07.
 - `python scripts/kaggle_ops.py selftest` re-runs `unittest discover -s tests`,
   so `tests/ci` executes twice in CircleCI (I2). This is accepted because the
   selftest also verifies offline Kaggle packaging; see DECISOES.md.

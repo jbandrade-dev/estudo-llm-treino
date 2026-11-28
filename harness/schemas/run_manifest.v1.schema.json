@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:engmath:schema:run_manifest:1",
+  "title": "RunManifest v1 (provisório)",
+  "description": "Manifesto de execução. Descreve a corrida, nunca aprova modelo: COMPLETED não é veredito.",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": { "^x-": {} },
+  "required": [
+    "schema_version", "run_id", "issue", "commit", "run_state", "seed",
+    "environment", "hardware", "dataset", "config", "authorization", "metrics_planned"
+  ],
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "[^\\u0000-\\u001f\\u007f-\\u009f\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u2800\\ufdd0-\\ufdef\\ufffe\\uffff]",
+      "allOf": [
+        { "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069\\ufdd0-\\ufdef\\ufffe\\uffff]*$" }
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "[^\\u0000-\\u001f\\u007f-\\u009f\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u2800\\ufdd0-\\ufdef\\ufffe\\uffff]",
+      "allOf": [
+        { "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\ufdd0-\\ufdef\\ufffe\\uffff]*$" }
+      ]
+    },
+    "path": {
+      "description": "Caminho repo-relative portátil: só '/', sem absoluto, '.', '..', segmento vazio, aliases nem nomes reservados do Windows.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "[^\\u0000-\\u001f\\u007f-\\u009f\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u2800\\ufdd0-\\ufdef\\ufffe\\uffff]",
+      "allOf": [
+        { "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\ufdd0-\\ufdef\\ufffe\\uffff\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\"*:<>?\\\\|]*$" },
+        { "pattern": "^[^/]+(?:/[^/]+)*$" },
+        { "pattern": "^(?!(?:[^/]*/)*[^/]*(?:[. ](?:/|$)|~[0-9]))" },
+        { "pattern": "^(?!(?:[^/]*/)*(?:[Cc][Oo][Nn](?:[Ii][Nn]\\$|[Oo][Uu][Tt]\\$)?|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|(?:[Cc][Oo][Mm]|[Ll][Pp][Tt])[0-9\\u00b9\\u00b2\\u00b3])(?:[. ][^/]*)?(?:/|$))" }
+      ]
+    },
+    "limit": { "type": "number", "minimum": 0 },
+    "count": { "type": "integer", "minimum": 0 },
+    "fileRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    }
+  },
+  "properties": {
+    "schema_version": { "const": "run_manifest/1" },
+    "run_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$" },
+    "issue": { "type": "integer", "minimum": 1 },
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "run_state": { "enum": ["PLANNED", "RUNNING", "COMPLETED", "FAILED", "BLOCKED", "INVALIDATED"] },
+    "reason": { "$ref": "#/$defs/text" },
+    "experiment": { "enum": ["01", "02-mlp", "03-pinn", "04-optimization", "05-hybrid", "06-transformer"] },
+    "phase": { "enum": ["P0", "P1", "P2", "P3", "P4", "P5", "P6"] },
+    "legacy_checkpoint": { "enum": ["C0", "C1", "C2", "C3", "C4", "C5", "C6"] },
+    "seed": { "type": "integer", "minimum": 0 },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "required": ["python", "platform"],
+      "properties": {
+        "python": { "$ref": "#/$defs/text" },
+        "platform": { "$ref": "#/$defs/text" },
+        "packages": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "hardware": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device"],
+      "properties": {
+        "device": { "enum": ["cpu", "cuda"] },
+        "description": { "$ref": "#/$defs/text" }
+      }
+    },
+    "dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision", "manifest_sha256", "files", "holdout_used_for_training"],
+      "properties": {
+        "revision": { "$ref": "#/$defs/name" },
+        "manifest_sha256": { "$ref": "#/$defs/sha256" },
+        "holdout_used_for_training": { "const": false },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "role", "sha256"],
+            "properties": {
+              "path": { "$ref": "#/$defs/path" },
+              "role": { "enum": ["train", "validation", "holdout", "test", "other"] },
+              "sha256": { "$ref": "#/$defs/sha256" }
+            }
+          }
+        }
+      }
+    },
+    "config": { "$ref": "#/$defs/fileRef" },
+    "authorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "gpu_authorized", "max_steps", "max_tokens", "max_seconds", "max_retries", "max_cost"],
+      "properties": {
+        "source": { "$ref": "#/$defs/text" },
+        "gpu_authorized": { "type": "boolean" },
+        "max_steps": { "$ref": "#/$defs/count" },
+        "max_tokens": { "$ref": "#/$defs/count" },
+        "max_seconds": { "$ref": "#/$defs/limit" },
+        "max_retries": { "$ref": "#/$defs/count" },
+        "max_cost": { "$ref": "#/$defs/limit" }
+      }
+    },
+    "metrics_planned": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/name" }
+    },
+    "observed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["steps", "tokens", "seconds"],
+      "properties": {
+        "steps": { "$ref": "#/$defs/count" },
+        "tokens": { "$ref": "#/$defs/count" },
+        "seconds": { "$ref": "#/$defs/limit" },
+        "retries": { "$ref": "#/$defs/count" },
+        "cost": { "$ref": "#/$defs/limit" }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "names"],
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "names": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/name" } }
+      }
+    },
+    "artifacts": { "type": "array", "items": { "$ref": "#/$defs/fileRef" } }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["run_state"], "properties": { "run_state": { "const": "COMPLETED" } } },
+      "then": { "required": ["observed", "metrics", "artifacts"] }
+    },
+    {
+      "if": { "required": ["run_state"], "properties": { "run_state": { "enum": ["FAILED", "BLOCKED", "INVALIDATED"] } } },
+      "then": { "required": ["reason"] }
+    },
+    {
+      "if": { "required": ["hardware"], "properties": { "hardware": { "required": ["device"], "properties": { "device": { "const": "cuda" } } } } },
+      "then": { "properties": { "authorization": { "required": ["gpu_authorized"], "properties": { "gpu_authorized": { "const": true } } } } }
+    },
+    {
+      "if": { "required": ["legacy_checkpoint"] },
+      "then": { "required": ["experiment"], "properties": { "experiment": { "const": "01" } } }
+    }
+  ]
+}

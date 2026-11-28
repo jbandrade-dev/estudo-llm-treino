@@ -1,0 +1,32 @@
+{
+  "x-provisional": true,
+  "schema_version": "run_manifest/1",
+  "run_id": "fixture-bad-0002",
+  "issue": 3,
+  "commit": "ca6c960a3c8469acec80e4b5c95056f99aaa5041",
+  "run_state": "PLANNED",
+  "seed": 3407,
+  "environment": {
+    "python": "fixture",
+    "platform": "fixture"
+  },
+  "hardware": {
+    "device": "cpu"
+  },
+  "config": {
+    "path": "harness/tests/fixtures/artifacts/config.json",
+    "sha256": "f49abe6c289fbc99bf5da16f157c61306fc6b622f43987779fc0a8064ff0c222"
+  },
+  "authorization": {
+    "source": "fixture: sem autorização real",
+    "gpu_authorized": false,
+    "max_steps": 30,
+    "max_tokens": 1000,
+    "max_seconds": 900,
+    "max_retries": 1,
+    "max_cost": 0
+  },
+  "metrics_planned": [
+    "metric_a"
+  ]
+}
