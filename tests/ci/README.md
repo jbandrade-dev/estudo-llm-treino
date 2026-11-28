@@ -40,12 +40,6 @@ Run only the CI test suite (including injected-failure tests):
 python -m unittest discover -s tests/ci -p "test_*.py" -v
 ```
 
-Inspect the retained experimental CPU dependency resolver (not used by the current CircleCI job) without installing anything:
-
-```bash
-python tests/ci/ci_install_deps.py --dry-run
-```
-
 ## REV04 hardening
 
 The bootstrap CircleCI job is an exact configuration allowlist, not a sandbox or
@@ -271,9 +265,8 @@ pattern label.
   validation, `$ref` resolution, vocabulary enums inside schemas, Unicode
   confusables beyond NFKC/casefold, secret formats outside the listed
   patterns, and tests in excluded directories.
-- `ci_install_deps.py` and `audit_workflow_file` (GitHub Actions parser) are
-  not used by the CircleCI job or by `audit_ci_policy`; they exist only for
-  their own tests (B2) and are candidates for removal in a reviewed change.
+- `ci_install_deps.py` and `audit_workflow_file` (GitHub Actions parser) were
+  unused by the CircleCI job and were removed in issue #35 (B2).
 - `requirements.txt` pins versions but not hashes. `numpy` is not imported by
   any Python file in this tree and is kept only for future slices. **B4
   blocker**: `--require-hashes` needs the exact wheel/sdist SHA-256 for the

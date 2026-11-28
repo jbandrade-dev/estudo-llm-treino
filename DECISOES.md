@@ -77,10 +77,9 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 ## D-27-07 — Ferramentas legadas (B2) e hashes de dependências (B4)
 
 - Estado: PROPOSTO (issue #27). B4 **bloqueado**.
-- B2: `ci_install_deps.py` e `audit_workflow_file` não são usados pelo job
-  CircleCI. Permanecem apenas com os próprios testes e são candidatos a
-  remoção em alteração revisada. A remoção não foi feita aqui para não mudar
-  o escopo de testes aceito no bootstrap.
+- B2: **RESOLVIDO na issue #35.** `ci_install_deps.py`, `test_ci_install_deps.py`,
+  `audit_workflow_file` e os testes dela foram removidos. Nenhum outro código
+  os importava (grep registrado no PR da #35). Nenhum gate mudou.
 - B4: `tests/ci/requirements.txt` fixa versões (`PyYAML==6.0.3`,
   `numpy==2.2.6`), mas não hashes. Hashes `--require-hashes` dependem dos
   artefatos publicados para `cimg/python:3.11.14` (linux x86_64) e exigem
