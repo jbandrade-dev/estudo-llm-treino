@@ -1,0 +1,37 @@
+"""Preenche os campos calculados (sha256, bytes, records, classes) de um manifesto-modelo.
+
+Nunca escreve nos arquivos de dados e não normaliza finais de linha: registra o que os bytes são.
+"""
+
+import json
+from collections import Counter
+from pathlib import Path
+
+from .hashing import get_path, lf_normalized_sha256, line_endings, parse_jsonl, sha256_bytes
+
+COMPUTED = ("sha256", "sha256_lf_normalized", "bytes", "records", "classes")
+
+
+def fill_manifest(template, base_dir):
+    """template: dict com splits [{name, role, path}]. Retorna novo dict com os campos calculados dos bytes (path relativo a base_dir)."""
+    out = json.loads(json.dumps(template))
+    class_key = out["class_key"]
+    for s in out["splits"]:
+        data = (Path(base_dir) / s["path"]).read_bytes()
+        records, problems = parse_jsonl(data)
+        if problems:
+            raise ValueError("%s: %s" % (s["path"], problems[0][1]))
+        s["sha256"] = sha256_bytes(data)
+        s["bytes"] = len(data)
+        s["records"] = len(records)
+        s["classes"] = dict(sorted(Counter(str(get_path(o, class_key)[1]) for _, o in records).items()))
+        if line_endings(data)["crlf"]:
+            s["sha256_lf_normalized"] = lf_normalized_sha256(data)
+        else:
+            s.pop("sha256_lf_normalized", None)
+    return out
+
+
+def dumps_manifest(doc):
+    """Serialização portátil: UTF-8, LF, chaves ordenadas, indentação 2, quebra final."""
+    return (json.dumps(doc, sort_keys=True, indent=2, ensure_ascii=False) + "\n").encode("utf-8")

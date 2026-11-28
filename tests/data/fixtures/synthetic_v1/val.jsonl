@@ -1,0 +1,4 @@
+{"id": "fx_100000", "group": "g07", "prompt": "Estante de escritório com 1500 mm de altura e cinco prateleiras", "label": {"action": "calculate"}, "width_mm": 400}
+{"id": "fx_100001", "group": "g07", "prompt": "Faltam as folgas entre portas na ficha da estante", "label": {"action": "ask_clarification"}, "width_mm": 450}
+{"id": "fx_100002", "group": "g08", "prompt": "Sapateira de 700 mm, espessura do painel 15 mm, perda estimada de 8 por cento", "label": {"action": "reject"}, "width_mm": 500}
+{"id": "fx_100003", "group": "g08", "prompt": "Divisória com largura maior que o corpo do móvel, inviável", "label": {"action": "calculate"}, "width_mm": 550}

@@ -1,0 +1,132 @@
+"""Carga e validação do DatasetManifest v1: schema (subconjunto mínimo) mais regras procedurais."""
+
+import json
+import re
+from pathlib import Path, PurePosixPath
+
+from harness.schemas import minischema
+
+from .hashing import _no_constant, _no_duplicates
+
+SCHEMA_VERSION = "dataset_manifest/1"
+SCHEMA_PATH = Path(__file__).resolve().parent / "dataset_manifest.v1.schema.json"
+LICENSE_OK = {"verified", "not_applicable_synthetic"}
+HOLDOUT_ROLES = {"test", "holdout"}
+_WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
+
+
+def _err(code, path, message):
+    return {"code": code, "path": path, "message": message}
+
+
+def load_schema():
+    with open(SCHEMA_PATH, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def load_manifest(path):
+    """Lê o manifesto rejeitando chaves duplicadas e NaN/Infinity. Retorna (doc, erros)."""
+    try:
+        text = Path(path).read_bytes().decode("utf-8")
+        doc = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
+    except (OSError, ValueError) as exc:
+        return None, [_err("E_INVALID_JSON", "/", str(exc))]
+    return doc, []
+
+
+def discover_root(start):
+    """Raiz do repositório (ancestral com .git) a partir de `start`; sem .git, o próprio diretório de `start`.
+
+    Caminhos do manifesto são relativos à raiz do repositório, como em RunManifest e na auditoria de CI. Dados
+    privados fora do Git continuam descritos por caminho relativo, resolvido contra a raiz que o chamador informar
+    (`base_dir`).
+    """
+    start = Path(start).resolve()
+    start = start if start.is_dir() else start.parent
+    for cand in (start, *start.parents):
+        if (cand / ".git").exists():
+            return cand
+    return start
+
+
+def safe_relative_path(value):
+    """True se value é caminho POSIX relativo, sem '..', '.', barra dupla, '\\' ou nome reservado do Windows."""
+    if not isinstance(value, str) or not value or "\\" in value or "\x00" in value:
+        return False
+    p = PurePosixPath(value)
+    if p.is_absolute() or str(p) != value:
+        return False
+    return all(part not in ("", ".", "..") and not _WINDOWS_RESERVED.match(part) and not part.endswith((".", " "))
+               for part in p.parts)
+
+
+def validate_manifest(doc):
+    """Lista de erros do manifesto (schema + regras cruzadas). Não lê arquivos de dados."""
+    if not isinstance(doc, dict):
+        return [_err("E_SCHEMA", "/", "manifesto não é objeto")]
+    errors = [_err("E_SCHEMA", v.path or "/", "%s: %s" % (v.keyword, v.message))
+              for v in minischema.validate(doc, load_schema())]
+    if errors:
+        return errors
+    prov, lic = doc["provenance"], doc["license"]
+    if prov["kind"] == "synthetic" and lic["status"] != "not_applicable_synthetic":
+        errors.append(_err("E_LICENSE_BLOCKED", "/license/status", "dado sintético exige status not_applicable_synthetic com justificativa"))
+    if prov["kind"] == "external":
+        if lic["status"] != "verified":
+            errors.append(_err("E_LICENSE_BLOCKED", "/license/status",
+                               "fonte externa sem licença verificada (status=%s) é bloqueada" % lic["status"]))
+        elif not (lic.get("spdx") and lic.get("terms_url")):
+            errors.append(_err("E_LICENSE_BLOCKED", "/license", "licença verificada exige spdx e terms_url"))
+    elif lic["status"] in ("unknown", "restricted"):
+        errors.append(_err("E_LICENSE_BLOCKED", "/license/status", "licença %s bloqueia o uso" % lic["status"]))
+    splits = doc["splits"]
+    names = [s["name"] for s in splits]
+    if len(names) != len(set(names)):
+        errors.append(_err("E_SPLITS", "/splits", "nomes de split repetidos"))
+    paths = [s["path"] for s in splits]
+    if len(paths) != len(set(paths)):
+        errors.append(_err("E_SPLITS", "/splits", "caminhos de split repetidos"))
+    if not any(s["role"] == "train" for s in splits):
+        errors.append(_err("E_SPLITS", "/splits", "falta split com role=train"))
+    if not any(s["role"] in HOLDOUT_ROLES for s in splits):
+        errors.append(_err("E_SPLITS", "/splits", "falta split de test/holdout"))
+    for i, s in enumerate(splits):
+        if not safe_relative_path(s["path"]):
+            errors.append(_err("E_PATH", "/splits/%d/path" % i, "caminho deve ser relativo, POSIX e sem '..'"))
+        if sum(s["classes"].values()) != s["records"]:
+            errors.append(_err("E_COUNT_MISMATCH", "/splits/%d/classes" % i, "soma das classes difere de records"))
+    if doc["split_unit"] == "group" and "group_key" not in doc:
+        errors.append(_err("E_GROUP_MISSING", "/group_key", "split_unit=group exige group_key"))
+    if doc["split_unit"] == "record" and "group_note" not in doc:
+        errors.append(_err("E_GROUP_MISSING", "/group_note",
+                           "split_unit=record exige group_note justificando a ausência de grupo/documento"))
+    norm = doc.get("normalization")
+    if norm is not None:
+        fit = [s for s in splits if s["name"] == norm["fit_split"]]
+        if not fit:
+            errors.append(_err("E_NORMALIZATION", "/normalization/fit_split", "split inexistente"))
+        elif fit[0]["role"] != "train":
+            errors.append(_err("E_NORMALIZATION", "/normalization/fit_split", "normalização só pode ser ajustada no split de treino"))
+        if not safe_relative_path(norm["stats_path"]):
+            errors.append(_err("E_PATH", "/normalization/stats_path", "caminho deve ser relativo, POSIX e sem '..'"))
+    return errors
+
+
+def to_run_manifest_dataset(manifest_path):
+    """Bloco `dataset` do RunManifest v1 a partir de um DatasetManifest válido (interface para #6/#8).
+
+    manifest_sha256 é o SHA-256 dos bytes brutos do arquivo de manifesto. Os caminhos já são relativos à raiz do
+    repositório, como o RunManifest exige.
+    """
+    from .hashing import sha256_file
+
+    doc, errors = load_manifest(manifest_path)
+    errors = errors or validate_manifest(doc)
+    if errors:
+        raise ValueError("manifesto inválido: %s" % errors[0]["message"])
+    return {
+        "revision": doc["revision"],
+        "manifest_sha256": sha256_file(manifest_path),
+        "files": [{"path": s["path"], "role": s["role"], "sha256": s["sha256"]} for s in doc["splits"]],
+        "holdout_used_for_training": False,
+    }

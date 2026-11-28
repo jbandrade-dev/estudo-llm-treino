@@ -1,0 +1,97 @@
+{
+  "authorization": {
+    "contains_personal_data": false,
+    "source": "Escopo da issue #5 (CLAIM 5058a70134dd); uso apenas em testes de CPU",
+    "training_on_holdout": false
+  },
+  "class_key": "label.action",
+  "coverage": {
+    "min_per_class": {
+      "ask_clarification": 1,
+      "calculate": 1,
+      "reject": 1
+    }
+  },
+  "dataset_id": "synthetic-mini",
+  "dedup": {
+    "near_threshold": 0.8
+  },
+  "excluded": {
+    "count": 0,
+    "reasons": {}
+  },
+  "group_key": "group",
+  "id_key": "id",
+  "license": {
+    "justification": "Texto sintético escrito para teste; nenhuma fonte externa, nenhum direito de terceiros envolvido.",
+    "status": "not_applicable_synthetic"
+  },
+  "normalization": {
+    "fields": [
+      "width_mm"
+    ],
+    "fit_split": "train",
+    "stats_path": "tests/data/fixtures/synthetic_v1/train_stats.json",
+    "stats_sha256": "1a6995d052e141d254d452b638683bd05854ba05dd604ef518d7237e9bf7c164"
+  },
+  "provenance": {
+    "collection_date": "2026-11-28",
+    "kind": "synthetic",
+    "note": "Fixture mínima. Sem dados reais, sem holdout real, sem caminhos privados.",
+    "origin": "Escrito à mão para testes do contrato de dados (issue #5); sem relação com o gerador engmath.generate nem com data/",
+    "origin_revision": "issue/5-data-contract",
+    "origin_verified": true,
+    "transform_version": "none"
+  },
+  "revision": "v1",
+  "schema_version": "dataset_manifest/1",
+  "serialization": {
+    "bom": false,
+    "encoding": "utf-8",
+    "format": "jsonl",
+    "line_ending": "lf"
+  },
+  "split_unit": "group",
+  "splits": [
+    {
+      "bytes": 1955,
+      "classes": {
+        "ask_clarification": 4,
+        "calculate": 4,
+        "reject": 4
+      },
+      "name": "train",
+      "path": "tests/data/fixtures/synthetic_v1/train.jsonl",
+      "records": 12,
+      "role": "train",
+      "sha256": "782626793f6b05153229bec5b79906da034f5d027327d9ab0b8c53fc868ee9c6"
+    },
+    {
+      "bytes": 660,
+      "classes": {
+        "ask_clarification": 1,
+        "calculate": 2,
+        "reject": 1
+      },
+      "name": "val",
+      "path": "tests/data/fixtures/synthetic_v1/val.jsonl",
+      "records": 4,
+      "role": "validation",
+      "sha256": "914eb6f9e7107469d77efb0bae17d31cab7eb2207f86fcda983f97c2c72c2976"
+    },
+    {
+      "bytes": 666,
+      "classes": {
+        "ask_clarification": 1,
+        "calculate": 2,
+        "reject": 1
+      },
+      "name": "test",
+      "path": "tests/data/fixtures/synthetic_v1/test.jsonl",
+      "records": 4,
+      "role": "test",
+      "sha256": "456fedd2fa834610c7f2b34cd111318b2d9c3198ebdfb8d7a4b232c91a5de554"
+    }
+  ],
+  "text_key": "prompt"
+}

@@ -1,0 +1,73 @@
+{
+  "authorization": {
+    "contains_personal_data": false,
+    "source": "Escopo da issue #5 (CLAIM 5058a70134dd); uso apenas em testes de CPU",
+    "training_on_holdout": false
+  },
+  "class_key": "label.action",
+  "coverage": {
+    "min_per_class": {
+      "ask_clarification": 1,
+      "calculate": 1,
+      "reject": 1
+    }
+  },
+  "dataset_id": "synthetic-mini",
+  "dedup": {
+    "near_threshold": 0.8
+  },
+  "excluded": {
+    "count": 0,
+    "reasons": {}
+  },
+  "group_key": "group",
+  "id_key": "id",
+  "license": {
+    "justification": "Texto sintético escrito para teste; nenhuma fonte externa, nenhum direito de terceiros envolvido.",
+    "status": "not_applicable_synthetic"
+  },
+  "normalization": {
+    "fields": [
+      "width_mm"
+    ],
+    "fit_split": "train",
+    "stats_path": "tests/data/fixtures/synthetic_v1/train_stats.json",
+    "stats_sha256": "1a6995d052e141d254d452b638683bd05854ba05dd604ef518d7237e9bf7c164"
+  },
+  "provenance": {
+    "collection_date": "2026-11-28",
+    "kind": "synthetic",
+    "note": "Fixture mínima. Sem dados reais, sem holdout real, sem caminhos privados.",
+    "origin": "Escrito à mão para testes do contrato de dados (issue #5); sem relação com o gerador engmath.generate nem com data/",
+    "origin_revision": "issue/5-data-contract",
+    "origin_verified": true,
+    "transform_version": "none"
+  },
+  "revision": "v1",
+  "schema_version": "dataset_manifest/1",
+  "serialization": {
+    "bom": false,
+    "encoding": "utf-8",
+    "format": "jsonl",
+    "line_ending": "lf"
+  },
+  "split_unit": "group",
+  "splits": [
+    {
+      "name": "train",
+      "path": "tests/data/fixtures/synthetic_v1/train.jsonl",
+      "role": "train"
+    },
+    {
+      "name": "val",
+      "path": "tests/data/fixtures/synthetic_v1/val.jsonl",
+      "role": "validation"
+    },
+    {
+      "name": "test",
+      "path": "tests/data/fixtures/synthetic_v1/test.jsonl",
+      "role": "test"
+    }
+  ],
+  "text_key": "prompt"
+}
