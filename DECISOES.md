@@ -76,19 +76,18 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 
 ## D-27-07 — Ferramentas legadas (B2) e hashes de dependências (B4)
 
-- Estado: PROPOSTO (issue #27). B4 **bloqueado**.
+- Estado: PROPOSTO (issue #27). B4 resolvido na #33. B2 segue na #35.
 - B2: `ci_install_deps.py` e `audit_workflow_file` não são usados pelo job
   CircleCI. Permanecem apenas com os próprios testes e são candidatos a
   remoção em alteração revisada. A remoção não foi feita aqui para não mudar
   o escopo de testes aceito no bootstrap.
-- B4: `tests/ci/requirements.txt` fixa versões (`PyYAML==6.0.3`,
-  `numpy==2.2.6`), mas não hashes. Hashes `--require-hashes` dependem dos
-  artefatos publicados para `cimg/python:3.11.14` (linux x86_64) e exigem
-  acesso ao PyPI ou `pip download`/`pip hash` nessa plataforma. A sessão não
-  tinha rede nem permissão de instalação, então nenhum hash foi inventado.
-  Desbloqueio: alguém com rede gera os hashes na plataforma do CI, registra
-  comando e saída, e a mudança no comando `pip install` passa pela allowlist
-  CircleCI com revisão independente.
+- B4: **RESOLVIDO na issue #33.** `tests/ci/requirements.txt` agora traz
+  `--hash=sha256:...` para os wheels cp311 linux x86_64 (manylinux e
+  musllinux) de `PyYAML==6.0.3` e `numpy==2.2.6`, obtidos do PyPI e
+  conferidos com `pip download`/`pip hash`. O `pip install` do CircleCI usa
+  `--require-hashes`, e a allowlist de `tests/ci/ci_audit_policy.py` aceita só
+  essa forma do comando. Comandos e saídas estão no PR da #33. Versões e
+  dependências não mudaram.
 
 ## D-27-08 — Evidência Git: índice/HEAD versus work tree (REV27-R1 R27-1/R27-3)
 

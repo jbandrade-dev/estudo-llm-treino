@@ -22,7 +22,7 @@ jobs:
             timeout 14m bash -euo pipefail -c '
               python --version
               git rev-parse HEAD
-              python -m pip install --no-cache-dir -r tests/ci/requirements.txt
+              python -m pip install --no-cache-dir --require-hashes -r tests/ci/requirements.txt
               python -m pip freeze > /tmp/engmath-ci/pip-freeze.txt
               python tests/ci/ci_runner.py --mode all --report /tmp/engmath-ci/report.json --markdown-summary /tmp/engmath-ci/summary.md
               python scripts/kaggle_ops.py selftest
