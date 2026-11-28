@@ -2,18 +2,35 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _CI_DIR = Path(__file__).resolve().parent
 if str(_CI_DIR) not in sys.path:
     sys.path.insert(0, str(_CI_DIR))
 
-from ci_audit_policy import audit_ci_policy, audit_workflow_file, audit_circleci_config, scan_text_for_secrets
+import ci_audit_policy
+from ci_audit_policy import (
+    audit_ci_policy,
+    audit_circleci_config,
+    audit_workflow_file,
+    scan_text_for_secrets,
+    token_sha256,
+)
 
 REPO_ROOT = _CI_DIR.parents[1]
+
+# Synthetic tokens are assembled at runtime so this file never contains them.
+SYNTHETIC_PAT = "ghp_" + "A1b2C3d4E5f6" * 3
+SYNTHETIC_KAGGLE_HEX = "9f8e7d6c5b4a3210" * 2
+
+
+def _errors_for(result: dict, rel: str) -> list[str]:
+    return [e for e in result["errors"] if e.startswith(rel)]
 
 MINIMAL_VALID_WORKFLOW = """\
 name: CPU CI Test
@@ -197,6 +214,121 @@ class TestCIAuditPolicy(unittest.TestCase):
             res = audit_ci_policy(root)
             self.assertFalse(res["ok"])
             self.assertTrue(any("kaggle.json" in e for e in res["errors"]))
+
+
+class TestSecretScanHardening(unittest.TestCase):
+    """REV04 M4 regressions."""
+
+    def test_kaggle_hex_key_detected_in_context_only(self) -> None:
+        token = SYNTHETIC_KAGGLE_HEX
+        positives = [
+            f"KAGGLE_KEY={token}\n",
+            f"export KAGGLE_API_TOKEN='{token}'\n",
+            f'os.environ["KAGGLE_KEY"] = "{token}"\n',
+            f'{{"username": "someone", "key": "{token}"}}\n',
+        ]
+        for text in positives:
+            with self.subTest(text=text[:20]):
+                findings = scan_text_for_secrets(text, "creds.txt")
+                self.assertEqual(len(findings), 1, findings)
+                self.assertNotIn(token, findings[0])
+        negatives = [
+            f"md5 = {token}\n",
+            f'{{"key": "{token}"}}\n',
+            "KAGGLE_KEY=" + "0" * 32 + "\n",
+            f"KAGGLE_KEY={token}ff\n",
+        ]
+        for text in negatives:
+            with self.subTest(text=text[:20]):
+                self.assertEqual(scan_text_for_secrets(text, "notes.txt"), [])
+
+    def test_fixture_secrets_need_exact_token_digest_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture = "tests/ci/fixtures/synthetic_secret_sample.txt"
+            (root / fixture).parent.mkdir(parents=True)
+            (root / fixture).write_text(f"token = '{SYNTHETIC_PAT}'\n", encoding="utf-8")
+            (root / "docs").mkdir()
+            (root / "docs/leak.md").write_text(f"{SYNTHETIC_PAT}\n", encoding="utf-8")
+
+            res = audit_ci_policy(root)
+            self.assertEqual(len(_errors_for(res, fixture)), 1)
+
+            allowed = {fixture: frozenset({token_sha256(SYNTHETIC_PAT)})}
+            res = audit_ci_policy(root, fixture_secret_allowlist=allowed)
+            self.assertEqual(_errors_for(res, fixture), [])
+            self.assertEqual(len(_errors_for(res, "docs/leak.md")), 1)
+
+            wrong = {fixture: frozenset({token_sha256(SYNTHETIC_PAT + "x")})}
+            res = audit_ci_policy(root, fixture_secret_allowlist=wrong)
+            self.assertEqual(len(_errors_for(res, fixture)), 1)
+
+            outside = {"docs/leak.md": frozenset({token_sha256(SYNTHETIC_PAT)})}
+            res = audit_ci_policy(root, fixture_secret_allowlist=outside)
+            self.assertEqual(len(_errors_for(res, "docs/leak.md")), 2)
+
+    def test_private_key_block_is_never_allowlisted(self) -> None:
+        header = "-----BEGIN " + "PRIVATE KEY-----"
+        findings = scan_text_for_secrets(
+            header + "\n", "tests/ci/fixtures/key.pem",
+            allowed_token_digests=frozenset({token_sha256(header)}),
+        )
+        self.assertEqual(len(findings), 1)
+
+    def test_versioned_files_under_excluded_dirs_are_scanned(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in ("build/leak.txt", "env/creds.cfg", "dist/x.txt", "venv/y.txt", ".venv/z.txt"):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text(f"{SYNTHETIC_PAT}\n", encoding="utf-8")
+
+            tracked = ["build/leak.txt", "env/creds.cfg", "dist/x.txt", "venv/y.txt"]
+            res = audit_ci_policy(root, tracked_files=tracked)
+            self.assertEqual(res["file_inventory"], "explicit-tracked-list")
+            for rel in tracked:
+                self.assertEqual(len(_errors_for(res, rel)), 1, rel)
+            self.assertEqual(_errors_for(res, ".venv/z.txt"), [])
+
+            res = audit_ci_policy(root)
+            self.assertEqual(res["file_inventory"], "filesystem-walk-all")
+            for rel in tracked + [".venv/z.txt"]:
+                self.assertEqual(len(_errors_for(res, rel)), 1, rel)
+
+    def test_large_binary_and_utf16_files_are_scanned(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            big = root / "big.txt"
+            filler = ("a" * 1023 + "\n") * 2100
+            self.assertGreater(len(filler), ci_audit_policy.MAX_SECRET_SCAN_BYTES)
+            big.write_text(filler + SYNTHETIC_PAT + "\n", encoding="utf-8")
+            (root / "blob.bin").write_bytes(b"\x00\x01\x02" + SYNTHETIC_PAT.encode() + b"\x00")
+            (root / "wide.txt").write_text(SYNTHETIC_PAT + "\n", encoding="utf-16")
+            res = audit_ci_policy(root)
+            self.assertEqual(len(_errors_for(res, "big.txt")), 1)
+            self.assertEqual(len(_errors_for(res, "blob.bin")), 1)
+            self.assertEqual(len(_errors_for(res, "wide.txt")), 1)
+            self.assertIn("big.txt", res["large_files_scanned"])
+            self.assertIn("blob.bin", res["non_utf8_files_scanned"])
+
+    def test_file_above_hard_limit_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "huge.bin").write_bytes(b"x" * 2048)
+            with mock.patch.object(ci_audit_policy, "MAX_SECRET_SCAN_HARD_LIMIT_BYTES", 1024):
+                res = audit_ci_policy(root)
+            self.assertTrue(any(e.startswith("huge.bin") and "hard limit" in e for e in res["errors"]))
+
+    def test_report_never_contains_credentials(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.txt").write_text(
+                f"{SYNTHETIC_PAT}\nKAGGLE_KEY={SYNTHETIC_KAGGLE_HEX}\n", encoding="utf-8"
+            )
+            res = audit_ci_policy(root)
+            self.assertEqual(len(_errors_for(res, "a.txt")), 2)
+            dumped = json.dumps(res)
+            self.assertNotIn(SYNTHETIC_PAT, dumped)
+            self.assertNotIn(SYNTHETIC_KAGGLE_HEX, dumped)
 
 
 if __name__ == "__main__":
