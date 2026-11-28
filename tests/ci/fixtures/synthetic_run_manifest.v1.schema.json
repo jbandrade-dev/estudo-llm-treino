@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/engmath/tests/ci/synthetic_run_manifest.v1.schema.json",
+  "title": "Synthetic run manifest v1 (CI regression fixture for #27; not a canonical contract)",
+  "description": "Synthetic JSON Schema definition used to verify that schema definitions are not audited as manifest instances. Canonical contracts belong to #3/#5.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "commit",
+    "run_state",
+    "review_verdict",
+    "promotion",
+    "trained_on_holdout",
+    "gold_modified",
+    "artifacts"
+  ],
+  "properties": {
+    "schema_version": {"type": "string", "const": "run_manifest.v1"},
+    "run_id": {"type": "string", "minLength": 1},
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "config_hash": {"$ref": "#/$defs/sha256"},
+    "run_state": {
+      "type": "string",
+      "enum": ["PLANNED", "RUNNING", "COMPLETED", "FAILED", "BLOCKED", "INVALIDATED"]
+    },
+    "review_verdict": {
+      "enum": ["PASS", "NEEDS_CHANGES", "BLOCKED", "INVALIDATED", "INCONCLUSIVO"]
+    },
+    "promotion": {"enum": ["GO", "NO-GO", "INCONCLUSIVO"]},
+    "trained_on_holdout": {"type": "boolean", "const": false},
+    "gold_modified": {"type": "boolean", "const": false},
+    "fabrication_authorized": {"type": "boolean", "const": false},
+    "dataset_hashes": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/sha256"}
+    },
+    "artifact_hashes": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/artifact"}
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/artifact"}
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "artifact": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "external": {"type": "boolean", "default": false}
+      }
+    }
+  }
+}

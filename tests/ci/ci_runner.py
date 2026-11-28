@@ -22,6 +22,7 @@ import platform
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,10 +34,68 @@ if str(_CI_DIR) not in sys.path:
 
 from ci_audit_links import audit_markdown_links
 from ci_audit_manifests import audit_manifests
-from ci_audit_policy import audit_ci_policy
+from ci_audit_policy import audit_ci_policy, list_repo_files
 
 REPORT_SCHEMA_VERSION = "ci-audit-report/0.1-provisional"
 RAN_TESTS_RE = re.compile(r"Ran\s+(\d+)\s+test(?:s)?\s+in\b")
+
+# Discovery convention (N2): a Python module whose name looks like a test
+# (stem starts with "test" or has a "test"/"tests" token) must match
+# TEST_MODULE_RE exactly and live in a directory covered by a test target.
+TEST_MODULE_RE = re.compile(r"^test_[A-Za-z0-9_]+\.py$")
+
+# R27-6: every discovered test module must contribute at least one passing
+# unittest test. Modules legitimately without positive tests (e.g. an
+# authorized load_tests hook or whole-module skip) are declared here with the
+# reason, by repo-relative path, in a reviewed change. Currently empty.
+TEST_MODULES_WITHOUT_POSITIVE_TESTS: dict[str, str] = {}
+
+# Runs inside the test subprocess. It writes, per module, how many unittest
+# tests were collected and how many passed, so an empty load_tests hook, a
+# pytest-only module or a fully skipped module cannot hide behind a sibling
+# module's positive tests. Tests are attributed to the module defining their
+# TestCase class; this is accounting, not a sandbox against test code.
+_UNITTEST_DRIVER = r"""
+import collections, json, sys, unittest
+
+summary_path, mode, start = sys.argv[1:4]
+loader = unittest.TestLoader()
+collected = collections.Counter()
+load_problems = []
+if mode == 'files':
+    suite = unittest.TestSuite()
+    for name in sys.argv[4:]:
+        try:
+            suite.addTests(loader.loadTestsFromName(name))
+        except unittest.SkipTest as exc:  # discover reports this as ModuleSkipped
+            load_problems.append(name + ': module skipped: ' + str(exc))
+else:
+    suite = loader.discover(start, pattern='test_*.py', top_level_dir=start)
+
+def walk(node):
+    for test in node:
+        if isinstance(test, unittest.TestSuite):
+            walk(test)
+        elif type(test).__module__ == 'unittest.loader':
+            load_problems.append(test.id())
+        else:
+            collected[type(test).__module__] += 1
+
+walk(suite)
+
+class Result(unittest.TextTestResult):
+    positive = collections.Counter()
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        Result.positive[type(test).__module__] += 1
+
+result = unittest.TextTestRunner(verbosity=2, resultclass=Result).run(suite)
+with open(summary_path, 'w', encoding='utf-8') as fh:
+    json.dump({'collected': collected, 'positive': Result.positive,
+               'load_problems': load_problems}, fh)
+sys.exit(0 if result.wasSuccessful() and result.testsRun > 0 else 1)
+"""
 
 EXCLUDED_DIRS = frozenset(
     {
@@ -294,6 +353,63 @@ def _parse_tests_run(output: str) -> int:
     return sum(int(m) for m in matches)
 
 
+def _looks_like_test_module(name: str) -> bool:
+    if not name.lower().endswith(".py"):
+        return False
+    stem = name[:-3].casefold()
+    tokens = [t for t in re.split(r"[^0-9a-z]+", stem) if t]
+    return stem.startswith("test") or any(t in {"test", "tests"} for t in tokens)
+
+
+def _target_test_files(target: dict[str, Any]) -> list[Path]:
+    """Test modules a target is expected to load (unittest discover rules)."""
+    if target["mode"] == "files":
+        return [p.resolve() for p in target["files"]]
+    found: list[Path] = []
+    pending = [Path(target["directory"])]
+    while pending:
+        current = pending.pop()
+        for child in sorted(current.iterdir()):
+            if child.is_file() and TEST_MODULE_RE.match(child.name):
+                found.append(child.resolve())
+            elif (
+                child.is_dir()
+                and child.name not in EXCLUDED_DIRS
+                and (child / "__init__.py").is_file()
+            ):
+                pending.append(child)
+    return found
+
+
+def _covered_test_files(targets: list[dict[str, Any]]) -> set[Path]:
+    covered: set[Path] = set()
+    for target in targets:
+        covered.update(_target_test_files(target))
+    return covered
+
+
+def find_test_convention_violations(
+    repo_root: Path, targets: list[dict[str, Any]]
+) -> dict[str, list[str]]:
+    """Return misnamed test-like modules and conforming but undiscovered tests."""
+    root = repo_root.resolve()
+    covered = _covered_test_files(targets)
+    misnamed: list[str] = []
+    undiscovered: list[str] = []
+    files, _ = list_repo_files(root)
+    for fpath in files:
+        rel = fpath.relative_to(root).as_posix()
+        if not _looks_like_test_module(fpath.name) or any(
+            part in EXCLUDED_DIRS for part in rel.split("/")[:-1]
+        ):
+            continue
+        if not TEST_MODULE_RE.match(fpath.name):
+            misnamed.append(rel)
+        elif fpath.resolve() not in covered:
+            undiscovered.append(rel)
+    return {"misnamed": sorted(misnamed), "undiscovered": sorted(undiscovered)}
+
+
 def _run_test_target(target: dict[str, Any], repo_root: Path) -> dict[str, Any]:
     start = time.monotonic()
     root = repo_root.resolve()
@@ -301,42 +417,26 @@ def _run_test_target(target: dict[str, Any], repo_root: Path) -> dict[str, Any]:
     directory: Path = target["directory"]
 
     if target["mode"] == "files":
-        stems = [p.stem for p in target["files"]]
-        inline_script = (
-            "import sys, unittest; "
-            "loader = unittest.TestLoader(); "
-            "suite = unittest.TestSuite(); "
-            "mods = sys.argv[1:]; "
-            "[suite.addTests(loader.loadTestsFromName(m)) for m in mods]; "
-            "res = unittest.TextTestRunner(verbosity=2).run(suite); "
-            "sys.exit(0 if res.wasSuccessful() and res.testsRun > 0 else 1)"
-        )
-        cmd = [sys.executable, "-c", inline_script, *stems]
+        driver_args = ["files", str(directory), *(p.stem for p in target["files"])]
     else:
-        cmd = [
-            sys.executable,
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            str(directory),
-            "-t",
-            str(directory),
-            "-p",
-            "test_*.py",
-            "-v",
-        ]
+        driver_args = ["discover", str(directory)]
 
-    proc = subprocess.run(
-        cmd,
-        cwd=str(root),
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
+    with tempfile.TemporaryDirectory(prefix="engmath-ci-") as tmp:
+        summary_path = Path(tmp) / "module-summary.json"
+        proc = subprocess.run(
+            [sys.executable, "-c", _UNITTEST_DRIVER, str(summary_path), *driver_args],
+            cwd=str(root),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        try:
+            module_summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            module_summary = None
     elapsed = round(time.monotonic() - start, 3)
     combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
     stderr = proc.stderr or ""
@@ -344,10 +444,18 @@ def _run_test_target(target: dict[str, Any], repo_root: Path) -> dict[str, Any]:
     tests_run = int(summaries[-1].group(1)) if summaries else 0
     tail = stderr[summaries[-1].end():] if summaries else ""
     final = re.search(r"(?m)^(?:OK|FAILED)(?: \(([^\r\n]*)\))?\s*$", tail)
-    skipped_match = re.search(r"\bskipped=(\d+)\b", final.group(1) or "") if final else None
-    tests_skipped = int(skipped_match.group(1)) if skipped_match else 0
+    summary = (final.group(1) or "") if final else ""
+
+    def _count(label: str) -> int:
+        m = re.search(rf"\b{label}=(\d+)\b", summary)
+        return int(m.group(1)) if m else 0
+
+    tests_skipped = _count("skipped")
+    tests_expected_failures = _count("expected failures")
+    tests_unexpected_successes = _count("unexpected successes")
     tests_executed = tests_run - tests_skipped
-    ok = proc.returncode == 0 and final is not None and tests_executed > 0
+    # expectedFailure outcomes are executed but are not positive evidence (N1).
+    tests_positive = tests_executed - tests_expected_failures
 
     errors: list[str] = []
     if proc.returncode != 0:
@@ -355,8 +463,35 @@ def _run_test_target(target: dict[str, Any], repo_root: Path) -> dict[str, Any]:
         errors.append(
             f"unittest target '{target['name']}' exited with code {proc.returncode}:\n{tail}"
         )
-    elif not final or tests_executed <= 0:
-        errors.append(f"unittest target '{target['name']}' executed no non-skipped tests or lacks a final summary")
+    elif not final or tests_positive <= 0:
+        errors.append(
+            f"unittest target '{target['name']}' has no positive (non-skipped, "
+            f"non-expectedFailure) tests or lacks a final summary"
+        )
+
+    modules: dict[str, dict[str, int]] = {}
+    if module_summary is None:
+        errors.append(
+            f"unittest target '{target['name']}' wrote no per-module summary "
+            f"(process crashed or exited before reporting)"
+        )
+    else:
+        for path in _target_test_files(target):
+            rel = path.relative_to(root).as_posix()
+            name = ".".join(path.relative_to(directory.resolve()).with_suffix("").parts)
+            counts = {
+                "collected": int(module_summary["collected"].get(name, 0)),
+                "positive": int(module_summary["positive"].get(name, 0)),
+            }
+            modules[rel] = counts
+            if counts["positive"] == 0 and rel not in TEST_MODULES_WITHOUT_POSITIVE_TESTS:
+                errors.append(
+                    f"test module '{rel}' collected {counts['collected']} unittest test(s) "
+                    f"and none passed (empty load_tests, non-unittest tests, or all "
+                    f"skipped/expectedFailure); declare it in "
+                    f"TEST_MODULES_WITHOUT_POSITIVE_TESTS if intended"
+                )
+    ok = proc.returncode == 0 and final is not None and tests_positive > 0 and not errors
 
     return {
         "name": target["name"],
@@ -371,6 +506,11 @@ def _run_test_target(target: dict[str, Any], repo_root: Path) -> dict[str, Any]:
             "tests_run": tests_run,
             "tests_skipped": tests_skipped,
             "tests_executed": tests_executed,
+            "tests_expected_failures": tests_expected_failures,
+            "tests_unexpected_successes": tests_unexpected_successes,
+            "tests_positive": tests_positive,
+            "modules": modules,
+            "load_problems": (module_summary or {}).get("load_problems", []),
         },
         "errors": errors,
     }
@@ -381,16 +521,26 @@ def run_ci(
     *,
     mode: str = "all",
     allow_zero_tests: bool = False,
+    local_diagnostic: bool = False,
 ) -> dict[str, Any]:
-    """Execute requested CI checks and return structured report dictionary."""
+    """Execute requested CI checks and return structured report dictionary.
+
+    By default the manifest audit requires the audited paths to match the git
+    HEAD snapshot. ``local_diagnostic`` reports dirty/untracked paths as
+    warnings instead; such a report never claims snapshot verification.
+    """
     root = repo_root.resolve()
     checks: list[dict[str, Any]] = []
+    evidence_mode = "local-diagnostic" if local_diagnostic else "git-snapshot"
+
+    def manifests_audit(path: Path) -> dict[str, Any]:
+        return audit_manifests(path, require_git_snapshot=not local_diagnostic)
 
     if mode in {"all", "audit"}:
         for check_name, fn in (
             ("audit:workflow-and-security-policy", audit_ci_policy),
             ("audit:markdown-links", audit_markdown_links),
-            ("audit:manifests-scientific", audit_manifests),
+            ("audit:manifests-scientific", manifests_audit),
         ):
             t0 = time.monotonic()
             res = fn(root)
@@ -408,23 +558,27 @@ def run_ci(
 
     if mode in {"all", "tests"}:
         targets = discover_test_targets(root)
-        misnamed = sorted(p.name for p in root.glob("*_test.py") if p.is_file() and not p.name.startswith("test_"))
-        for base in (root / "tests", root / "experiments", root / "harness", root / "infrastructure", root / "engmath", root / "scripts"):
-            if not base.is_dir():
-                continue
-            for directory, subdirs, files in os.walk(base):
-                subdirs[:] = [d for d in subdirs if d not in EXCLUDED_DIRS]
-                misnamed.extend((Path(directory) / f).relative_to(root).as_posix()
-                                for f in files if f.endswith("_test.py") and not f.startswith("test_"))
-        if misnamed:
+        violations = find_test_convention_violations(root, targets)
+        if violations["misnamed"] or violations["undiscovered"]:
+            convention_errors = []
+            if violations["misnamed"]:
+                convention_errors.append(
+                    "Test-like modules must be named test_<identifier>.py: "
+                    + ", ".join(violations["misnamed"])
+                )
+            if violations["undiscovered"]:
+                convention_errors.append(
+                    "Test modules outside discovered test directories are never run: "
+                    + ", ".join(violations["undiscovered"])
+                )
             checks.append({"name": "unittest:filename-convention", "category": "test_guard",
                            "status": "FAIL", "duration_seconds": 0.0,
-                           "details": {"misnamed": sorted(misnamed)},
-                           "errors": ["Use test_*.py for discoverable unit tests"]})
+                           "details": violations,
+                           "errors": convention_errors})
         total_tests_run = 0
         for target in targets:
             check_res = _run_test_target(target, root)
-            total_tests_run += int(check_res["details"].get("tests_executed", 0))
+            total_tests_run += int(check_res["details"].get("tests_positive", 0))
             checks.append(check_res)
 
         if not targets or (total_tests_run == 0 and not allow_zero_tests):
@@ -451,6 +605,7 @@ def run_ci(
         "schema_version": REPORT_SCHEMA_VERSION,
         "provisional": True,
         "mode": mode,
+        "evidence_mode": evidence_mode,
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git_head_sha": _read_git_head_sha(root),
         "environment": {
@@ -476,6 +631,12 @@ def format_markdown_summary(report: dict[str, Any]) -> str:
         "",
         f"- **Overall Status**: `{report['overall_status']}`",
         f"- **Git HEAD SHA**: `{report.get('git_head_sha') or 'unknown'}`",
+        f"- **Evidence mode**: `{report.get('evidence_mode', 'unknown')}`"
+        + (
+            " (work tree bytes; not a git snapshot verification)"
+            if report.get("evidence_mode") == "local-diagnostic"
+            else ""
+        ),
         f"- **Python**: `{report['environment']['python_version']}` (CPU-only)",
         f"- **Report SHA-256**: `{report['report_sha256']}`",
         "",
@@ -532,12 +693,21 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Allow zero discovered unit tests without failing.",
     )
+    parser.add_argument(
+        "--local-diagnostic",
+        action="store_true",
+        help=(
+            "Audit work tree bytes and report dirty/untracked manifest paths as "
+            "warnings instead of failing; the report then makes no git snapshot claim."
+        ),
+    )
     args = parser.parse_args(argv)
 
     report = run_ci(
         args.repo_root,
         mode=args.mode,
         allow_zero_tests=args.allow_zero_tests,
+        local_diagnostic=args.local_diagnostic,
     )
 
     if args.report is not None:
