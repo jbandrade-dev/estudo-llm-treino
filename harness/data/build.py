@@ -25,6 +25,11 @@ def fill_manifest(template, base_dir):
         s["bytes"] = len(data)
         s["records"] = len(records)
         s["classes"] = dict(sorted(Counter(str(get_path(o, class_key)[1]) for _, o in records).items()))
+        kind = line_endings(data)["kind"]
+        if kind in ("lf", "crlf"):
+            s["line_ending"] = kind  # serialização efetiva do arquivo, observada nos bytes
+        else:
+            s.pop("line_ending", None)
         if line_endings(data)["crlf"]:
             s["sha256_lf_normalized"] = lf_normalized_sha256(data)
         else:

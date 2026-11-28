@@ -32,7 +32,7 @@ provenance(kind, origin, origin_revision, transform_version, collection_date, or
 justification), authorization(source, training_on_holdout=false, contains_personal_data=false), serialization(format,
 encoding, line_ending, bom=false), split_unit(record|group), id_key, text_key, class_key, splits[name, role, path,
 sha256, bytes, records, classes]`. Opcionais: `group_key`, `group_note`, `coverage.min_per_class`, `dedup`, `excluded`,
-`normalization(fit_split, fields, stats_path, stats_sha256)`, `provenance.seed/command`, `sha256_lf_normalized`.
+`normalization(fit_split, fields, stats_path, stats_sha256)`, `provenance.seed/command`, `splits[].sha256_lf_normalized` (só diagnóstico) e `splits[].line_ending` (serialização efetiva de cada arquivo, preenchida por `fill-manifest`; vale sobre `serialization.line_ending`, que é o padrão).
 
 - `split_unit=group` exige `group_key` e o mesmo grupo/documento em apenas um split (`E_LEAK_GROUP`).
 - `split_unit=record` exige `group_note` justificando a ausência de grupo (caso do gerador seed 3407, que usa templates

@@ -88,6 +88,7 @@
           "path": { "type": "string", "minLength": 1, "maxLength": 512 },
           "sha256": { "$ref": "#/$defs/sha256" },
           "sha256_lf_normalized": { "$ref": "#/$defs/sha256" },
+          "line_ending": { "enum": ["lf", "crlf"] },
           "bytes": { "$ref": "#/$defs/count" },
           "records": { "$ref": "#/$defs/count" },
           "classes": { "type": "object", "additionalProperties": { "$ref": "#/$defs/count" } }

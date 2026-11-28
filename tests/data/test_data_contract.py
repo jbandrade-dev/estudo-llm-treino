@@ -125,6 +125,15 @@ class IntegrityTests(Workdir):
         doc["splits"][0]["sha256"] = train["sha256_lf_normalized"]
         self.assertIn("E_HASH_MISMATCH", codes(self.audit_raw(doc)))
 
+    def test_per_file_effective_serialization_is_recorded(self):
+        self.write_rows("val", self.rows("val"), eol="\r\n")  # só um arquivo CRLF
+        report = self.seal()
+        self.assertEqual(report["status"], "OK", report["errors"])
+        doc = self.base_doc()
+        self.assertEqual([s["line_ending"] for s in doc["splits"]], ["lf", "crlf", "lf"])
+        self.assertIn("sha256_lf_normalized", doc["splits"][1])
+        self.assertNotIn("sha256_lf_normalized", doc["splits"][0])
+
     def test_mixed_line_endings_fail(self):
         p = self.dir / "val.jsonl"
         lines = p.read_bytes().split(b"\n")

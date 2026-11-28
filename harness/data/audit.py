@@ -83,8 +83,8 @@ def _read_split(base, s, doc, errors, warnings):
     le = observed["line_endings"]
     if le["kind"] == "mixed":
         errors.append(_err("E_LINE_ENDING_MIXED", where, "finais de linha mistos (lf=%d crlf=%d cr=%d)" % (le["lf"], le["crlf"], le["cr"])))
-    elif le["kind"] not in ("none", doc["serialization"]["line_ending"]):
-        errors.append(_err("E_LINE_ENDING_MISMATCH", where, "arquivo é %s, manifesto declara %s" % (le["kind"], doc["serialization"]["line_ending"])))
+    elif le["kind"] not in ("none", s.get("line_ending", doc["serialization"]["line_ending"])):
+        errors.append(_err("E_LINE_ENDING_MISMATCH", where, "arquivo é %s, manifesto declara %s" % (le["kind"], s.get("line_ending", doc["serialization"]["line_ending"]))))
     if le["crlf"] and "sha256_lf_normalized" in s:
         if lf_normalized_sha256(data) != s["sha256_lf_normalized"]:
             errors.append(_err("E_HASH_MISMATCH", where, "sha256_lf_normalized difere (equivalência semântica não confirmada)"))

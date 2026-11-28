@@ -60,6 +60,7 @@
         "calculate": 4,
         "reject": 4
       },
+      "line_ending": "lf",
       "name": "train",
       "path": "tests/data/fixtures/synthetic_v1/train.jsonl",
       "records": 12,
@@ -73,6 +74,7 @@
         "calculate": 2,
         "reject": 1
       },
+      "line_ending": "lf",
       "name": "val",
       "path": "tests/data/fixtures/synthetic_v1/val.jsonl",
       "records": 4,
@@ -86,6 +88,7 @@
         "calculate": 2,
         "reject": 1
       },
+      "line_ending": "lf",
       "name": "test",
       "path": "tests/data/fixtures/synthetic_v1/test.jsonl",
       "records": 4,
