@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:engmath:schema:experiment_spec:1",
+  "title": "ExperimentSpec v1 (provisório)",
+  "description": "Hipótese, revisões, baseline, orçamento e gates declarados antes da corrida.",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": { "^x-": {} },
+  "required": [
+    "schema_version", "id", "experiment", "phase", "hypothesis", "dataset_revision",
+    "model_revision", "config_hash", "baseline", "budget", "gates"
+  ],
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "[^\\u0000-\\u001f\\u007f-\\u009f\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u2800\\ufdd0-\\ufdef\\ufffe\\uffff]",
+      "allOf": [
+        { "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069\\ufdd0-\\ufdef\\ufffe\\uffff]*$" }
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "[^\\u0000-\\u001f\\u007f-\\u009f\\u0020\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\u2800\\ufdd0-\\ufdef\\ufffe\\uffff]",
+      "allOf": [
+        { "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u00ad\\u034f\\u0600-\\u0605\\u061c\\u06dd\\u070f\\u0890\\u0891\\u08e2\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\ufdd0-\\ufdef\\ufffe\\uffff]*$" }
+      ]
+    },
+    "limit": { "type": "number", "minimum": 0 },
+    "count": { "type": "integer", "minimum": 0 }
+  },
+  "properties": {
+    "schema_version": { "const": "experiment_spec/1" },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$" },
+    "experiment": { "enum": ["01", "02-mlp", "03-pinn", "04-optimization", "05-hybrid", "06-transformer"] },
+    "phase": { "enum": ["P0", "P1", "P2", "P3", "P4", "P5", "P6"] },
+    "legacy_checkpoint": { "enum": ["C0", "C1", "C2", "C3", "C4", "C5", "C6"] },
+    "hypothesis": { "$ref": "#/$defs/text" },
+    "dataset_revision": { "$ref": "#/$defs/name" },
+    "model_revision": { "$ref": "#/$defs/name" },
+    "config_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "description": { "$ref": "#/$defs/text" }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gpu_required", "max_steps", "max_tokens", "max_seconds", "max_retries", "max_cost"],
+      "properties": {
+        "gpu_required": { "type": "boolean" },
+        "max_steps": { "$ref": "#/$defs/count" },
+        "max_tokens": { "$ref": "#/$defs/count" },
+        "max_seconds": { "$ref": "#/$defs/limit" },
+        "max_retries": { "$ref": "#/$defs/count" },
+        "max_cost": { "$ref": "#/$defs/limit" }
+      }
+    },
+    "gates": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["metric", "comparator", "threshold", "source"],
+        "properties": {
+          "metric": { "$ref": "#/$defs/name" },
+          "comparator": { "enum": ["<=", "<", ">=", ">", "=="] },
+          "threshold": { "type": "number" },
+          "source": { "$ref": "#/$defs/text" }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["legacy_checkpoint"] },
+      "then": { "properties": { "experiment": { "const": "01" } } }
+    }
+  ]
+}

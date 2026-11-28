@@ -1,0 +1,41 @@
+{
+  "x-provisional": true,
+  "schema_version": "run_manifest/1",
+  "run_id": "fixture-bad-0004",
+  "issue": 3,
+  "commit": "ca6c960a3c8469acec80e4b5c95056f99aaa5041",
+  "run_state": "PLANNED",
+  "seed": 3407,
+  "environment": {
+    "python": "fixture",
+    "platform": "fixture"
+  },
+  "hardware": {
+    "device": "cpu"
+  },
+  "dataset": {
+    "revision": "fixture-dataset-r0",
+    "manifest_sha256": "cb4244c05424be72347c41888e6089771912c53edeaa3054208df4f0f24e5c44",
+    "holdout_used_for_training": false,
+    "files": [
+      {
+        "path": "harness/tests/fixtures/artifacts/train.jsonl",
+        "role": "train",
+        "sha256": "d488f85e084c14063f91927f477d0fd5fe556b83a40732ba238b79b72b760225"
+      }
+    ]
+  },
+  "config": {
+    "path": "harness/tests/fixtures/artifacts/config.json",
+    "sha256": "f49abe6c289fbc99bf5da16f157c61306fc6b622f43987779fc0a8064ff0c222"
+  },
+  "authorization": {
+    "source": "fixture: sem autorização real",
+    "gpu_authorized": false,
+    "max_steps": 30,
+    "max_tokens": 1000,
+    "max_seconds": 900,
+    "max_retries": 1,
+    "max_cost": 0
+  }
+}
