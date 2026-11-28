@@ -1,0 +1,31 @@
+{
+  "x-provisional": true,
+  "schema_version": "experiment_spec/1",
+  "id": "fixture-spec-0001",
+  "experiment": "02-mlp",
+  "phase": "P1",
+  "hypothesis": "fixture: hipótese ilustrativa, sem valor científico",
+  "dataset_revision": "fixture-dataset-r0",
+  "model_revision": "fixture-model-r0",
+  "config_hash": "f49abe6c289fbc99bf5da16f157c61306fc6b622f43987779fc0a8064ff0c222",
+  "baseline": {
+    "name": "fixture-baseline",
+    "description": "fixture: baseline analítico ilustrativo"
+  },
+  "budget": {
+    "gpu_required": false,
+    "max_steps": 30,
+    "max_tokens": 1000,
+    "max_seconds": 900,
+    "max_retries": 1,
+    "max_cost": 0
+  },
+  "gates": [
+    {
+      "metric": "metric_a",
+      "comparator": "<=",
+      "threshold": 1,
+      "source": "fixture: limiar ilustrativo, não é gate real"
+    }
+  ]
+}
