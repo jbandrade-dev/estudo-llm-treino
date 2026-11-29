@@ -21,6 +21,10 @@ fica `PROPOSTO` até aceite humano na revisão do PR que a introduz.
 - Encerramento: registrar evidência (captura ou export da regra, data, SHA) em
   alteração revisada posterior. Sem isso, a limitação continua vigente.
 
+- Evidência de encerramento de I1 (issue #34): em 2026-11-28T18:13:19Z, foi criado e verificado via API do GitHub o ruleset [28301934](https://github.com/jbandrade-dev/estudo-llm-treino/rules/28301934), `active`, aplicável exatamente a `refs/heads/main`, sem atores de bypass (`current_user_can_bypass: never`). Requer pull request e `ci/circleci: cpu-check`, com atualização obrigatória em relação à base (`strict_required_status_checks_policy: true`); bloqueia exclusão e atualização não fast-forward. A leitura de `/branches/main` confirmou `protected: true` e a leitura de `/rules/branches/main` confirmou as quatro regras efetivas. SHA da main na verificação: `1eff35ec49ab1fa6b93c030c939269662e90a79f` (inalterado pela configuração).
+- SHA-256 dos exports originais: ruleset `03c8a62c9ecfde874a5cb77163e0ad2c3da4eda0165b88f2115b73d2b7a9c106`; regras efetivas `aa7a34a7cc50fe11f78a68ce987fb3513b0e447b722720f91e603e1168abe6ce`. Evidência registrada no [comentário da #34](https://github.com/jbandrade-dev/estudo-llm-treino/issues/34#issuecomment-7243630061).
+- Limitações: não foi executada tentativa real de merge com CI vermelho; o contexto do status é obrigatório, sem vínculo a um ID de integração não confirmado. Aprovação nativa do GitHub não é exigida (uma única conta operacional); revisão independente, conferência do SHA final, aceite humano e merge humano continuam obrigatórios pelo protocolo. A antiga D-27-01 procedimental deixa de ser o único mecanismo de controle do CI, sem alterar gates científicos ou ADRs.
+
 ## D-27-02 — Auditoria de manifestos é diagnóstico provisório
 
 - Estado: ACEITO como provisório pelo dono em 2026-11-28 (chat do projeto; registrado após o merge do PR #31). Origem: PROPOSTO (issue #27).
