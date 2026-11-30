@@ -30,6 +30,8 @@ class PullRequest:
     draft: bool
     merged: bool
     linked_issues: Tuple[int, ...]  # somente vínculo explícito (Closes/Fixes/Refs/Issue #N no corpo)
+    head_sha: Optional[str] = None
+    merge_commit_sha: Optional[str] = None
 
 
 @dataclass

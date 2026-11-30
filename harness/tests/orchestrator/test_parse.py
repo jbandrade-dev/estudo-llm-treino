@@ -128,6 +128,15 @@ class OtherParsing(unittest.TestCase):
         self.assertEqual(parse.parse_dependencies(issue_body("Nenhuma")), ([], None))
         self.assertIsNotNone(parse.parse_dependencies(issue_body(None))[1])
 
+    def test_hidden_none_and_url_dependency_not_ready(self):
+        deps, problem = parse.parse_dependencies(
+            "## Dependencias\n<!-- Nenhuma -->\nhttps://github.com/jbandrade-dev/estudo-llm-treino/issues/3\n")
+        self.assertIsNotNone(problem)
+
+    def test_multiline_paths_not_truncated(self):
+        self.assertEqual(parse.parse_paths("## Escopo\nharness/a/\nharness/b/\n## ADRs\n"),
+                         (["harness/a/", "harness/b/"], None))
+
     def test_p8_paths(self):
         self.assertEqual(parse.parse_paths(issue_body())[0], ["harness/orchestrator/", "harness/tests/orchestrator/"])
         self.assertIsNotNone(parse.parse_paths(issue_body(paths=None))[1])

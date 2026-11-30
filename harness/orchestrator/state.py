@@ -71,6 +71,8 @@ def _chain(claims, flags):
         if ok and tgt.executor and cl.executor and tgt.executor != cl.executor:
             flags.append("renewal_executor_change:%s" % cl.claim_id)  # troca exige transferência explícita
             ok = False
+        if ok and tgt.generation == "v1" and (tgt.base_sha != cl.base_sha or tgt.branch != cl.branch):
+            ok = False
         if ok and tgt.claim_id in superseded:
             ok = False  # dois renewals do mesmo claim: ramificação ambígua
         if not ok:
@@ -96,14 +98,38 @@ def closed_status(n, ctx):
         return "open", ""
     if issue.state_reason == "not_planned":
         return "not_planned", ""
+    if issue.state != "closed" or issue.state_reason != "completed":
+        return "done_unverified", "issue não encerrada como completed"
+    claims, handoffs, reviews, flags, _w = _scan(issue, ctx)
+    terminals, superseded, _legacy = _chain(claims, flags)
+    if flags or len(terminals) > 1:
+        return "done_unverified", "evidência inválida ou conflitante"
+    latest = reviews[-1] if reviews else None
+    if latest is not None and latest.verdict != "PASS":
+        return "done_unverified", "REVIEW %s #%d" % (latest.verdict, latest.comment_id)
     if n in HISTORICAL_DONE or n in ctx.verified_done:
         return "done", "evidência explícita do coordenador/histórica"
-    claims, _h, reviews, flags, _w = _scan(issue, ctx)
+    if not latest or len(terminals) != 1:
+        return "done_unverified", "review/claim: MISSING"
+    terminal = terminals[0]
+    hs = [h for h in handoffs if h.claim_id == terminal.claim_id]
+    if not hs or len({h.raw_body for h in hs}) != 1:
+        return "done_unverified", "handoff ausente ou conflitante"
+    h = hs[-1]
+    order = {c.id: (c.created_at, c.id) for c in issue.comments}
     executors = {c.executor for c in claims if c.executor}
-    for r in reviews:
-        if r.verdict == "PASS" and not r.edited and r.reviewer and r.reviewer not in executors:
-            return "done", "REVIEW PASS #%d" % r.comment_id
-    return "done_unverified", "review: MISSING"
+    if (h.status != "PASS" or h.pr is None or not terminal.executor
+            or not latest.reviewer or latest.reviewer in executors
+            or latest.pr != h.pr or latest.head_sha != h.head_sha
+            or order[terminal.comment_id] >= order[h.comment_id]
+            or order[h.comment_id] >= order[latest.comment_id]):
+        return "done_unverified", "review não vinculada ao handoff final"
+    matches = [p for p in ctx.prs if p.number == h.pr and n in p.linked_issues
+               and p.state == "closed" and p.merged and p.head_sha == h.head_sha
+               and p.merge_commit_sha and parse.SHA40.fullmatch(p.merge_commit_sha)]
+    if len(matches) != 1:
+        return "done_unverified", "merge do head revisado não comprovado"
+    return "done", "REVIEW PASS #%d e PR #%d" % (latest.comment_id, h.pr)
 
 
 def resolve_dependencies(n, deps, ctx):

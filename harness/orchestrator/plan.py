@@ -168,6 +168,8 @@ def plan_resume(ctx, n, expected_head, executor=None, coordinator="coordenador",
     if t.executor and exe != t.executor:
         raise Refused(EXIT_BLOCKED, ["troca de executor exige transferência explícita pelo coordenador "
                                      "e verificação de parada"])
+    if t.generation == "v1" and ((base_sha and base_sha != t.base_sha) or (branch and branch != t.branch)):
+        raise Refused(EXIT_BLOCKED, ["renewal não pode alterar base ou branch do CLAIM v1"])
     base = base_sha or t.base_sha
     if not base:
         raise Refused(EXIT_USAGE, ["claim legado sem base_sha: informe a base original"])

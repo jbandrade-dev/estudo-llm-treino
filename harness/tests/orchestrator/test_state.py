@@ -3,7 +3,7 @@
 import unittest
 
 from orch_helpers import (BASE, COORD, EXEC, HEAD, HEAD2, NOW, base_scenario, claim_body, comment, ctx_for,
-                          done_issue, handoff_body, issue)
+                          done_issue, done_pr, handoff_body, issue, review_body)
 
 from harness.orchestrator import plan
 
@@ -58,6 +58,19 @@ class Dependencies(unittest.TestCase):
                                                 user="intruso")]
         self.assertEqual(row(scn, 7, gates={7})[0]["blocked_by"], ["3:done_unverified"])
 
+    def test_stale_review_and_unbound_merge_are_rejected(self):
+        scn = base_scenario(issue(7))
+        scn["issues"][1]["comments"].append(
+            comment(999, review_body(3, verdict="NEEDS_CHANGES", head=HEAD2),
+                    created="2026-11-28T15:40:00Z"))
+        self.assertEqual(row(scn, 7, gates={7})[0]["blocked_by"], ["3:done_unverified"])
+        scn = base_scenario(issue(7))
+        scn["prs"][0]["head_sha"] = HEAD2
+        self.assertFalse(row(scn, 7, gates={7})[0]["ready"])
+        scn = base_scenario(issue(7))
+        scn["issues"][1]["comments"] = [comment(900, review_body(3))]
+        self.assertFalse(row(scn, 7, gates={7})[0]["ready"])
+
     def test_d4_cycle_blocks_both(self):
         scn = base_scenario(issue(8, deps="#9", paths="a/8/"), issue(9, deps="#8", paths="a/9/"))
         for n in (8, 9):
@@ -75,7 +88,7 @@ class Dependencies(unittest.TestCase):
 
     def test_d5b_transitive_dependency_closed_but_unverified(self):
         scn = {"issues": [done_issue(2, reviewed=False), done_issue(3, deps="#5", reviewed=True),
-                          done_issue(5, deps="Nenhuma", reviewed=False), issue(7)]}
+                          done_issue(5, deps="Nenhuma", reviewed=False), issue(7)], "prs": [done_pr(3)]}
         r, _ = row(scn, 7, gates={7})
         self.assertEqual((r["ready"], r["blocked_by"]), (False, ["5:done_unverified"]))
 

@@ -194,6 +194,8 @@ def parse_claim(comment, endpoint_issue):
                      timestamp_utc=fields["timestamp_utc"], base_sha=fields["base_sha"], branch=fields["branch"],
                      paths=_paths(fields["paths"]), lease_until=lease, claim_id=fields["claim_id"],
                      renews=renews, expected_head_sha=ehs, **common)
+    if fields is not None and any(k in fields for k in ("schema", "renews", "expected_head_sha")):
+        raise ParseError("CLAIM estruturado incompleto: claim_id ausente")
     lid = "legacy:%d" % comment.id
     if fields is not None:  # geração 1: campos nomeados sem claim_id
         issue = endpoint_issue
@@ -293,13 +295,21 @@ def _section(body, title_pattern):
 
 
 def parse_dependencies(body):
-    """(deps, problem). Sem seção, ou seção sem #N e sem 'Nenhuma' explícito, é problema (fail-closed)."""
+    """Explicit references only; hidden comments and ambiguous URLs cannot release a gate."""
     sec = _section(body, r"Depend")
     if sec is None:
         return [], "seção Dependências ausente"
-    text = re.sub(r"https?://\S+", " ", "\n".join(sec))
+    text = re.sub(r"<!--.*?-->", "", "\n".join(sec), flags=re.S)
+    if "<!--" in text or "-->" in text:
+        return [], "comentário HTML incompleto"
+    if re.search(r"https?://github\.com/[^/\s]+/[^/\s]+/issues/\d+\b", text, re.I):
+        return [], "referência por URL ambígua: usar #N"
+    text = re.sub(r"https?://\S+", " ", text)
     deps = sorted({int(n) for n in re.findall(r"(?<![\w/])#(\d+)\b", text)})
-    if not deps and not re.search(r"(?i)\bnenhuma\b|\bnone\b", text):
+    none = any(re.fullmatch(r"(?:nenhuma|none)\.?", ln.strip(), re.I) for ln in text.splitlines())
+    if deps and none:
+        return [], "declarações de dependência contraditórias"
+    if not deps and not none:
         return [], "seção Dependências sem #N e sem declaração explícita de 'Nenhuma'"
     return deps, None
 
@@ -308,10 +318,22 @@ def parse_paths(body):
     sec = _section(body, r"Escopo")
     if sec is None:
         return [], "seção Escopo / paths exclusivos ausente"
+    paths, prose = [], False
     for line in sec:
-        if line.strip():
-            items = [p.strip().strip("`") for p in line.split(",") if p.strip()]
-            if items and all(("/" in p or "." in p) for p in items):
-                return items, None
-            return [], "primeira linha do escopo não é lista de paths"
-    return [], "seção de escopo vazia"
+        if not line.strip():
+            continue
+        line = re.sub(r"^[-*]\s+", "", line.strip())
+        items = [p.strip().strip(chr(96)) for p in line.split(",") if p.strip()]
+        is_list = bool(items) and all(
+            re.fullmatch(r"[A-Za-z0-9_./\\-]+", p) and ("/" in p or "." in p or "\\" in p)
+            for p in items
+        )
+        if is_list:
+            if prose:
+                return [], "paths após prosa de escopo: declaração ambígua"
+            paths.extend(items)
+        elif not paths or any("/" in x or "\\" in x for x in items):
+            return [], "escopo contém declaração de path ambígua"
+        else:
+            prose = True
+    return (paths, None) if paths else ([], "seção de escopo vazia")

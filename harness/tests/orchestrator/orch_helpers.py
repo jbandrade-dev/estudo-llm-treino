@@ -63,12 +63,23 @@ def handoff_body(n, claim_id, status="PASS", head=HEAD, pr="null", risk="baixo",
 
 
 def done_issue(n, reviewed=True, reason="completed", deps="Nenhuma"):
-    cs = [comment(900 + n, review_body(n))] if reviewed else []
+    claim, cid = claim_body(n, paths="x/%d/" % n)
+    cs = [
+        comment(700 + n, claim, created="2026-11-28T15:37:59Z"),
+        comment(800 + n, handoff_body(n, cid, pr="#%d" % (1000+n)), created="2026-11-28T15:38:00Z"),
+        comment(900 + n, review_body(n) + "pr: #%d\n" % (1000+n), created="2026-11-28T15:39:00Z"),
+    ] if reviewed else []
     return issue(n, state="closed", reason=reason, deps=deps, comments=cs, paths="x/%d/" % n)
 
 
+def done_pr(n):
+    return {"number": 1000+n, "state": "closed", "draft": False, "merged": True,
+            "linked_issues": [n], "head_sha": HEAD, "merge_commit_sha": "c"*40}
+
+
 def base_scenario(*extra, dep_reviewed=True):
-    return {"issues": [done_issue(2, reviewed=False), done_issue(3, reviewed=dep_reviewed, deps="#2 (H00)")] + list(extra)}
+    return {"issues": [done_issue(2, reviewed=False), done_issue(3, reviewed=dep_reviewed, deps="#2 (H00)")] + list(extra),
+            "prs": [done_pr(3)] if dep_reviewed else []}
 
 
 def ctx_for(scenario, now=NOW, gates=(), verified=(), on_read=None, authorized=(COORD,)):

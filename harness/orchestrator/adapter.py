@@ -23,7 +23,8 @@ def issue_from_dict(d):
 def pr_from_dict(d):
     return PullRequest(number=int(d["number"]), state=d["state"], draft=bool(d.get("draft", False)),
                        merged=bool(d.get("merged", False)),
-                       linked_issues=tuple(int(x) for x in d.get("linked_issues", ())))
+                       linked_issues=tuple(int(x) for x in d.get("linked_issues", ())),
+                       head_sha=d.get("head_sha"), merge_commit_sha=d.get("merge_commit_sha"))
 
 
 class FakeAdapter:
@@ -142,7 +143,9 @@ class GhRestAdapter:
             for d in self._paginate("pulls", {"state": "all"}):
                 out.append(PullRequest(number=int(d["number"]), state=d["state"], draft=bool(d.get("draft")),
                                        merged=bool(d.get("merged_at")),
-                                       linked_issues=tuple(sorted({int(n) for n in _LINK.findall(d.get("body") or "")}))))
+                                       linked_issues=tuple(sorted({int(n) for n in _LINK.findall(d.get("body") or "")})),
+                                       head_sha=(d.get("head") or {}).get("sha"),
+                                       merge_commit_sha=d.get("merge_commit_sha")))
             return Listing(issues=out)
         except AdapterError as exc:
             return Listing(complete=False, problems=[str(exc)])
