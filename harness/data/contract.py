@@ -1,8 +1,9 @@
 """Carga e validação do DatasetManifest v1: schema (subconjunto mínimo) mais regras procedurais."""
 
 import json
+import math
 import re
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from harness.schemas import minischema
 
@@ -13,6 +14,7 @@ SCHEMA_PATH = Path(__file__).resolve().parent / "dataset_manifest.v1.schema.json
 LICENSE_OK = {"verified", "not_applicable_synthetic"}
 HOLDOUT_ROLES = {"test", "holdout"}
 _WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
+_INVALID_WIN_CHARS = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
 
 
 def _err(code, path, message):
@@ -24,12 +26,19 @@ def load_schema():
         return json.load(fh)
 
 
+def _finite_float(token):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("número não finito: %s" % token)
+    return value
+
+
 def load_manifest(path):
     """Lê o manifesto rejeitando chaves duplicadas e NaN/Infinity. Retorna (doc, erros)."""
     try:
         text = Path(path).read_bytes().decode("utf-8")
-        doc = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
-    except (OSError, ValueError) as exc:
+        doc = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant, parse_float=_finite_float)
+    except (OSError, ValueError, RecursionError) as exc:
         return None, [_err("E_INVALID_JSON", "/", str(exc))]
     return doc, []
 
@@ -50,14 +59,22 @@ def discover_root(start):
 
 
 def safe_relative_path(value):
-    """True se value é caminho POSIX relativo, sem '..', '.', barra dupla, '\\' ou nome reservado do Windows."""
+    """True se value é caminho POSIX relativo seguro, sem '..', '.', drive, ADS ou chars inválidos do Windows."""
     if not isinstance(value, str) or not value or "\\" in value or "\x00" in value:
         return False
     p = PurePosixPath(value)
-    if p.is_absolute() or str(p) != value:
+    if p.is_absolute() or str(p) != value or not p.parts:
         return False
-    return all(part not in ("", ".", "..") and not _WINDOWS_RESERVED.match(part) and not part.endswith((".", " "))
-               for part in p.parts)
+    wp = PureWindowsPath(value)
+    if wp.drive or wp.root or wp.is_absolute():
+        return False
+    return all(
+        part not in ("", ".", "..")
+        and not _WINDOWS_RESERVED.match(part)
+        and not _INVALID_WIN_CHARS.search(part)
+        and not part.endswith((".", " "))
+        for part in p.parts
+    )
 
 
 def validate_manifest(doc):

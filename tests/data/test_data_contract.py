@@ -182,6 +182,17 @@ class LeakageTests(Workdir):
         self.assertIn("E_LEAK_NORMALIZED", found)
         self.assertNotIn("E_LEAK_EXACT", found)
 
+    def test_exact_overlap_does_not_hide_other_normalized_overlap(self):
+        train, test = self.rows("train"), self.rows("test")
+        train[0]["prompt"] = test[0]["prompt"] = "exact sample apple"
+        train[1]["prompt"] = "distinct formula 123"
+        test[1]["prompt"] = "DISTINCT FORMULA 456"
+        self.write_rows("train", train)
+        self.write_rows("test", test)
+        report = self.seal()
+        self.assertIn("E_LEAK_EXACT", codes(report))
+        self.assertIn("E_LEAK_NORMALIZED", codes(report))
+
     def test_group_leak(self):
         self.assertIn("E_LEAK_GROUP", self.leaked(lambda test, train: test[0].update(group=train[0]["group"])))
 
@@ -261,7 +272,8 @@ class LicenseAndManifestTests(Workdir):
         self.assertIn("E_GROUP_MISSING", self.bad(m))
 
     def test_unsafe_paths_rejected(self):
-        for value in ("../x.jsonl", "/etc/passwd", "a//b.jsonl", "a\\b.jsonl", "nul.jsonl", "./x.jsonl"):
+        for value in ("../x.jsonl", "/etc/passwd", "a//b.jsonl", "a\\b.jsonl", "nul.jsonl", "./x.jsonl",
+                      "C:/outside.jsonl", "C:outside.jsonl", "file.jsonl:stream", "."):
             self.assertFalse(contract.safe_relative_path(value), value)
             self.assertIn("E_PATH", self.bad(lambda t, v=value: t["splits"][0].update(path=v)))
         self.assertTrue(contract.safe_relative_path("sub/dir/train.jsonl"))
@@ -307,6 +319,24 @@ class NormalizationTests(Workdir):
         t["normalization"]["stats_sha256"] = hashing.sha256_bytes(raw)
         self.assertIn("E_NORMALIZATION", codes(self.audit_raw(t)))
 
+    def test_resealed_forged_stats_fail_recomputation(self):
+        original = self.base_doc()
+        for field, value in (("mean", 999999999), ("std", 0), ("min", -1), ("max", 999999999)):
+            with self.subTest(field=field):
+                t = copy.deepcopy(original)
+                p = self.dir / "train_stats.json"
+                stats = json.loads(p.read_bytes())
+                stats["fields"]["width_mm"][field] = value
+                raw = json.dumps(stats).encode("utf-8")
+                p.write_bytes(raw)
+                t["normalization"]["stats_sha256"] = hashing.sha256_bytes(raw)
+                report = self.audit_raw(t)
+                self.assertIn("E_NORMALIZATION", codes(report))
+                self.assertNotIn("E_HASH_MISMATCH", codes(report))
+                # Restore the pristine synthetic fixture for the next mutation.
+                shutil.copy(FIX / "train_stats.json", p)
+                self.write_manifest(original)
+
     def test_tampered_stats_fail_hash(self):
         p = self.dir / "train_stats.json"
         p.write_bytes(p.read_bytes().replace(b'"n": 12', b'"n": 13'))
@@ -322,6 +352,8 @@ class AccessAndBridgeTests(Workdir):
         kw = {"base_dir": self.dir}
         with self.assertRaises(access.HoldoutAccessError):
             access.open_split(manifest, "test", purpose="train", **kw)
+        with self.assertRaises(access.HoldoutAccessError):
+            access.open_split(manifest, "test", purpose="validate", **kw)
         with self.assertRaises(access.DataContractError):
             access.open_split(manifest, "val", purpose="train", **kw)
         with self.assertRaises(access.DataContractError):

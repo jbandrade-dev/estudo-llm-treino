@@ -6,12 +6,14 @@ Resultado OK não prova ausência de quase-duplicatas: a busca é probabilístic
 """
 
 import hashlib
+import os
 import random
 import re
+import stat
 import unicodedata
 from collections import Counter, defaultdict
 from itertools import combinations
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from . import contract
 from .hashing import get_path, lf_normalized_sha256, line_endings, parse_jsonl, sha256_bytes
@@ -63,17 +65,54 @@ def _err(code, where, message):
     return {"code": code, "where": where, "message": message}
 
 
+_INVALID_WIN_CHARS = frozenset('<>:"|?*')
+
+
+def _read_safe_bytes(base, rel_path, where, errors, missing_label):
+    if not isinstance(rel_path, str) or not rel_path or rel_path.startswith(("/", "\\")):
+        errors.append(_err("E_PATH", where, "caminho relativo inválido: %r" % (rel_path,)))
+        return None
+    win = PureWindowsPath(rel_path)
+    if ":" in rel_path or win.drive or win.root or any(c in _INVALID_WIN_CHARS or ord(c) < 32 for c in rel_path):
+        errors.append(_err("E_PATH", where, "caminho relativo contém caracteres ou prefixo inválido: %s" % rel_path))
+        return None
+    parts = rel_path.replace("\\", "/").split("/")
+    if any(p in ("", ".", "..") or p.endswith((" ", ".")) for p in parts):
+        errors.append(_err("E_PATH", where, "caminho relativo contém segmento ou alias inválido: %s" % rel_path))
+        return None
+    base_path = Path(base)
+    cur = base_path
+    try:
+        for part in parts:
+            cur = cur / part
+            if cur.is_symlink() or (hasattr(cur, "is_junction") and cur.is_junction()):
+                errors.append(_err("E_PATH", where, "caminho contém link simbólico: %s" % rel_path))
+                return None
+        base_resolved = base_path.resolve(strict=True)
+        resolved = cur.resolve(strict=True)
+        st = cur.lstat()
+        if not stat.S_ISREG(st.st_mode):
+            errors.append(_err("E_PATH", where, "caminho não é arquivo regular: %s" % rel_path))
+            return None
+        if base_resolved not in resolved.parents or resolved.relative_to(base_resolved).parts != tuple(parts):
+            errors.append(_err("E_PATH", where, "caminho escapa ou usa alias fora da base: %s" % rel_path))
+            return None
+        with resolved.open("rb") as fh:
+            fst = os.fstat(fh.fileno())
+            if not stat.S_ISREG(fst.st_mode) or (st.st_ino and fst.st_ino and (fst.st_dev, fst.st_ino) != (st.st_dev, st.st_ino)):
+                errors.append(_err("E_PATH", where, "arquivo alterado durante validação: %s" % rel_path))
+                return None
+            return fh.read()
+    except OSError as exc:
+        errors.append(_err("E_MISSING_FILE", where, "%s: %s" % (missing_label, exc.strerror or exc)))
+        return None
+
+
 def _read_split(base, s, doc, errors, warnings):
     """Lê um split dos bytes brutos e compara com o manifesto. Retorna dict com registros ou None."""
-    path = Path(base) / s["path"]
     where = s["name"]
-    try:
-        if path.is_symlink():
-            errors.append(_err("E_PATH", where, "split é link simbólico"))
-            return None
-        data = path.read_bytes()
-    except OSError as exc:
-        errors.append(_err("E_MISSING_FILE", where, "não foi possível ler %s: %s" % (s["path"], exc.strerror or exc)))
+    data = _read_safe_bytes(base, s["path"], where, errors, "não foi possível ler %s" % (s["path"],))
+    if data is None:
         return None
     observed = {"sha256": sha256_bytes(data), "bytes": len(data), "line_endings": line_endings(data)}
     if observed["sha256"] != s["sha256"]:
@@ -100,11 +139,11 @@ def _read_split(base, s, doc, errors, warnings):
     return {"records": records, "observed": observed}
 
 
-def _field(records, key, where, errors, kind):
+def _field(records, key, where, errors, kind, allowed_types=(str, int)):
     values = []
     for number, obj in records:
         found, value = get_path(obj, key)
-        if not found or not isinstance(value, (str, int)) or isinstance(value, bool) or value == "":
+        if not found or not isinstance(value, allowed_types) or isinstance(value, bool) or value == "":
             errors.append(_err("E_FIELD_MISSING", where, "linha %d sem %s '%s' válido" % (number, kind, key)))
             values.append(None)
         else:
@@ -114,7 +153,7 @@ def _field(records, key, where, errors, kind):
 
 def _near_duplicates(by_split, threshold):
     """Pares entre splits diferentes com Jaccard de shingles >= threshold (MinHash-LSH, depois verificação exata)."""
-    sigs, sets = {}, {}
+    sets = {}
     buckets = defaultdict(list)
     for name, items in by_split.items():
         for idx, text in enumerate(items):
@@ -130,15 +169,18 @@ def _near_duplicates(by_split, threshold):
         if len(members) < 2:
             continue
         for x, y in combinations(members, 2):
-            if x[0] == y[0] or (x, y) in checked:
+            if x[0] == y[0]:
                 continue
-            checked.add((x, y))
-            if len(checked) > MAX_NEAR_PAIRS:
+            pair_key = (x, y) if x < y else (y, x)
+            if pair_key in checked:
+                continue
+            if len(checked) >= MAX_NEAR_PAIRS:
                 complete = False
                 break
+            checked.add(pair_key)
             j = jaccard(sets[x], sets[y])
             if j >= threshold:
-                pairs[(x, y)] = j
+                pairs[pair_key] = j
         if not complete:
             break
     return pairs, len(checked), complete
@@ -168,8 +210,8 @@ def audit(manifest_path, base_dir=None):
             continue
         recs = got["records"]
         ids = _field(recs, id_key, s["name"], errors, "id")
-        texts = _field(recs, text_key, s["name"], errors, "texto")
-        classes = _field(recs, class_key, s["name"], errors, "classe")
+        texts = _field(recs, text_key, s["name"], errors, "texto", allowed_types=(str,))
+        classes = _field(recs, class_key, s["name"], errors, "classe", allowed_types=(str,))
         groups = _field(recs, group_key, s["name"], errors, "grupo") if group_key else [None] * len(recs)
         counted = dict(sorted(Counter(c for c in classes if c is not None).items()))
         if None not in classes and counted != dict(sorted(s["classes"].items())):
@@ -191,10 +233,15 @@ def audit(manifest_path, base_dir=None):
             if common:
                 leak[key] += len(common)
                 errors.append(_err(code, pair, "%d valor(es) em comum entre splits" % len(common)))
-        na = {normalize_text(t) for t in da["texts"] if t is not None}
-        nb = {normalize_text(t) for t in db["texts"] if t is not None}
-        exact_common = {v for v in da["texts"] if v is not None} & {v for v in db["texts"] if v is not None}
-        extra = (na & nb) if not exact_common else set()
+        na = defaultdict(set)
+        for t in da["texts"]:
+            if t is not None:
+                na[normalize_text(t)].add(t)
+        nb = defaultdict(set)
+        for t in db["texts"]:
+            if t is not None:
+                nb[normalize_text(t)].add(t)
+        extra = {k for k in na.keys() & nb.keys() if len(na[k] | nb[k]) > 1}
         if extra:
             leak["normalized_text"] += len(extra)
             errors.append(_err("E_LEAK_NORMALIZED", pair, "%d texto(s) iguais após normalização (caixa, dígitos, espaços)" % len(extra)))
@@ -203,7 +250,7 @@ def audit(manifest_path, base_dir=None):
             if common:
                 leak["group"] += len(common)
                 errors.append(_err("E_LEAK_GROUP", pair, "%d grupo(s)/documento(s) em mais de um split" % len(common)))
-    threshold = doc.get("dedup", {}).get("near_threshold", DEFAULT_NEAR_THRESHOLD)
+    threshold = (doc.get("dedup") or {}).get("near_threshold", DEFAULT_NEAR_THRESHOLD)
     pairs, checked, complete = _near_duplicates({n: g["texts"] for n, g in data.items()}, threshold)
     leak["near_duplicate_pairs"] = len(pairs)
     counts = Counter("%s|%s" % tuple(sorted((x[0], y[0]))) for x, y in pairs)
@@ -214,29 +261,51 @@ def audit(manifest_path, base_dir=None):
     report["near_duplicate_search"] = {"method": "minhash-lsh/word-3-shingle", "threshold": threshold, "pairs_verified": checked,
                                        "complete": complete, "probabilistic": True}
     report["limitations"].append("Ausência de duplicata exata, ou de pares acima do limiar, não prova ausência de quase-duplicatas; a busca é probabilística e depende do limiar.")
-    for cls, minimum in doc.get("coverage", {}).get("min_per_class", {}).items():
+    for cls, minimum in ((doc.get("coverage") or {}).get("min_per_class") or {}).items():
         for name, got in data.items():
             if got["classes"].get(cls, 0) < minimum:
                 errors.append(_err("E_COVERAGE", name, "classe %s tem %d (< mínimo %d)" % (cls, got["classes"].get(cls, 0), minimum)))
     norm = doc.get("normalization")
     if norm is not None:
-        train = [s for s in doc["splits"] if s["name"] == norm["fit_split"]][0]
-        try:
-            raw = (base / norm["stats_path"]).read_bytes()
-        except OSError as exc:
-            errors.append(_err("E_MISSING_FILE", "normalization", "stats ilegível: %s" % (exc.strerror or exc)))
+        train = next((s for s in doc["splits"] if s["name"] == norm["fit_split"]), None)
+        if train is None or train.get("role") != "train":
+            errors.append(_err("E_NORMALIZATION", "normalization", "fit_split declarado não é um split de treino válido"))
         else:
-            if sha256_bytes(raw) != norm["stats_sha256"]:
-                errors.append(_err("E_HASH_MISMATCH", "normalization", "stats_sha256 difere dos bytes de stats_path"))
-            else:
-                from .normalize import loads_stats
-                try:
-                    stats = loads_stats(raw)
-                except ValueError as exc:
-                    errors.append(_err("E_NORMALIZATION", "normalization", str(exc)))
+            raw = _read_safe_bytes(base, norm["stats_path"], "normalization", errors, "stats ilegível")
+            if raw is not None:
+                if sha256_bytes(raw) != norm["stats_sha256"]:
+                    errors.append(_err("E_HASH_MISMATCH", "normalization", "stats_sha256 difere dos bytes de stats_path"))
                 else:
-                    if stats["fitted_on"] != "train" or stats["source_sha256"] != train["sha256"] or stats["fields"].keys() != set(norm["fields"]):
-                        errors.append(_err("E_NORMALIZATION", "normalization", "stats não foram ajustados só no split de treino declarado"))
+                    from .normalize import fit_train_stats, loads_stats
+                    try:
+                        stats = loads_stats(raw)
+                    except ValueError as exc:
+                        errors.append(_err("E_NORMALIZATION", "normalization", str(exc)))
+                    else:
+                        train_data = data.get(train["name"])
+                        train_sha = train_data["observed"]["sha256"] if train_data is not None else None
+                        if (
+                            stats["fitted_on"] != "train"
+                            or train_sha is None
+                            or train_sha != train["sha256"]
+                            or stats["source_sha256"] != train_sha
+                            or stats["fields"].keys() != set(norm["fields"])
+                        ):
+                            errors.append(_err("E_NORMALIZATION", "normalization", "stats não foram ajustados só no split de treino declarado"))
+                        else:
+                            # Recompute from the already parsed, hash-checked train bytes.
+                            # A resealed stats file is not evidence of its provenance.
+                            try:
+                                expected = fit_train_stats(
+                                    [obj for _, obj in train_data["records"]],
+                                    norm["fields"], role="train", source_sha256=train_sha,
+                                )
+                            except ValueError as exc:
+                                errors.append(_err("E_NORMALIZATION", "normalization", str(exc)))
+                            else:
+                                if stats != expected:
+                                    errors.append(_err("E_NORMALIZATION", "normalization",
+                                                       "stats divergem do cálculo no treino declarado"))
     if any(s["role"] in contract.HOLDOUT_ROLES for s in doc["splits"]):
         report["limitations"].append("Selagem do holdout é por convenção (acesso via harness.data.access); não há controle de acesso do sistema de arquivos.")
     report["status"] = STATUS_FAIL if errors else STATUS_OK
