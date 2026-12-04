@@ -7,6 +7,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from . import contract
 from .hashing import get_path, lf_normalized_sha256, line_endings, parse_jsonl, sha256_bytes
 
 COMPUTED = ("sha256", "sha256_lf_normalized", "bytes", "records", "classes")
@@ -15,16 +16,30 @@ COMPUTED = ("sha256", "sha256_lf_normalized", "bytes", "records", "classes")
 def fill_manifest(template, base_dir):
     """template: dict com splits [{name, role, path}]. Retorna novo dict com os campos calculados dos bytes (path relativo a base_dir)."""
     out = json.loads(json.dumps(template))
+    if not isinstance(out, dict) or not isinstance(out.get("splits"), list) or not isinstance(out.get("class_key"), str):
+        raise ValueError("modelo inválido: esperado objeto com class_key e splits")
     class_key = out["class_key"]
+    root = Path(base_dir).resolve()
     for s in out["splits"]:
-        data = (Path(base_dir) / s["path"]).read_bytes()
+        if not isinstance(s, dict) or not contract.safe_relative_path(s.get("path")):
+            raise ValueError("caminho de split inválido ou fora da raiz: %r" % (s.get("path") if isinstance(s, dict) else s,))
+        target = (root / s["path"]).resolve()
+        if root != target and root not in target.parents:
+            raise ValueError("caminho de split escapa da raiz: %s" % s["path"])
+        data = target.read_bytes()
         records, problems = parse_jsonl(data)
         if problems:
             raise ValueError("%s: %s" % (s["path"], problems[0][1]))
+        classes_seen = []
+        for _, o in records:
+            found, value = get_path(o, class_key)
+            if not found or not isinstance(value, (str, int)) or isinstance(value, bool) or value == "":
+                raise ValueError("%s: registro sem %s válido" % (s["path"], class_key))
+            classes_seen.append(str(value))
         s["sha256"] = sha256_bytes(data)
         s["bytes"] = len(data)
         s["records"] = len(records)
-        s["classes"] = dict(sorted(Counter(str(get_path(o, class_key)[1]) for _, o in records).items()))
+        s["classes"] = dict(sorted(Counter(classes_seen).items()))
         kind = line_endings(data)["kind"]
         if kind in ("lf", "crlf"):
             s["line_ending"] = kind  # serialização efetiva do arquivo, observada nos bytes
@@ -39,4 +54,4 @@ def fill_manifest(template, base_dir):
 
 def dumps_manifest(doc):
     """Serialização portátil: UTF-8, LF, chaves ordenadas, indentação 2, quebra final."""
-    return (json.dumps(doc, sort_keys=True, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    return (json.dumps(doc, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")

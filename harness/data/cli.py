@@ -51,7 +51,7 @@ def main(argv=None, out=None):
             return EXIT_FAIL
         try:
             filled = build.fill_manifest(doc, args.base_dir or contract.discover_root(args.template))
-        except (OSError, ValueError, KeyError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             out.write("FAIL %s\n" % exc)
             return EXIT_FAIL
         errs = contract.validate_manifest(filled)

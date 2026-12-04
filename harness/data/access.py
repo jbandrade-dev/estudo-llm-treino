@@ -131,11 +131,14 @@ def open_split(manifest_path, name, *, purpose, base_dir=None):
         raise HoldoutAccessError(
             "split %s (%s) não pode ser usado para %s; use purpose='evaluate'" % (name, split["role"], action)
         )
-    if purpose == "train" and split["role"] != "train":
-        raise DataContractError("purpose=train exige split com role=train")
+    allowed = {"train": ("train",), "validate": ("validation",), "evaluate": ("validation", "test", "holdout")}[purpose]
+    if split["role"] not in allowed:
+        raise DataContractError("purpose=%s exige split com role em %s (split %s é %s)" % (purpose, allowed, name, split["role"]))
     rel_parts = _validate_relative_path(split["path"])
     root = Path(base_dir) if base_dir else contract.discover_root(manifest_path)
     data = _read_verified_split_bytes(root, rel_parts, name)
+    if len(data) != split["bytes"]:
+        raise DataContractError("tamanho em bytes difere do manifesto: %s" % name)
     if sha256_bytes(data) != split["sha256"]:
         raise DataContractError("sha256 dos bytes brutos difere do manifesto: %s" % name)
     records, problems = parse_jsonl(data)

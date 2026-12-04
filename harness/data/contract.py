@@ -3,17 +3,18 @@
 import json
 import math
 import re
+import unicodedata
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from harness.schemas import minischema
 
-from .hashing import _no_constant, _no_duplicates
+from .hashing import _no_constant, _no_duplicates, has_surrogate
 
 SCHEMA_VERSION = "dataset_manifest/1"
 SCHEMA_PATH = Path(__file__).resolve().parent / "dataset_manifest.v1.schema.json"
 LICENSE_OK = {"verified", "not_applicable_synthetic"}
 HOLDOUT_ROLES = {"test", "holdout"}
-_WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
+_WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|conin\$|conout\$|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
 _INVALID_WIN_CHARS = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
 
 
@@ -40,7 +41,22 @@ def load_manifest(path):
         doc = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constant, parse_float=_finite_float)
     except (OSError, ValueError, RecursionError) as exc:
         return None, [_err("E_INVALID_JSON", "/", str(exc))]
+    if has_surrogate(doc):
+        return None, [_err("E_INVALID_JSON", "/", "surrogate Unicode isolado no manifesto")]
     return doc, []
+
+
+def _non_finite_or_blank(node, path, errors):
+    """Procura float não finito em qualquer ponto (inclui extensões x-*)."""
+    stack = [(node, path)]
+    while stack:
+        cur, where = stack.pop()
+        if isinstance(cur, float) and not math.isfinite(cur):
+            errors.append(_err("E_SCHEMA", where, "número não finito"))
+        elif isinstance(cur, dict):
+            stack.extend((v, "%s/%s" % (where, k)) for k, v in cur.items())
+        elif isinstance(cur, list):
+            stack.extend((v, "%s/%d" % (where, i)) for i, v in enumerate(cur))
 
 
 def discover_root(start):
@@ -81,8 +97,16 @@ def validate_manifest(doc):
     """Lista de erros do manifesto (schema + regras cruzadas). Não lê arquivos de dados."""
     if not isinstance(doc, dict):
         return [_err("E_SCHEMA", "/", "manifesto não é objeto")]
-    errors = [_err("E_SCHEMA", v.path or "/", "%s: %s" % (v.keyword, v.message))
-              for v in minischema.validate(doc, load_schema())]
+    errors = []
+    _non_finite_or_blank(doc, "", errors)
+    errors += [_err("E_SCHEMA", v.path or "/", "%s: %s" % (v.keyword, v.message))
+               for v in minischema.validate(doc, load_schema())]
+    if errors:
+        return errors
+    for section in ("provenance", "license", "authorization"):
+        for key, value in doc[section].items():
+            if isinstance(value, str) and not value.strip():
+                errors.append(_err("E_SCHEMA", "/%s/%s" % (section, key), "texto em branco"))
     if errors:
         return errors
     prov, lic = doc["provenance"], doc["license"]
@@ -100,9 +124,12 @@ def validate_manifest(doc):
     names = [s["name"] for s in splits]
     if len(names) != len(set(names)):
         errors.append(_err("E_SPLITS", "/splits", "nomes de split repetidos"))
-    paths = [s["path"] for s in splits]
+    paths = [unicodedata.normalize("NFC", s["path"]).casefold() for s in splits]
     if len(paths) != len(set(paths)):
-        errors.append(_err("E_SPLITS", "/splits", "caminhos de split repetidos"))
+        errors.append(_err("E_SPLITS", "/splits", "caminhos de split repetidos (comparados sem distinguir caixa)"))
+    hashes = [s["sha256"] for s in splits]
+    if len(hashes) != len(set(hashes)):
+        errors.append(_err("E_SPLITS", "/splits", "mesmo sha256 em mais de um split (mesmos bytes sob papéis diferentes)"))
     if not any(s["role"] == "train" for s in splits):
         errors.append(_err("E_SPLITS", "/splits", "falta split com role=train"))
     if not any(s["role"] in HOLDOUT_ROLES for s in splits):

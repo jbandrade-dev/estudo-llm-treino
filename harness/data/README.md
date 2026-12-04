@@ -17,7 +17,7 @@ nem promoção de modelo. Base: `1eff35ec`.
 4. **Proveniência explícita.** `provenance.origin_verified=false` gera aviso `W_ORIGIN_UNVERIFIED`: os hashes provam os
    bytes descritos, não a origem.
 5. **Holdout nunca treina.** `authorization.training_on_holdout` só aceita `false`; `access.open_split(...,
-   purpose="train")` em split `test`/`holdout` levanta `HoldoutAccessError`. É convenção de código: não há controle de
+   purpose="train")` em split `test`/`holdout` levanta `HoldoutAccessError`. Finalidade x papel: `train`→train, `validate`→validation, `evaluate`→validation/test/holdout; qualquer outra combinação falha. `open_split` confere bytes e SHA-256 antes de ler. É convenção de código: não há controle de
    acesso do sistema de arquivos.
 6. **Ausência de achado não é prova.** Duplicata exata ausente não prova ausência de quase-duplicatas. A busca é
    MinHash-LSH sobre shingles de 3 palavras, com limiar (`dedup.near_threshold`, padrão 0,8); se for interrompida por

@@ -41,6 +41,36 @@ def _unique_keys_dict(pairs):
     return obj
 
 
+_MISSING = object()
+
+
+def _row_value(row, dotted):
+    """Valor de `a.b.c` em row (chave achatada exata tem precedência); _MISSING se ausente."""
+    if dotted in row:
+        return row[dotted]
+    cur = row
+    for part in dotted.split("."):
+        if not isinstance(cur, Mapping) or part not in cur:
+            return _MISSING
+        cur = cur[part]
+    return cur
+
+
+def _with_value(row, dotted, value):
+    """Cópia de row com `dotted` substituído, copiando só os dicionários do caminho."""
+    out = dict(row)
+    if dotted in row:
+        out[dotted] = value
+        return out
+    parts = dotted.split(".")
+    node = out
+    for part in parts[:-1]:
+        node[part] = dict(node[part])
+        node = node[part]
+    node[parts[-1]] = value
+    return out
+
+
 def _validate_field_stats(field_name, st, *, require_bounds):
     if not isinstance(field_name, str) or not isinstance(st, Mapping):
         raise NormalizationError("stats com formato inesperado")
@@ -76,7 +106,7 @@ def fit_train_stats(rows, fields, *, role, source_sha256):
     for f in fields:
         if not isinstance(f, str):
             raise NormalizationError("nome de campo inválido: %r" % (f,))
-        values = [_to_finite_float(r.get(f), "campo %r" % (f,)) for r in rows]
+        values = [_to_finite_float(None if (v := _row_value(r, f)) is _MISSING else v, "campo %r" % (f,)) for r in rows]
         try:
             mean = statistics.fmean(values)
             std = statistics.pstdev(values)
@@ -155,14 +185,15 @@ def apply_stats(row, stats):
     out = dict(row)
     for f, st in fields.items():
         mean, std = _validate_field_stats(f, st, require_bounds=False)
-        if f not in row:
+        raw = _row_value(row, f)
+        if raw is _MISSING:
             raise NormalizationError("campo %r ausente na linha" % (f,))
-        v = _to_finite_float(row[f], "campo %r" % (f,))
+        v = _to_finite_float(raw, "campo %r" % (f,))
         if std == 0:
-            out[f] = 0.0
+            scaled = 0.0
         else:
             scaled = (v - mean) / std
             if not math.isfinite(scaled):
                 raise NormalizationError("campo %r produziu valor normalizado não finito" % (f,))
-            out[f] = scaled
+        out = _with_value(out, f, scaled)
     return out

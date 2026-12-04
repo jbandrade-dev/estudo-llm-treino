@@ -55,6 +55,22 @@ def _no_constant(name):
     raise ValueError("constante não permitida: %s" % name)
 
 
+def has_surrogate(obj):
+    """True se alguma chave ou string em obj tem surrogate isolado (ex.: '\\ud800'), que não é UTF-8 válido."""
+    stack = [obj]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, str):
+            if any("\ud800" <= ch <= "\udfff" for ch in cur):
+                return True
+        elif isinstance(cur, dict):
+            stack.extend(cur.keys())
+            stack.extend(cur.values())
+        elif isinstance(cur, list):
+            stack.extend(cur)
+    return False
+
+
 def finite_float(token):
     """parse_float estrito: número JSON que estoura o double (ex.: 1e999) é erro, nunca inf em silêncio."""
     value = float(token)
@@ -96,6 +112,9 @@ def parse_jsonl(data):
             continue
         if not isinstance(obj, dict):
             problems.append(("E_INVALID_JSON", "linha %d: registro não é objeto" % number))
+            continue
+        if has_surrogate(obj):
+            problems.append(("E_INVALID_JSON", "linha %d: surrogate Unicode isolado" % number))
             continue
         records.append((number, obj))
     return records, problems

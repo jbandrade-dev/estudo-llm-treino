@@ -301,6 +301,106 @@ class LicenseAndManifestTests(Workdir):
         self.assertIn("E_SPLITS", self.bad(lambda t: t["splits"][2].update(role="validation")))
 
 
+class ReviewR2Tests(Workdir):
+    """Regressões da revisão REV05-R2 (probes B1, A1-A4, M1-M5)."""
+
+    def bad(self, mutate):
+        t = self.base_doc()
+        mutate(t)
+        return codes(self.audit_raw(t))
+
+    def test_b1_same_sha256_or_case_alias_across_splits_is_rejected(self):
+        def same_hash(t):
+            t["splits"][2]["sha256"] = t["splits"][0]["sha256"]
+        self.assertIn("E_SPLITS", self.bad(same_hash))
+        def alias(t):
+            t["splits"][2]["path"] = t["splits"][0]["path"].upper()
+        self.assertIn("E_SPLITS", self.bad(alias))
+        with self.assertRaises(access.DataContractError):
+            self.write_manifest({**self.base_doc(), "splits": [dict(s, sha256=self.base_doc()["splits"][0]["sha256"]) for s in self.base_doc()["splits"]]})
+            access.open_split(self.dir / "manifest.json", "test", purpose="evaluate", base_dir=self.dir)
+
+    def test_a1_blank_license_fields_are_rejected(self):
+        def m(t):
+            t["provenance"]["kind"] = "external"
+            t["license"] = {"status": "verified", "spdx": "  ", "terms_url": "\t", "justification": " "}
+        self.assertTrue({"E_SCHEMA", "E_LICENSE_BLOCKED"} & self.bad(m))
+        self.assertIn("E_SCHEMA", self.bad(lambda t: t["authorization"].update(source="   ")))
+
+    def test_a2_lone_surrogate_is_a_problem_not_a_crash(self):
+        records, problems = hashing.parse_jsonl(b'{"id": "\\ud800"}\n')
+        self.assertEqual((records, problems[0][0]), ([], "E_INVALID_JSON"))
+        records, problems = hashing.parse_jsonl(b'{"id": "\\ud83d\\ude00"}\n')  # par válido é permitido
+        self.assertEqual((len(records), problems), (1, []))
+        p = self.dir / "val.jsonl"
+        p.write_bytes(p.read_bytes().replace(b"Estante", b"\\ud800Estante", 1))
+        report = self.audit_dir()  # hash muda e há surrogate: o relatório só não pode quebrar
+        self.assertEqual(report["status"], "FAIL")
+        json.dumps(report, ensure_ascii=True)
+
+    def test_a3_nested_keypath_normalizes(self):
+        rows = [{"m": {"w": 1.0}}, {"m": {"w": 3.0}}]
+        stats = normalize.fit_train_stats(rows, ["m.w"], role="train", source_sha256="0" * 64)
+        self.assertEqual(stats["fields"]["m.w"]["mean"], 2.0)
+        out = normalize.apply_stats({"m": {"w": 5.0, "k": 1}}, stats)
+        self.assertEqual(out, {"m": {"w": 3.0, "k": 1}})
+        self.assertEqual(rows[0], {"m": {"w": 1.0}})  # entrada intacta
+
+    def test_a4_fill_manifest_confined_and_requires_class_key(self):
+        t = copy.deepcopy(self.template)
+        t["splits"][0]["path"] = "../escape.jsonl"
+        with self.assertRaises(ValueError):
+            build.fill_manifest(t, self.dir)
+        rows = self.rows("val")
+        rows[0]["label"] = {}
+        self.write_rows("val", rows)
+        with self.assertRaises(ValueError):
+            build.fill_manifest(self.template, self.dir)
+        with self.assertRaises(ValueError):
+            build.fill_manifest([], self.dir)
+
+    def test_m1_tampered_lf_normalized_hash_on_lf_split_is_caught(self):
+        t = self.base_doc()
+        t["splits"][0]["sha256_lf_normalized"] = "0" * 64
+        self.assertIn("E_HASH_MISMATCH", codes(self.audit_raw(t)))
+
+    def test_m2_reserved_console_names_rejected(self):
+        for name in ("CONIN$.jsonl", "conout$.jsonl", "a/CONIN$"):
+            self.assertFalse(contract.safe_relative_path(name), name)
+
+    def test_m3_non_finite_in_extensions_rejected(self):
+        t = self.base_doc()
+        t["x-note"] = float("nan")
+        self.assertIn("E_SCHEMA", codes(contract_errors(t)))
+        with self.assertRaises(ValueError):
+            build.dumps_manifest(t)
+
+    def test_m4_open_split_checks_bytes_and_purpose_roles(self):
+        manifest = self.dir / "manifest.json"
+        kw = {"base_dir": self.dir}
+        with self.assertRaises(access.DataContractError):
+            access.open_split(manifest, "train", purpose="validate", **kw)
+        with self.assertRaises(access.DataContractError):
+            access.open_split(manifest, "train", purpose="evaluate", **kw)
+        self.assertEqual(len(access.open_split(manifest, "val", purpose="validate", **kw)), 4)
+        doc = self.base_doc()
+        doc["splits"][0]["bytes"] += 1
+        self.write_manifest(doc)
+        with self.assertRaises(access.DataContractError):
+            access.open_split(manifest, "train", purpose="train", **kw)
+
+    def test_m5_cli_non_object_template_fails_cleanly(self):
+        (self.dir / "t.json").write_text("[1, 2]", encoding="utf-8")
+        out = io.StringIO()
+        code = cli.main(["fill-manifest", str(self.dir / "t.json"), "--out", str(self.dir / "o.json"), "--base-dir", str(self.dir)], out=out)
+        self.assertEqual(code, cli.EXIT_FAIL)
+        self.assertTrue(out.getvalue().startswith("FAIL"))
+
+
+def contract_errors(doc):
+    return {"errors": contract.validate_manifest(doc)}
+
+
 class NormalizationTests(Workdir):
     def test_fit_only_on_train(self):
         rows = self.rows("train")

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:engmath:schema:dataset_manifest:1",
   "title": "DatasetManifest v1 (provisório)",
-  "description": "Manifesto de dataset por versão (issue #5). Descreve e prova integridade; não aprova dados, modelo nem merge. Caminhos relativos ao diretório do manifesto. O hash dos bytes brutos é a autoridade de integridade.",
+  "description": "Manifesto de dataset por versão (issue #5). Descreve e prova integridade; não aprova dados, modelo nem merge. Caminhos relativos à raiz do repositório (ou à base_dir informada ao auditar). O hash dos bytes brutos é a autoridade de integridade.",
   "type": "object",
   "additionalProperties": false,
   "patternProperties": { "^x-": {} },
