@@ -13,7 +13,9 @@ from .hashing import _no_constant, _no_duplicates, has_surrogate
 SCHEMA_VERSION = "dataset_manifest/1"
 SCHEMA_PATH = Path(__file__).resolve().parent / "dataset_manifest.v1.schema.json"
 LICENSE_OK = {"verified", "not_applicable_synthetic"}
-HOLDOUT_ROLES = {"test", "holdout"}
+HOLDOUT_ROLES = {"test", "holdout", "stress"}
+# RunManifest v1 não tem papel "stress": no bloco `dataset` ele sai como "holdout" (mesma guarda de acesso).
+RUN_MANIFEST_ROLE = {"train": "train", "validation": "validation", "test": "test", "holdout": "holdout", "stress": "holdout"}
 _WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|conin\$|conout\$|com[0-9]|lpt[0-9])(\..*)?$", re.IGNORECASE)
 _INVALID_WIN_CHARS = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
 
@@ -190,6 +192,6 @@ def to_run_manifest_dataset(manifest_path):
     return {
         "revision": doc["revision"],
         "manifest_sha256": sha256_file(manifest_path),
-        "files": [{"path": s["path"], "role": s["role"], "sha256": s["sha256"]} for s in doc["splits"]],
+        "files": [{"path": s["path"], "role": RUN_MANIFEST_ROLE[s["role"]], "sha256": s["sha256"]} for s in doc["splits"]],
         "holdout_used_for_training": False,
     }

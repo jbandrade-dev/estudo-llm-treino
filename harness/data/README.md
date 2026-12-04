@@ -37,7 +37,7 @@ sha256, bytes, records, classes]`. Opcionais: `group_key`, `group_note`, `covera
 - `split_unit=group` exige `group_key` e o mesmo grupo/documento em apenas um split (`E_LEAK_GROUP`).
 - `split_unit=record` exige `group_note` justificando a ausência de grupo (caso do gerador seed 3407, que usa templates
   de superfície disjuntos mas não grava id de grupo).
-- `role`: `train`, `validation`, `test`, `holdout` (os mesmos valores do bloco `dataset` do RunManifest).
+- `role`: `train`, `validation`, `test`, `holdout`, `stress`. `test`, `holdout` e `stress` têm a mesma guarda de acesso (só `purpose="evaluate"`). O RunManifest v1 não tem `stress`: em `to_run_manifest_dataset` ele sai como `holdout`.
 
 ## Comandos (CPU, na raiz do repositório)
 

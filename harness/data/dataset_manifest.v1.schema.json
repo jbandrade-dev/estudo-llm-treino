@@ -84,7 +84,7 @@
         "required": ["name", "role", "path", "sha256", "bytes", "records", "classes"],
         "properties": {
           "name": { "$ref": "#/$defs/name" },
-          "role": { "enum": ["train", "validation", "test", "holdout"] },
+          "role": { "enum": ["train", "validation", "test", "holdout", "stress"] },
           "path": { "type": "string", "minLength": 1, "maxLength": 512 },
           "sha256": { "$ref": "#/$defs/sha256" },
           "sha256_lf_normalized": { "$ref": "#/$defs/sha256" },

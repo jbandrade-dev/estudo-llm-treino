@@ -508,6 +508,27 @@ class ReviewR2FollowUpTests(Workdir):
             with self.assertRaises(access.HoldoutAccessError):
                 access.open_split(manifest, "stress", purpose=purpose, **kw)
 
+    def test_stress_role_is_guarded_like_holdout_and_maps_to_holdout_in_run_manifest(self):
+        doc = self.four_split_doc()
+        doc.pop("normalization")
+        doc["splits"][3]["role"] = "stress"
+        report = self.audit_raw(doc)
+        self.assertEqual(report["status"], "OK", report["errors"])
+        manifest, kw = self.dir / "manifest.json", {"base_dir": self.dir}
+        self.assertEqual(len(access.open_split(manifest, "stress", purpose="evaluate", **kw)), 4)
+        for purpose in ("train", "validate"):
+            with self.assertRaises(access.HoldoutAccessError):
+                access.open_split(manifest, "stress", purpose=purpose, **kw)
+        block = contract.to_run_manifest_dataset(manifest)
+        self.assertEqual([f["role"] for f in block["files"]], ["train", "validation", "test", "holdout"])
+
+    def test_path_base_is_documented_consistently(self):
+        schema = (ROOT / "harness" / "data" / "dataset_manifest.v1.schema.json").read_text(encoding="utf-8")
+        readme = (ROOT / "harness" / "data" / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("diretório do manifesto", schema + readme)
+        self.assertIn("raiz do repositório", schema)
+        self.assertIn("raiz do repositório", readme)
+
     def test_l3_leakage_between_each_split_pair(self):
         doc = self.four_split_doc()
         doc.pop("normalization")

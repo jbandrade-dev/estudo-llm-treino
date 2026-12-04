@@ -133,7 +133,7 @@ def open_split(manifest_path, name, *, purpose, base_dir=None):
         raise HoldoutAccessError(
             "split %s (%s) não pode ser usado para %s; use purpose='evaluate'" % (name, split["role"], action)
         )
-    allowed = {"train": ("train",), "validate": ("validation",), "evaluate": ("validation", "test", "holdout")}[purpose]
+    allowed = {"train": ("train",), "validate": ("validation",), "evaluate": ("validation", "test", "holdout", "stress")}[purpose]
     if split["role"] not in allowed:
         raise DataContractError("purpose=%s exige split com role em %s (split %s é %s)" % (purpose, allowed, name, split["role"]))
     rel_parts = _validate_relative_path(split["path"])
