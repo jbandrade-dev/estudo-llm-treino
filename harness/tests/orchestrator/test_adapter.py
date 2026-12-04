@@ -81,6 +81,59 @@ class Adapter(unittest.TestCase):
         self.assertEqual(got.linked_issues, (3, 7))
         self.assertTrue(got.draft)
 
+    def test_per_page_above_api_cap_is_rejected(self):
+        # per_page=101 faria o GitHub devolver 100 itens/página e a paginação pararia cedo (complete=True falso)
+        for bad in (101, 0, -1, True, "100", 1.5):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                GhRestAdapter("o/r", per_page=bad)
+        with self.assertRaises(ValueError):
+            GhRestAdapter("o/r", max_pages=0)
+
+    def test_page_longer_than_per_page_is_incomplete(self):
+        r = Runner({("repos/o/r/issues", 1): [gh_issue(i) for i in range(1, 5)]})
+        lst = GhRestAdapter("o/r", runner=r, per_page=3).list_open_issues()
+        self.assertFalse(lst.complete)
+        self.assertEqual(lst.issues, [])
+
+    def test_malformed_payloads_never_raise_and_never_complete(self):
+        bad_issues = [{"number": 1}, {"number": "x", "state": "open"}, {"number": 1, "state": "weird"},
+                      {"state": "open"}, [], "texto"]
+        for bad in bad_issues:
+            lst = GhRestAdapter("o/r", runner=Runner({("repos/o/r/issues", 1): [bad]})).list_open_issues()
+            self.assertFalse(lst.complete, repr(bad))
+            self.assertEqual(lst.issues, [])
+        bad_comments = [{"id": 1}, {"created_at": "2026-11-28T10:00:00Z"}, {"id": "x", "created_at": "t"}, "texto"]
+        for bad in bad_comments:
+            r = Runner({("repos/o/r/issues", 1): [gh_issue(7)], ("repos/o/r/issues/7/comments", 1): [bad]})
+            lst = GhRestAdapter("o/r", runner=r).list_open_issues()
+            self.assertFalse(lst.complete, repr(bad))
+        bad_prs = [{"number": 1}, {"number": 1, "state": "open", "head": "texto-nao-dict"}, {"state": "open"}, 5]
+        for bad in bad_prs:
+            lst = GhRestAdapter("o/r", runner=Runner({("repos/o/r/pulls", 1): [bad]})).list_prs()
+            self.assertFalse(lst.complete, repr(bad))
+            self.assertEqual(lst.issues, [])
+
+    def test_get_issue_with_malformed_payload_raises_adapter_error_only(self):
+        for raw in ({"number": 1}, {"number": 1, "state": "weird"}, {"number": "x", "state": "open"}):
+            with self.assertRaises(AdapterError):
+                GhRestAdapter("o/r", runner=Runner({}, raw=json.dumps(raw))).get_issue(1)
+
+    def test_malformed_pr_payload_blocks_readiness_end_to_end(self):
+        from harness.orchestrator import plan
+        from orch_helpers import base_scenario, issue as mk_issue
+        from harness.orchestrator.adapter import FakeAdapter
+        from harness.orchestrator.state import Context
+        from harness.orchestrator.timeutil import parse_utc
+
+        class Broken(FakeAdapter):
+            def list_prs(self):
+                return GhRestAdapter("o/r", runner=Runner({("repos/o/r/pulls", 1): [{"number": 1}]})).list_prs()
+        ctx = Context(adapter=Broken(base_scenario(mk_issue(7))), now=parse_utc("2026-11-28T16:00:00Z"),
+                      gates_verified=frozenset({7}))
+        res = plan.list_ready(ctx)
+        self.assertFalse(res["complete"])
+        self.assertEqual(res["ready"], [])
+
     def test_repo_name_validated(self):
         for bad in ("", "a", "a/b/c", "a/b; rm -rf", "a/ b"):
             with self.assertRaises(ValueError):

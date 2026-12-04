@@ -82,6 +82,12 @@ class GhRestAdapter:
     def __init__(self, repo, runner=default_runner, timeout=30, per_page=100, max_pages=50):
         if not _REPO.match(repo or ""):
             raise ValueError("repo inválido")
+        # A API do GitHub limita per_page a 100: valor maior faria o servidor devolver páginas curtas
+        # e a paginação pararia cedo demais (listagem silenciosamente incompleta).
+        if not (isinstance(per_page, int) and not isinstance(per_page, bool) and 1 <= per_page <= 100):
+            raise ValueError("per_page deve estar entre 1 e 100")
+        if not (isinstance(max_pages, int) and not isinstance(max_pages, bool) and max_pages >= 1):
+            raise ValueError("max_pages inválido")
         self.repo, self.runner, self.timeout = repo, runner, timeout
         self.per_page, self.max_pages = per_page, max_pages
 
@@ -106,21 +112,43 @@ class GhRestAdapter:
             p = dict(params or {})
             p.update({"per_page": str(self.per_page), "page": str(page)})
             chunk = self._get(path, p)
-            if not isinstance(chunk, list):
+            if not isinstance(chunk, list) or any(not isinstance(x, dict) for x in chunk):
                 raise AdapterError("página inesperada em %s" % path)
+            if len(chunk) > self.per_page:
+                raise AdapterError("página maior que per_page em %s" % path)
             items.extend(chunk)
             if len(chunk) < self.per_page:
                 return items
         raise AdapterError("limite de páginas atingido em %s: listagem incompleta" % path)
 
+    @staticmethod
+    def _checked(what, build):
+        """Payload malformado vira AdapterError (listagem incompleta), nunca KeyError/TypeError solto."""
+        try:
+            return build()
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise AdapterError("payload inválido em %s (%s)" % (what, type(exc).__name__))
+
     def _comments(self, number):
-        return tuple(Comment(id=int(c["id"]), user=(c.get("user") or {}).get("login", ""),
-                             created_at=c["created_at"], updated_at=c.get("updated_at", c["created_at"]),
-                             body=c.get("body") or "") for c in self._paginate("issues/%d/comments" % number))
+        def one(c):
+            for key in ("id", "created_at"):
+                if key not in c:
+                    raise KeyError(key)
+            user = c.get("user")
+            return Comment(id=int(c["id"]), user=(user.get("login", "") if isinstance(user, dict) else ""),
+                           created_at=str(c["created_at"]), updated_at=str(c.get("updated_at", c["created_at"])),
+                           body=c.get("body") or "")
+        return tuple(self._checked("comentário de #%d" % number, lambda c=c: one(c))
+                     for c in self._paginate("issues/%d/comments" % number))
 
     def _issue(self, d):
-        return Issue(number=int(d["number"]), title=d.get("title", ""), body=d.get("body") or "",
-                     state=d["state"], state_reason=d.get("state_reason"), comments=self._comments(int(d["number"])))
+        def head():
+            if d["state"] not in ("open", "closed"):
+                raise ValueError("state")
+            return int(d["number"])
+        n = self._checked("issue", head)
+        return Issue(number=n, title=str(d.get("title", "")), body=d.get("body") or "", state=d["state"],
+                     state_reason=d.get("state_reason"), comments=self._comments(n))
 
     def list_open_issues(self):
         try:
@@ -138,14 +166,15 @@ class GhRestAdapter:
         return self._issue(d)
 
     def list_prs(self):
+        def one(d):
+            if d["state"] not in ("open", "closed"):
+                raise ValueError("state")
+            return PullRequest(number=int(d["number"]), state=d["state"], draft=bool(d.get("draft")),
+                               merged=bool(d.get("merged_at")),
+                               linked_issues=tuple(sorted({int(n) for n in _LINK.findall(d.get("body") or "")})),
+                               head_sha=(d.get("head") or {}).get("sha"),
+                               merge_commit_sha=d.get("merge_commit_sha"))
         try:
-            out = []
-            for d in self._paginate("pulls", {"state": "all"}):
-                out.append(PullRequest(number=int(d["number"]), state=d["state"], draft=bool(d.get("draft")),
-                                       merged=bool(d.get("merged_at")),
-                                       linked_issues=tuple(sorted({int(n) for n in _LINK.findall(d.get("body") or "")})),
-                                       head_sha=(d.get("head") or {}).get("sha"),
-                                       merge_commit_sha=d.get("merge_commit_sha")))
-            return Listing(issues=out)
+            return Listing(issues=[self._checked("PR", lambda d=d: one(d)) for d in self._paginate("pulls", {"state": "all"})])
         except AdapterError as exc:
             return Listing(complete=False, problems=[str(exc)])
