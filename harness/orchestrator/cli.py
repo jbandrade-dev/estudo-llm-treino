@@ -66,9 +66,14 @@ def _parser():
 
 
 def _adapter(args):
+    """Constrói o adapter. Fixture ilegível/malformada = falha de leitura (7); repo inválido = uso (2)."""
     if args.fixture:
-        with open(args.fixture, encoding="utf-8") as fh:
-            return FakeAdapter(json.load(fh))
+        try:
+            with open(args.fixture, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError) as exc:
+            raise AdapterError("fixture ilegível (%s)" % type(exc).__name__)
+        return FakeAdapter(data)
     return GhRestAdapter(args.repo)
 
 
@@ -81,7 +86,15 @@ def main(argv=None, out=None, adapter=None):
         out.write("erro: %s\n" % exc)
         return EXIT_USAGE
     try:
-        ctx = Context(adapter=adapter or _adapter(args), now=now,
+        built = adapter or _adapter(args)
+    except ValueError as exc:  # GhRestAdapter: repo inválido
+        out.write("erro: %s\n" % exc)
+        return EXIT_USAGE
+    except AdapterError as exc:
+        out.write("FALHA DE LEITURA: %s\n" % exc)
+        return EXIT_ADAPTER
+    try:
+        ctx = Context(adapter=built, now=now,
                       authorized=tuple(args.coordinator_login or DEFAULT_AUTHORIZED),
                       verified_done=args.verified_done, gates_verified=args.gates_verified)
         if args.command == "list-ready":

@@ -1,5 +1,6 @@
 """Adapters de leitura. Nenhum adapter expõe escrita (sem post_comment no MVP)."""
 
+import copy
 import json
 import re
 import subprocess
@@ -12,34 +13,94 @@ class AdapterError(RuntimeError):
     """Falha ou incompletude de leitura. Sempre fecha o gate (nenhuma liberação)."""
 
 
+def _int(v, what):
+    if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+        raise AdapterError("%s inválido (inteiro positivo esperado)" % what)
+    return v
+
+
+def _text(v, what, allow_empty=False):
+    if not isinstance(v, str) or (not allow_empty and not v.strip()):
+        raise AdapterError("%s inválido (texto não vazio esperado)" % what)
+    return v
+
+
+def _opt_sha(v, what):
+    if v is None:
+        return None
+    if not isinstance(v, str) or not re.fullmatch(r"[0-9a-f]{40}", v):
+        raise AdapterError("%s inválido (40 hex minúsculos)" % what)
+    return v
+
+
+def comment_from_dict(c):
+    if not isinstance(c, dict):
+        raise AdapterError("comentário inválido")
+    created = _text(c.get("created_at"), "created_at")
+    updated = c.get("updated_at", created)
+    body = c.get("body")
+    if body is not None and not isinstance(body, str):
+        raise AdapterError("body de comentário inválido")
+    return Comment(id=_int(c.get("id"), "id de comentário"), user=_text(c.get("user"), "autor"),
+                   created_at=created, updated_at=_text(updated, "updated_at"), body=body or "")
+
+
 def issue_from_dict(d):
-    comments = tuple(Comment(id=int(c["id"]), user=c["user"], created_at=c["created_at"],
-                             updated_at=c.get("updated_at", c["created_at"]), body=c.get("body") or "")
-                     for c in d.get("comments", ()))
-    return Issue(number=int(d["number"]), title=d.get("title", ""), body=d.get("body") or "", state=d["state"],
-                 state_reason=d.get("state_reason"), comments=comments)
+    if not isinstance(d, dict):
+        raise AdapterError("issue inválida")
+    if d.get("state") not in ("open", "closed"):
+        raise AdapterError("state de issue inválido")
+    reason = d.get("state_reason")
+    if reason is not None and not isinstance(reason, str):
+        raise AdapterError("state_reason inválido")
+    body = d.get("body")
+    if body is not None and not isinstance(body, str):
+        raise AdapterError("body de issue inválido")
+    comments = d.get("comments", ())
+    if not isinstance(comments, (list, tuple)):
+        raise AdapterError("comments inválido")
+    return Issue(number=_int(d.get("number"), "número de issue"), title=str(d.get("title", "")), body=body or "",
+                 state=d["state"], state_reason=reason, comments=tuple(comment_from_dict(c) for c in comments))
 
 
 def pr_from_dict(d):
-    return PullRequest(number=int(d["number"]), state=d["state"], draft=bool(d.get("draft", False)),
-                       merged=bool(d.get("merged", False)),
-                       linked_issues=tuple(int(x) for x in d.get("linked_issues", ())),
-                       head_sha=d.get("head_sha"), merge_commit_sha=d.get("merge_commit_sha"))
+    if not isinstance(d, dict):
+        raise AdapterError("PR inválido")
+    if d.get("state") not in ("open", "closed"):
+        raise AdapterError("state de PR inválido")
+    linked = d.get("linked_issues", ())
+    if not isinstance(linked, (list, tuple)):
+        raise AdapterError("linked_issues inválido")
+    return PullRequest(number=_int(d.get("number"), "número de PR"), state=d["state"],
+                       draft=bool(d.get("draft", False)), merged=bool(d.get("merged", False)),
+                       linked_issues=tuple(_int(x, "issue vinculada") for x in linked),
+                       head_sha=_opt_sha(d.get("head_sha"), "head_sha"),
+                       merge_commit_sha=_opt_sha(d.get("merge_commit_sha"), "merge_commit_sha"),
+                       fork=bool(d.get("fork", False)))
 
 
 class FakeAdapter:
     """Cenário em memória (JSON). `on_read(adapter, n_reads)` permite injetar comentário entre leituras."""
 
     def __init__(self, scenario, on_read=None):
-        self._issues = {int(i["number"]): dict(i) for i in scenario.get("issues", ())}
+        if not isinstance(scenario, dict):
+            raise AdapterError("cenário inválido")
+        self._issues = {}
+        for i in scenario.get("issues", ()):
+            n = issue_from_dict(i).number  # validação antecipada: cenário malformado nunca vira KeyError solto
+            if n in self._issues:
+                raise AdapterError("issue #%d duplicada no cenário" % n)
+            self._issues[n] = copy.deepcopy(i)
         self._prs = [pr_from_dict(p) for p in scenario.get("prs", ())]
         self.incomplete = bool(scenario.get("incomplete", False))
-        self.fail_issue = set(int(x) for x in scenario.get("fail_issue", ()))
+        self.fail_issue = set(_int(x, "fail_issue") for x in scenario.get("fail_issue", ()))
         self.reads = 0
+        self.calls = {}
         self.on_read = on_read
 
-    def _tick(self):
+    def _tick(self, name):
         self.reads += 1
+        self.calls[name] = self.calls.get(name, 0) + 1
         if self.on_read:
             self.on_read(self, self.reads)
 
@@ -47,32 +108,42 @@ class FakeAdapter:
         self._issues[number].setdefault("comments", []).append(comment)
 
     def list_open_issues(self):
-        self._tick()
+        self._tick("list_open_issues")
         out = [issue_from_dict(i) for n, i in sorted(self._issues.items()) if i["state"] == "open"]
         if self.incomplete:
             return Listing(issues=out, complete=False, problems=["paginação incompleta"])
         return Listing(issues=out)
 
     def get_issue(self, number) -> Optional[Issue]:
-        self._tick()
+        self._tick("get_issue")
         if number in self.fail_issue:
             raise AdapterError("falha ao ler #%d" % number)
         d = self._issues.get(number)
         return issue_from_dict(d) if d else None
 
     def list_prs(self):
-        self._tick()
+        self._tick("list_prs")
         if self.incomplete:
             return Listing(issues=list(self._prs), complete=False, problems=["paginação incompleta"])
         return Listing(issues=list(self._prs))
 
 
-_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-_LINK = re.compile(r"(?im)^\s*(?:closes|fixes|resolves|refs|issue)\s*:?\s*#(\d+)\b")
+_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$")
+_LINE = re.compile(r"(?im)^[ \t]*(?:[-*+][ \t]+)?(?:closes|fixes|resolves|refs|issue)[ \t]*:?[ \t]*"
+                   r"(#\d+(?:[ \t]*(?:,|;|and|e)?[ \t]*#\d+)*)\b")
+
+
+def linked_issues(body):
+    """Vínculo explícito: linhas `Closes|Fixes|Resolves|Refs|Issue #N[, #M]` (com ou sem marcador de lista)."""
+    out = set()
+    for m in _LINE.finditer(body or ""):
+        out.update(int(n) for n in re.findall(r"#(\d+)", m.group(1)))
+    return tuple(sorted(out))
 
 
 def default_runner(argv, timeout):
-    proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, shell=False, check=False)
+    proc = subprocess.run(argv, capture_output=True, encoding="utf-8", errors="strict", timeout=timeout,
+                          shell=False, check=False)
     return proc.returncode, proc.stdout, proc.stderr
 
 
@@ -80,7 +151,7 @@ class GhRestAdapter:
     """`gh api` REST por subprocesso (somente GET), argumentos fixos, timeout, paginação manual, falha fechada."""
 
     def __init__(self, repo, runner=default_runner, timeout=30, per_page=100, max_pages=50):
-        if not _REPO.match(repo or ""):
+        if not isinstance(repo, str) or not _REPO.match(repo) or any(seg in (".", "..") for seg in repo.split("/")):
             raise ValueError("repo inválido")
         # A API do GitHub limita per_page a 100: valor maior faria o servidor devolver páginas curtas
         # e a paginação pararia cedo demais (listagem silenciosamente incompleta).
@@ -97,7 +168,7 @@ class GhRestAdapter:
             argv += ["-f", "%s=%s" % (k, v)]
         try:
             code, out, _err = self.runner(argv, self.timeout)
-        except (subprocess.TimeoutExpired, OSError) as exc:
+        except (subprocess.TimeoutExpired, OSError, ValueError) as exc:  # ValueError inclui UnicodeDecodeError
             raise AdapterError("gh api falhou (%s)" % type(exc).__name__)
         if code != 0:
             raise AdapterError("gh api retornou código %s para %s" % (code, path))
@@ -131,13 +202,12 @@ class GhRestAdapter:
 
     def _comments(self, number):
         def one(c):
-            for key in ("id", "created_at"):
-                if key not in c:
-                    raise KeyError(key)
+            if not isinstance(c, dict):
+                raise AdapterError("comentário inválido")
             user = c.get("user")
-            return Comment(id=int(c["id"]), user=(user.get("login", "") if isinstance(user, dict) else ""),
-                           created_at=str(c["created_at"]), updated_at=str(c.get("updated_at", c["created_at"])),
-                           body=c.get("body") or "")
+            login = user.get("login") if isinstance(user, dict) else None
+            return comment_from_dict({"id": c.get("id"), "user": login, "created_at": c.get("created_at"),
+                                      "updated_at": c.get("updated_at", c.get("created_at")), "body": c.get("body")})
         return tuple(self._checked("comentário de #%d" % number, lambda c=c: one(c))
                      for c in self._paginate("issues/%d/comments" % number))
 
@@ -145,7 +215,13 @@ class GhRestAdapter:
         def head():
             if d["state"] not in ("open", "closed"):
                 raise ValueError("state")
-            return int(d["number"])
+            reason = d.get("state_reason")
+            if reason is not None and not isinstance(reason, str):
+                raise ValueError("state_reason")
+            body = d.get("body")
+            if body is not None and not isinstance(body, str):
+                raise ValueError("body")
+            return _int(d["number"], "número de issue")
         n = self._checked("issue", head)
         return Issue(number=n, title=str(d.get("title", "")), body=d.get("body") or "", state=d["state"],
                      state_reason=d.get("state_reason"), comments=self._comments(n))
@@ -169,11 +245,19 @@ class GhRestAdapter:
         def one(d):
             if d["state"] not in ("open", "closed"):
                 raise ValueError("state")
-            return PullRequest(number=int(d["number"]), state=d["state"], draft=bool(d.get("draft")),
-                               merged=bool(d.get("merged_at")),
-                               linked_issues=tuple(sorted({int(n) for n in _LINK.findall(d.get("body") or "")})),
-                               head_sha=(d.get("head") or {}).get("sha"),
-                               merge_commit_sha=d.get("merge_commit_sha"))
+            body = d.get("body")
+            if body is not None and not isinstance(body, str):
+                raise ValueError("body")
+            head = d.get("head")
+            if not isinstance(head, dict):
+                raise ValueError("head")
+            hrepo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+            full = hrepo.get("full_name")
+            fork = not (isinstance(full, str) and full.lower() == self.repo.lower())  # desconhecido = fork
+            return PullRequest(number=_int(d["number"], "número de PR"), state=d["state"], draft=bool(d.get("draft")),
+                               merged=bool(d.get("merged_at")), linked_issues=linked_issues(body),
+                               head_sha=_opt_sha(head.get("sha"), "head.sha"),
+                               merge_commit_sha=_opt_sha(d.get("merge_commit_sha"), "merge_commit_sha"), fork=fork)
         try:
             return Listing(issues=[self._checked("PR", lambda d=d: one(d)) for d in self._paginate("pulls", {"state": "all"})])
         except AdapterError as exc:

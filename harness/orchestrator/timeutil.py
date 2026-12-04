@@ -28,6 +28,14 @@ def fmt_seconds(dt):
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def fmt_precise(dt):
+    """Segundos inteiros quando possível; senão microssegundos completos (sem perda de precisão)."""
+    dt = dt.astimezone(timezone.utc)
+    if dt.microsecond == 0:
+        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
+
+
 def add_hours(dt, hours):
     return dt + timedelta(hours=hours)
 

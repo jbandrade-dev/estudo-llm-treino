@@ -174,10 +174,15 @@ class Resume(unittest.TestCase):
     def test_resume_idempotent_for_fixed_timestamp(self):
         scn, _ = self.expired_scenario()
         out = []
-        for now in ("2026-11-28T16:00:00Z", "2026-11-28T19:00:00Z"):
+        for now in ("2026-11-28T16:00:00Z", "2026-11-28T18:00:00Z"):
             ctx, _ = ctx_for(scn, now=now)
             out.append(plan.plan_resume(ctx, 7, HEAD, timestamp="2026-11-28T16:00:00Z"))
         self.assertEqual(out[0], out[1])
+        # replay depois que o lease gerado já venceu: recusado (nunca emite texto de lease vencido)
+        ctx, _ = ctx_for(scn, now="2026-11-28T19:00:00Z")
+        with self.assertRaises(plan.Refused) as e:
+            plan.plan_resume(ctx, 7, HEAD, timestamp="2026-11-28T16:00:00Z")
+        self.assertEqual(e.exception.code, plan.EXIT_USAGE)
 
 
 class Handoff(unittest.TestCase):

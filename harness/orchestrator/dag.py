@@ -1,8 +1,9 @@
 """Caminhos exclusivos (por componente, conservador com aliases Windows) e ciclos."""
 
 import re
+import unicodedata
 
-_RESERVED = {"con", "prn", "aux", "nul", *("com%d" % i for i in range(1, 10)), *("lpt%d" % i for i in range(1, 10))}
+_RESERVED = {"con", "prn", "aux", "nul", "conin$", "conout$", *("com%d" % i for i in range(1, 10)), *("lpt%d" % i for i in range(1, 10))}
 
 
 class PathInvalid(ValueError):
@@ -10,27 +11,31 @@ class PathInvalid(ValueError):
 
 
 def normalize_path(raw):
-    """Tupla de componentes em minúsculas. Qualquer alias suspeito levanta PathInvalid (fail-closed)."""
-    p = (raw or "").strip().replace("\\", "/")
+    """Tupla de componentes em minúsculas (NFKC + casefold). Qualquer alias suspeito levanta PathInvalid (fail-closed)."""
+    p = unicodedata.normalize("NFKC", (raw or "")).strip().replace("\\", "/")
     if not p:
         raise PathInvalid("path vazio")
-    if re.match(r"^[A-Za-z]:", p) or p.startswith("/") or p.startswith("//"):
-        raise PathInvalid("path absoluto ou com drive: %s" % raw)
-    parts = [c for c in p.split("/") if c != ""]
-    if not parts:
-        raise PathInvalid("path vazio")
+    if re.match(r"^[A-Za-z]:", p) or p.startswith("/"):
+        raise PathInvalid("path absoluto ou com drive: %r" % raw)
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") or (ch.isspace() and ch != " ") for ch in p):
+        raise PathInvalid("caractere de controle, invisível ou espaço incomum no path")
+    if p.endswith("/"):
+        p = p[:-1]
+    parts = p.split("/")
+    if not p or any(c == "" for c in parts):
+        raise PathInvalid("segmento vazio no path: %r" % raw)
     out = []
     for comp in parts:
         if comp in (".", ".."):
-            raise PathInvalid("componente '.' ou '..': %s" % raw)
-        if comp.endswith(".") or comp.endswith(" "):
-            raise PathInvalid("componente com ponto/espaço final (alias Windows): %s" % raw)
+            raise PathInvalid("componente '.' ou '..': %r" % raw)
+        if comp.endswith(".") or comp.endswith(" ") or comp.startswith(" "):
+            raise PathInvalid("componente com ponto/espaço nas bordas (alias Windows): %r" % raw)
         if re.search(r'[:*?<>|"]', comp):
-            raise PathInvalid("caractere reservado no Windows (':' inclui stream alternativo): %s" % raw)
+            raise PathInvalid("caractere reservado no Windows (':' inclui stream alternativo): %r" % raw)
         if re.search(r"~\d", comp):
-            raise PathInvalid("nome curto 8.3 suspeito: %s" % raw)
-        if comp.split(".")[0].lower() in _RESERVED:
-            raise PathInvalid("nome de dispositivo reservado: %s" % raw)
+            raise PathInvalid("nome curto 8.3 suspeito: %r" % raw)
+        if comp.split(".")[0].rstrip().casefold() in _RESERVED:
+            raise PathInvalid("nome de dispositivo reservado: %r" % raw)
         out.append(comp.casefold())
     return tuple(out)
 

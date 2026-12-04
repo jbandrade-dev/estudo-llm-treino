@@ -75,7 +75,8 @@ class Adapter(unittest.TestCase):
 
     def test_explicit_pr_links_only(self):
         pr = {"number": 40, "state": "open", "draft": True, "merged_at": None,
-              "body": "Closes #7\nrefs: #3\nFalamos da #8 no meio do texto", "title": "H03 #9"}
+              "body": "Closes #7\nrefs: #3\nFalamos da #8 no meio do texto", "title": "H03 #9",
+              "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}}
         r = Runner({("repos/o/r/pulls", 1): [pr]})
         got = GhRestAdapter("o/r", runner=r).list_prs().issues[0]
         self.assertEqual(got.linked_issues, (3, 7))

@@ -3,8 +3,10 @@
 from dataclasses import dataclass, field
 
 from . import dag, parse
+from .parse import identity_key
 from .adapter import AdapterError
-from .timeutil import expired
+from .safety import scrub
+from .timeutil import TimeError, expired, fmt_precise, parse_utc
 
 DEFAULT_AUTHORIZED = ("jbandrade-dev",)
 HISTORICAL_DONE = frozenset({2})  # H00: exceção documental já aceita (Harness Spec)
@@ -18,6 +20,7 @@ class Context:
     verified_done: frozenset = frozenset()  # evidência explícita do coordenador (ecoada na saída)
     gates_verified: frozenset = frozenset()
     prs: list = field(default_factory=list)
+    listing: object = None
     _cache: dict = field(default_factory=dict)
 
     def issue(self, n):
@@ -31,12 +34,20 @@ class Context:
 
 
 def _scan(issue, ctx):
-    """Extrai claims/handoffs/reviews autorizados e problemas. Comentário de terceiro não concede nada."""
+    """Extrai claims/handoffs/reviews autorizados e problemas. Comentário de terceiro não concede nada.
+    Ordem estritamente cronológica: (instante UTC parseado, id) — nunca comparação de texto."""
     claims, handoffs, reviews, flags, warnings = [], [], [], [], []
-    for c in sorted(issue.comments, key=lambda c: (c.created_at, c.id)):
+    keyed = []
+    for c in issue.comments:
         kind = parse.classify(c.body)
         if kind is None:
             continue
+        try:
+            keyed.append(((parse_utc(c.created_at), c.id), c, kind))
+        except TimeError:
+            flags.append("unparseable_%s:%d" % (kind, c.id))
+            warnings.append("unparseable_%s:%d: created_at inválido" % (kind, c.id))
+    for _key, c, kind in sorted(keyed, key=lambda t: t[0]):
         if c.user not in ctx.authorized:
             warnings.append("unauthorized_%s:%d" % (kind, c.id))
             continue
@@ -49,11 +60,20 @@ def _scan(issue, ctx):
                 reviews.append(parse.parse_review(c, issue.number))
         except parse.ParseError as exc:
             flags.append("unparseable_%s:%d" % (kind, c.id))
-            warnings.append("unparseable_%s:%d: %s" % (kind, c.id, exc))
+            warnings.append("unparseable_%s:%d: %s" % (kind, c.id, scrub(exc)))
     for item in claims + handoffs + reviews:
         if item.edited:
             flags.append("edited:%d" % item.comment_id)
     return claims, handoffs, reviews, flags, warnings
+
+
+def _compatible(a, b):
+    """Claims legados só formam cadeia implícita se executor/base/branch conhecidos não divergem."""
+    for attr in ("executor", "base_sha", "branch"):
+        x, y = getattr(a, attr), getattr(b, attr)
+        if x and y and x != y:
+            return False
+    return True
 
 
 def _chain(claims, flags):
@@ -81,10 +101,14 @@ def _chain(claims, flags):
             superseded.add(tgt.claim_id)
     legacy = sorted((c for c in claims if c.generation != "v1" and c.claim_id not in superseded),
                     key=lambda c: (c.created_at, c.comment_id))
-    for old in legacy[:-1]:
-        superseded.add(old.claim_id)  # entre legados, o mais recente é o vigente (assumido, avisado)
+    assumed = False
+    for old, new in zip(legacy, legacy[1:]):
+        if _compatible(old, new):
+            superseded.add(old.claim_id)  # entre legados compatíveis, o mais recente é o vigente (assumido, avisado)
+            assumed = True
+        # divergência de executor/base/branch: ambos permanecem terminais -> claim_conflict (sem vencedor automático)
     terminals = [c for c in claims if c.claim_id not in superseded]
-    return terminals, superseded, len(legacy) > 1
+    return terminals, superseded, assumed
 
 
 def closed_status(n, ctx):
@@ -116,13 +140,13 @@ def closed_status(n, ctx):
     if not hs or len({h.raw_body for h in hs}) != 1:
         return "done_unverified", "handoff ausente ou conflitante"
     h = hs[-1]
-    order = {c.id: (c.created_at, c.id) for c in issue.comments}
-    executors = {c.executor for c in claims if c.executor}
+    executors = {identity_key(c.executor) for c in claims if c.executor}
+    rkey = identity_key(latest.reviewer)
     if (h.status != "PASS" or h.pr is None or not terminal.executor
-            or not latest.reviewer or latest.reviewer in executors
-            or latest.pr != h.pr or latest.head_sha != h.head_sha
-            or order[terminal.comment_id] >= order[h.comment_id]
-            or order[h.comment_id] >= order[latest.comment_id]):
+            or not rkey or rkey in executors or identity_key(terminal.executor) == rkey
+            or latest.pr not in (None, h.pr) or latest.head_sha != h.head_sha
+            or (terminal.created_at, terminal.comment_id) >= (h.created_at, h.comment_id)
+            or (h.created_at, h.comment_id) >= (latest.created_at, latest.comment_id)):
         return "done_unverified", "review não vinculada ao handoff final"
     matches = [p for p in ctx.prs if p.number == h.pr and n in p.linked_issues
                and p.state == "closed" and p.merged and p.head_sha == h.head_sha
@@ -194,27 +218,50 @@ def analyze(issue, ctx):
             warnings.append("handoff_unknown_claim:%d" % h.comment_id)
         elif cl.claim_id in superseded:
             warnings.append("stale_handoff:%d" % h.comment_id)
+            if h.status in ("BLOCKED", "INVALIDATED"):
+                blocking.append("stale_blocking_handoff:%d" % h.comment_id)  # renewal não apaga bloqueio/invalidação
         else:
             live_handoffs.setdefault(h.claim_id, []).append(h)
     for cid, hs in live_handoffs.items():
         if len({h.raw_body for h in hs}) > 1:
             blocking.append("handoff_conflict:%s" % cid)
+    claim_paths_all = []
+    for t in terminals:
+        try:
+            claim_paths_all.extend(dag.normalize_all(t.paths))
+        except dag.PathInvalid:
+            blocking.append("path_invalid")
     if len(terminals) == 1:
         t = terminals[0]
         view["claim"] = t.claim_id
-        view["lease_until"] = t.lease_until.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
-        view["_claim_paths"] = []
-        try:
-            view["_claim_paths"] = dag.normalize_all(t.paths)
-        except dag.PathInvalid:
-            blocking.append("path_invalid")
+        view["lease_until"] = fmt_precise(t.lease_until)
+        view["_claim_paths"] = list(claim_paths_all)
         view["_terminal"] = t
         hs = live_handoffs.get(t.claim_id)
         if hs and "handoff_conflict:%s" % t.claim_id not in blocking:
             h = hs[0]
+            execs = {identity_key(c.executor) for c in claims if c.executor}
+            bound = []
+            for r in reviews:
+                rkey = identity_key(r.reviewer)
+                if (r.created_at, r.comment_id) <= (h.created_at, h.comment_id):
+                    warnings.append("review_before_handoff:%d" % r.comment_id)
+                elif r.head_sha != h.head_sha or r.pr not in (None, h.pr):
+                    warnings.append("review_other_head:%d" % r.comment_id)
+                elif not rkey or rkey in execs:
+                    warnings.append("review_not_independent:%d" % r.comment_id)
+                else:
+                    bound.append(r)
+            verdict = bound[-1].verdict if bound else "MISSING"
+            view["review"] = verdict
+            view["_handoff"] = h
             view["handoff"] = {"status": h.status, "head_sha": h.head_sha, "pr": h.pr,
-                               "executor_delivery": h.status, "independent_review": "MISSING"}
-            view["state"] = "BLOCKED" if h.status == "BLOCKED" else "REVIEW"
+                               "executor_delivery": h.status, "independent_review": verdict}
+            view["state"] = "REVIEW"
+            if h.status in ("BLOCKED", "INVALIDATED"):
+                view["state"] = "BLOCKED"
+            if verdict in ("BLOCKED", "INVALIDATED"):
+                blocking.append("review_%s:%d" % (verdict.lower(), bound[-1].comment_id))
         else:
             exp = expired(ctx.now, t.lease_until)
             view["lease_expired"] = exp
@@ -222,10 +269,16 @@ def analyze(issue, ctx):
                 view["state"] = "CLAIMED"
                 blocking.append("lease_expired")
             else:
-                linked = [p for p in ctx.prs if issue.number in p.linked_issues and p.state == "open"]
+                linked = [p for p in ctx.prs if issue.number in p.linked_issues and p.state == "open" and not p.fork]
                 view["state"] = "RUNNING" if linked else "CLAIMED"
+    elif reviews:
+        warnings.append("review_without_live_handoff")
+    view["_claim_paths_all"] = claim_paths_all
     view["flags"] = sorted(set(blocking) | {f for f in flags if f in ("path_invalid", "paths_unknown")})
     view["_has_claim"] = bool(claims) or any(f.startswith("unparseable_claim") for f in flags)
+    # escopo ocupado = união de paths do corpo e de TODOS os claims; indeterminado => fail-closed para os demais
+    view["_scope_unknown"] = view["_has_claim"] and (
+        not claims or not (claim_paths_all or norm_paths) or "path_invalid" in view["flags"])
     if [b for b in blocking if b != "lease_expired"]:
         view["state"] = "BLOCKED"
     if view["state"] == "BACKLOG" and not terminals and not blocking:

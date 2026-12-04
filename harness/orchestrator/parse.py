@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
@@ -26,8 +27,17 @@ def compute_claim_id(issue, executor, base_sha, timestamp_utc):
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
 
 
-def canonical_payload(fields):
-    return "|".join(str(fields[k]) for k in ("issue", "executor", "base_sha", "timestamp_utc"))
+def _ignorable(ch):
+    cp = ord(ch)
+    return unicodedata.category(ch) in ("Cc", "Cf") or 0xFE00 <= cp <= 0xFE0F or 0xE0100 <= cp <= 0xE01EF \
+        or cp in (0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0)
+
+
+def identity_key(text):
+    """Forma canônica de identidade DECLARADA (mesma regra de harness.schemas.validate): NFKC, espaços
+    colapsados, ignoráveis removidos, casefold. Chave vazia equivale a identidade ausente."""
+    words = ("".join(ch for ch in w if not _ignorable(ch)) for w in unicodedata.normalize("NFKC", text or "").split())
+    return unicodedata.normalize("NFKC", " ".join(w for w in words if w).casefold())
 
 
 @dataclass(frozen=True)
@@ -64,6 +74,7 @@ class Handoff:
     follow_up: str
     evidence: str
     raw_body: str
+    created_at: object = None
 
 
 @dataclass(frozen=True)
@@ -76,6 +87,7 @@ class ReviewEvidence:
     verdict: str
     head_sha: str
     reviewer: str
+    created_at: object = None
 
 
 def _first_line(body):
@@ -259,7 +271,8 @@ def parse_handoff(comment, endpoint_issue):
     return Handoff(comment_id=comment.id, author=comment.user, edited=comment.updated_at != comment.created_at,
                    issue=issue, claim_id=fields["claim_id"], status=fields["status"], head_sha=fields["head_sha"],
                    pr=_pr_field(fields["pr"]), risk=fields["risk"], follow_up=fields["follow_up"],
-                   evidence=fields["evidence"], raw_body=comment.body.replace("\r\n", "\n").strip())
+                   evidence=fields["evidence"], raw_body=comment.body.replace("\r\n", "\n").strip(),
+                   created_at=_ts(comment.created_at, "created_at"))
 
 
 def parse_review(comment, endpoint_issue):
@@ -277,7 +290,8 @@ def parse_review(comment, endpoint_issue):
     return ReviewEvidence(comment_id=comment.id, author=comment.user,
                           edited=comment.updated_at != comment.created_at, issue=issue,
                           pr=_pr_field(fields.get("pr", "")), verdict=fields["verdict"],
-                          head_sha=fields["head_sha"], reviewer=fields["reviewer"])
+                          head_sha=fields["head_sha"], reviewer=fields["reviewer"],
+                          created_at=_ts(comment.created_at, "created_at"))
 
 
 def _section(body, title_pattern):
@@ -294,18 +308,29 @@ def _section(body, title_pattern):
     return out if inside or out else None
 
 
+_PLACEHOLDERS = {"n/a", "na", "tbd", "tba", "a definir", "indefinido", "-", "?", "todo"}
+
+
+def _has_fence(sec):
+    return any(re.match(r"^\s*(```|~~~)", ln) for ln in sec)
+
+
 def parse_dependencies(body):
-    """Explicit references only; hidden comments and ambiguous URLs cannot release a gate."""
+    """Referências explícitas `#N`; comentário oculto, URL, referência qualificada ou bloco de código não liberam gate."""
     sec = _section(body, r"Depend")
     if sec is None:
         return [], "seção Dependências ausente"
-    text = re.sub(r"<!--.*?-->", "", "\n".join(sec), flags=re.S)
+    if _has_fence(sec):
+        return [], "bloco de código na seção Dependências: declaração ambígua"
+    text = re.sub(r"<!--.*?-->", " ", "\n".join(sec), flags=re.S)
     if "<!--" in text or "-->" in text:
         return [], "comentário HTML incompleto"
     if re.search(r"https?://github\.com/[^/\s]+/[^/\s]+/issues/\d+\b", text, re.I):
         return [], "referência por URL ambígua: usar #N"
     text = re.sub(r"https?://\S+", " ", text)
-    deps = sorted({int(n) for n in re.findall(r"(?<![\w/])#(\d+)\b", text)})
+    if re.search(r"[\w.\-/]#\d+\b", text) or re.search(r"\bGH-\d+\b", text, re.I):
+        return [], "referência qualificada (owner/repo#N, GH-N ou colada a texto): usar #N isolado"
+    deps = sorted({int(n) for n in re.findall(r"#(\d+)\b", text)})
     none = any(re.fullmatch(r"(?:nenhuma|none)\.?", ln.strip(), re.I) for ln in text.splitlines())
     if deps and none:
         return [], "declarações de dependência contraditórias"
@@ -318,6 +343,8 @@ def parse_paths(body):
     sec = _section(body, r"Escopo")
     if sec is None:
         return [], "seção Escopo / paths exclusivos ausente"
+    if _has_fence(sec):
+        return [], "bloco de código na seção de escopo: declaração ambígua"
     paths, prose = [], False
     for line in sec:
         if not line.strip():
@@ -328,12 +355,16 @@ def parse_paths(body):
             re.fullmatch(r"[A-Za-z0-9_./\\-]+", p) and ("/" in p or "." in p or "\\" in p)
             for p in items
         )
+        if is_list and any(p.lower() in _PLACEHOLDERS for p in items):
+            return [], "placeholder no escopo (N/A, TBD...): escopo não declarado"
         if is_list:
             if prose:
                 return [], "paths após prosa de escopo: declaração ambígua"
             paths.extend(items)
         elif not paths or any("/" in x or "\\" in x for x in items):
             return [], "escopo contém declaração de path ambígua"
+        elif len(items) == 1 and re.fullmatch(r"[A-Za-z0-9_.-]+", items[0]):
+            return [], "token isolado no escopo (arquivo na raiz sem '/'?): declaração ambígua"
         else:
             prose = True
     return (paths, None) if paths else ([], "seção de escopo vazia")
