@@ -3,10 +3,10 @@
 import json
 import math
 import re
-import unicodedata
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from harness.schemas import minischema
+from harness.schemas.validate import PATH_MAX_LENGTH, PATH_PATTERNS, PROCEDURAL_PATTERNS, _norm_path
 
 from .hashing import _no_constant, _no_duplicates, has_surrogate
 
@@ -74,9 +74,20 @@ def discover_root(start):
     return start
 
 
+def _path_patterns():
+    return [re.compile(PROCEDURAL_PATTERNS.get(pat, pat)) for pat in PATH_PATTERNS]
+
+
+_PATH_REGEXES = _path_patterns()
+
+
 def safe_relative_path(value):
-    """True se value é caminho POSIX relativo seguro, sem '..', '.', drive, ADS ou chars inválidos do Windows."""
-    if not isinstance(value, str) or not value or "\\" in value or "\x00" in value:
+    """True se value é caminho POSIX relativo portátil. Mesma gramática de caminho do RunManifest (harness.schemas).
+
+    Além dos PATH_* de harness.schemas.validate (aliases do Windows, dispositivos, ~N, espaço/ponto final), recusa
+    drive, ADS, '..', '.', segmento em branco e caracteres inválidos do Windows.
+    """
+    if not isinstance(value, str) or not value or len(value) > PATH_MAX_LENGTH or "\\" in value or "\x00" in value:
         return False
     p = PurePosixPath(value)
     if p.is_absolute() or str(p) != value or not p.parts:
@@ -84,9 +95,12 @@ def safe_relative_path(value):
     wp = PureWindowsPath(value)
     if wp.drive or wp.root or wp.is_absolute():
         return False
+    if not all(rx.search(value) for rx in _PATH_REGEXES):
+        return False
     return all(
         part not in ("", ".", "..")
-        and not _WINDOWS_RESERVED.match(part)
+        and part.strip() != ""
+        and not _WINDOWS_RESERVED.match(part.strip())
         and not _INVALID_WIN_CHARS.search(part)
         and not part.endswith((".", " "))
         for part in p.parts
@@ -127,7 +141,7 @@ def validate_manifest(doc):
     names = [s["name"] for s in splits]
     if len(names) != len(set(names)):
         errors.append(_err("E_SPLITS", "/splits", "nomes de split repetidos"))
-    paths = [unicodedata.normalize("NFC", s["path"]).casefold() for s in splits]
+    paths = [_norm_path(s["path"]) for s in splits]
     if len(paths) != len(set(paths)):
         errors.append(_err("E_SPLITS", "/splits", "caminhos de split repetidos (comparados sem distinguir caixa)"))
     hashes = [s["sha256"] for s in splits]

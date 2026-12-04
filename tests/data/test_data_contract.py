@@ -371,8 +371,24 @@ class ReviewR2Tests(Workdir):
         self.assertIn("E_HASH_MISMATCH", codes(self.audit_raw(t)))
 
     def test_m2_reserved_console_names_rejected(self):
-        for name in ("CONIN$.jsonl", "conout$.jsonl", "a/CONIN$"):
-            self.assertFalse(contract.safe_relative_path(name), name)
+        bad = ("CONIN$.jsonl", "conout$.jsonl", "a/CONIN$", "CON .jsonl", "CON.jsonl", "COM0.jsonl", "com\u00b9.jsonl", "foo~1.jsonl",
+               "a\x7f.jsonl", " ", "   /x.jsonl", "a.jsonl.", "a /x.jsonl", "a\u00a0b.jsonl", "a\u200bb.jsonl", "x" * 5000)
+        for name in bad:
+            self.assertFalse(contract.safe_relative_path(name), repr(name))
+            with self.assertRaises(access.DataContractError, msg=repr(name)):
+                access._validate_relative_path(name)
+        for name in ("sub/dir/train.jsonl", "ok name/x.jsonl", "tests/data/fixtures/synthetic_v1/train.jsonl"):
+            self.assertTrue(contract.safe_relative_path(name), name)
+            access._validate_relative_path(name)
+        self.assertEqual(access._validate_relative_path("a/b.jsonl"), ("a", "b.jsonl"))
+        t = self.base_doc()  # os três validadores concordam com o RunManifest
+        t["splits"][0]["path"] = "CON .jsonl"
+        self.assertIn("E_PATH", codes(self.audit_raw(t)))
+
+    def test_m2_unicode_case_alias_of_split_path_rejected(self):
+        t = self.base_doc()
+        t["splits"][2]["path"] = "\uff34rain.jsonl"  # NFKC/casefold: Ｔrain.jsonl == train.jsonl
+        self.assertIn("E_SPLITS", codes(self.audit_raw(t)))
 
     def test_m3_non_finite_in_extensions_rejected(self):
         t = self.base_doc()

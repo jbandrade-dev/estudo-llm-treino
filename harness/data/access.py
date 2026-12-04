@@ -32,6 +32,8 @@ def _validate_relative_path(raw_path):
     """Valida caminho relativo portátil e rejeita drives, ADS, escapes e aliases Windows."""
     if not isinstance(raw_path, str) or not raw_path:
         raise DataContractError("caminho de split inválido: %r" % (raw_path,))
+    if not contract.safe_relative_path(raw_path):
+        raise DataContractError("caminho de split fora da gramática portátil: %s" % raw_path)
     if "\\" in raw_path or ":" in raw_path or raw_path.startswith("/"):
         raise DataContractError("caminho de split deve ser relativo e seguro: %s" % raw_path)
     win_path = PureWindowsPath(raw_path)
