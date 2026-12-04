@@ -195,6 +195,8 @@ class A02Parse(unittest.TestCase):
         self.assertTrue(prob is not None or 3 in deps)
         deps, prob = parse.parse_dependencies("## Dependências\nNenh<!-- x -->uma\n")
         self.assertIsNotNone(prob)
+        self.assertIsNotNone(parse.parse_dependencies("## Dependências\nissue<!-- x -->#3\nNenh<!-- x -->uma\n")[1])
+        self.assertIsNotNone(parse.parse_dependencies("## Dependências\n#2\n<!-- #9 -->\n")[1])
         self.assertIsNotNone(parse.parse_dependencies("## Dependências\nGH-5\n")[1])
         self.assertIsNotNone(parse.parse_dependencies("## Dependências\n```\n#5\n```\n#2\n")[1])
         self.assertEqual(parse.parse_dependencies("## Dependências\n#2 (H00), #3\n"), ([2, 3], None))
@@ -306,6 +308,12 @@ class A05Identity(unittest.TestCase):
         got = GhRestAdapter("o/r", runner=lambda argv, t: (0, json.dumps(prs), "")).list_prs().issues[0]
         self.assertEqual(got.linked_issues, (3, 7, 9))
         self.assertFalse(got.fork)
+
+    def test_pr_without_head_is_incomplete_read_not_silent_drop(self):
+        prs = [{"number": 40, "state": "open", "draft": False, "merged_at": None, "body": "- Closes #3, #7\n"}]
+        lst = GhRestAdapter("o/r", runner=lambda argv, t: (0, json.dumps(prs), "")).list_prs()
+        self.assertFalse(lst.complete)
+        self.assertTrue(lst.problems)
 
     def test_fork_pr_does_not_make_issue_running(self):
         c, _ = claim(7)

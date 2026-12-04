@@ -322,9 +322,10 @@ def parse_dependencies(body):
         return [], "seção Dependências ausente"
     if _has_fence(sec):
         return [], "bloco de código na seção Dependências: declaração ambígua"
-    text = re.sub(r"<!--.*?-->", " ", "\n".join(sec), flags=re.S)
-    if "<!--" in text or "-->" in text:
-        return [], "comentário HTML incompleto"
+    raw = "\n".join(sec)
+    if "<!--" in raw or "-->" in raw:
+        return [], "comentário HTML na seção Dependências: declaração oculta/ambígua"
+    text = raw
     if re.search(r"https?://github\.com/[^/\s]+/[^/\s]+/issues/\d+\b", text, re.I):
         return [], "referência por URL ambígua: usar #N"
     text = re.sub(r"https?://\S+", " ", text)

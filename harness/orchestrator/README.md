@@ -30,7 +30,7 @@ Códigos de saída: 0 ok · 2 uso inválido · 3 recusado (não ready, dependên
 - **Gate.** O orquestrador não verifica gates científicos. `ready` só é verdadeiro com `--gates-verified N` informado pelo coordenador. Sem isso a issue sai como candidata estrutural (`state: READY`, `ready: false`).
 - **Sem exceções automáticas.** Dependências condicionais e exclusões de path (ex.: #25 vs #6) não são resolvidas por tabela: o MVP reporta conflitos e o coordenador decide.
 - Texto gerado recusa token (GitHub, HF, `sk-`, AWS, Google), chave privada, e-mail, caminho absoluto privado (inclusive entre crases/aspas) ou de drive Windows; diagnósticos (`warnings`) nunca ecoam valores sensíveis.
-- Dependências/escopo ambíguos fecham: `owner/repo#N`, `GH-N`, `#N` colado a texto, bloco de código na seção, `N/A`/`TBD` ou arquivo na raiz sem `/` no escopo. Comentário HTML é substituído por espaço.
+- Dependências/escopo ambíguos fecham: `owner/repo#N`, `GH-N`, `#N` colado a texto, bloco de código na seção, `N/A`/`TBD` ou arquivo na raiz sem `/` no escopo. Qualquer comentário HTML na seção Dependências é recusado (declaração oculta).
 
 ## Formato (provisório, `claim/v1`)
 
