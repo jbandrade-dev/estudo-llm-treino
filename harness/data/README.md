@@ -3,7 +3,7 @@
 Contrato versionado de dataset: `DatasetManifest v1` (`dataset_manifest/1`), auditoria, acesso a splits e normalização
 só no treino. Somente stdlib (Python 3), CPU, sem rede. Contrato novo, sem ADR próprio: alterar campos exige nova
 versão (`.v2.`) e, se afetar outro agente, ADR. Publicar este contrato é um checkpoint de coordenação, não PASS, merge
-nem promoção de modelo. Base: `1eff35ec`.
+nem promoção de modelo. Base: `d5000afd` (main com #42; o CLAIM original partiu de `1eff35ec`).
 
 ## Princípios
 

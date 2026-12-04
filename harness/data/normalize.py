@@ -7,9 +7,11 @@ treino em que foram ajustadas, para a auditoria provar a origem. Val/test/holdou
 from collections.abc import Mapping
 import json
 import math
+import re
 import statistics
 
 STATS_VERSION = "engmath-train-stats/1"
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 class NormalizationError(ValueError):
@@ -94,8 +96,11 @@ def fit_train_stats(rows, fields, *, role, source_sha256):
     """Ajusta média/desvio populacional/mín/máx por campo numérico. role precisa ser 'train'."""
     if role != "train":
         raise NormalizationError("normalização só pode ser ajustada no split de treino (role=%r)" % (role,))
-    if not isinstance(source_sha256, str):
-        raise NormalizationError("source_sha256 inválido")
+    if not isinstance(source_sha256, str) or not _SHA256_RE.match(source_sha256):
+        raise NormalizationError("source_sha256 inválido (esperado 64 hex minúsculos)")
+    fields = list(fields)
+    if not fields:
+        raise NormalizationError("nenhum campo para normalizar")
     rows = list(rows)
     if not rows:
         raise NormalizationError("split de treino vazio")
@@ -171,10 +176,10 @@ def apply_stats(row, stats):
     """Padroniza os campos ajustados; desvio zero vira 0.0 (nunca divide por zero). Não altera a linha original."""
     if not isinstance(row, Mapping) or not isinstance(stats, Mapping):
         raise NormalizationError("argumentos inválidos para apply_stats")
-    if "stats_version" in stats and stats["stats_version"] != STATS_VERSION:
+    if stats.get("stats_version") != STATS_VERSION:
         raise NormalizationError("stats com formato inesperado")
-    if "fitted_on" in stats and stats["fitted_on"] != "train":
-        raise NormalizationError("stats inválido: fitted_on=%r" % (stats["fitted_on"],))
+    if stats.get("fitted_on") != "train":
+        raise NormalizationError("stats inválido: fitted_on=%r (esperado 'train')" % (stats.get("fitted_on"),))
     if "source_sha256" in stats and not isinstance(stats["source_sha256"], str):
         raise NormalizationError("stats com formato inesperado")
     if "n" in stats and (isinstance(stats["n"], bool) or not isinstance(stats["n"], int) or stats["n"] < 1):

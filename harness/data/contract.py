@@ -110,16 +110,19 @@ def validate_manifest(doc):
     if errors:
         return errors
     prov, lic = doc["provenance"], doc["license"]
-    if prov["kind"] == "synthetic" and lic["status"] != "not_applicable_synthetic":
-        errors.append(_err("E_LICENSE_BLOCKED", "/license/status", "dado sintético exige status not_applicable_synthetic com justificativa"))
-    if prov["kind"] == "external":
+    if prov["kind"] == "synthetic":
+        if lic["status"] != "not_applicable_synthetic":
+            errors.append(_err("E_LICENSE_BLOCKED", "/license/status",
+                               "dado sintético exige status not_applicable_synthetic com justificativa (status=%s)" % lic["status"]))
+    else:
         if lic["status"] != "verified":
             errors.append(_err("E_LICENSE_BLOCKED", "/license/status",
                                "fonte externa sem licença verificada (status=%s) é bloqueada" % lic["status"]))
         elif not (lic.get("spdx") and lic.get("terms_url")):
             errors.append(_err("E_LICENSE_BLOCKED", "/license", "licença verificada exige spdx e terms_url"))
-    elif lic["status"] in ("unknown", "restricted"):
-        errors.append(_err("E_LICENSE_BLOCKED", "/license/status", "licença %s bloqueia o uso" % lic["status"]))
+    excluded = doc.get("excluded")
+    if excluded is not None and sum(excluded["reasons"].values()) != excluded["count"]:
+        errors.append(_err("E_COUNT_MISMATCH", "/excluded", "excluded.count difere da soma de excluded.reasons"))
     splits = doc["splits"]
     names = [s["name"] for s in splits]
     if len(names) != len(set(names)):
@@ -137,6 +140,8 @@ def validate_manifest(doc):
     for i, s in enumerate(splits):
         if not safe_relative_path(s["path"]):
             errors.append(_err("E_PATH", "/splits/%d/path" % i, "caminho deve ser relativo, POSIX e sem '..'"))
+        if s["records"] < 1:
+            errors.append(_err("E_EMPTY_SPLIT", "/splits/%d/records" % i, "split vazio não é aceito"))
         if sum(s["classes"].values()) != s["records"]:
             errors.append(_err("E_COUNT_MISMATCH", "/splits/%d/classes" % i, "soma das classes difere de records"))
     if doc["split_unit"] == "group" and "group_key" not in doc:

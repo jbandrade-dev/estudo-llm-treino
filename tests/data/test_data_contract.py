@@ -164,8 +164,14 @@ class IntegrityTests(Workdir):
             self.assertEqual(problems[0][0], "E_INVALID_JSON", blob)
         records, problems = hashing.parse_jsonl(b'{"x": 1e300, "y": 3}\n')
         self.assertEqual((len(records), problems), (1, []))
-        with self.assertRaises(normalize.NormalizationError):
-            normalize.loads_stats(b'{"stats_version": "x", "fitted_on": "train", "source_sha256": "0", "n": 1e999, "fields": {}}')
+        good = json.loads((FIX / "train_stats.json").read_text(encoding="utf-8"))
+        self.assertEqual(normalize.loads_stats(normalize.dumps_stats(good))["n"], 12)  # payload válido passa
+        text = (FIX / "train_stats.json").read_text(encoding="utf-8")
+        for bad in ("1e999", "NaN", "Infinity", "-Infinity"):
+            payload = text.replace('"mean": 675.0', '"mean": %s' % bad).encode("utf-8")
+            self.assertNotEqual(payload, text.encode("utf-8"), bad)
+            with self.assertRaises(normalize.NormalizationError, msg=bad):
+                normalize.loads_stats(payload)
 
     def test_record_and_class_counts_checked_against_manifest(self):
         doc = self.base_doc()
@@ -395,6 +401,136 @@ class ReviewR2Tests(Workdir):
         code = cli.main(["fill-manifest", str(self.dir / "t.json"), "--out", str(self.dir / "o.json"), "--base-dir", str(self.dir)], out=out)
         self.assertEqual(code, cli.EXIT_FAIL)
         self.assertTrue(out.getvalue().startswith("FAIL"))
+
+
+class ReviewR2FollowUpTests(Workdir):
+    """L1-L3 da revisão REV05-R2: reconciliação de contagens, stats estritos e cobertura negativa."""
+
+    def bad(self, mutate):
+        t = self.base_doc()
+        mutate(t)
+        return codes(self.audit_raw(t))
+
+    def retarget(self, doc, name):
+        """Reaponta sha256/bytes do split `name` aos bytes atuais, sem parsear (para dados propositalmente ruins)."""
+        data = (self.dir / (name + ".jsonl")).read_bytes()
+        for sp in doc["splits"]:
+            if sp["name"] == name:
+                sp.update(sha256=hashing.sha256_bytes(data), bytes=len(data))
+                sp.pop("sha256_lf_normalized", None)
+        doc.pop("normalization", None)
+        return doc
+
+    def test_l1_excluded_count_must_match_reasons(self):
+        self.assertIn("E_COUNT_MISMATCH", self.bad(lambda t: t.update(excluded={"count": 100, "reasons": {}})))
+        self.assertIn("E_COUNT_MISMATCH", self.bad(lambda t: t.update(excluded={"count": 0, "reasons": {"pii": 5}})))
+        self.assertNotIn("E_COUNT_MISMATCH", self.bad(lambda t: t.update(excluded={"count": 5, "reasons": {"pii": 2, "dup": 3}})))
+
+    def test_l2a_stats_must_declare_train_and_valid_inputs(self):
+        stats = normalize.fit_train_stats([{"x": 1}, {"x": 3}], ["x"], role="train", source_sha256="a" * 64)
+        for key in ("fitted_on", "stats_version"):
+            broken = {k: v for k, v in stats.items() if k != key}
+            with self.assertRaises(normalize.NormalizationError, msg=key):
+                normalize.apply_stats({"x": 1}, broken)
+        with self.assertRaises(normalize.NormalizationError):
+            normalize.apply_stats({"x": 1}, dict(stats, fitted_on="val"))
+        with self.assertRaises(normalize.NormalizationError):
+            normalize.fit_train_stats([{"x": 1}], [], role="train", source_sha256="a" * 64)
+        for bad in ("", "xyz", "A" * 64, "a" * 63):
+            with self.assertRaises(normalize.NormalizationError, msg=bad):
+                normalize.fit_train_stats([{"x": 1}], ["x"], role="train", source_sha256=bad)
+
+    def test_l2b_license_error_is_not_duplicated(self):
+        t = self.base_doc()
+        t["license"]["status"] = "unknown"
+        errs = [e for e in contract.validate_manifest(t) if e["code"] == "E_LICENSE_BLOCKED"]
+        self.assertEqual(len(errs), 1)
+
+    def test_l2c_empty_split_is_rejected(self):
+        (self.dir / "val.jsonl").write_bytes(b"")
+        doc = self.retarget(self.base_doc(), "val")
+        doc["splits"][1].update(records=0, classes={})
+        self.assertIn("E_EMPTY_SPLIT", codes(self.audit_raw(doc)))
+
+    def test_l3_non_finite_numbers_in_manifest_and_audit(self):
+        text = (self.dir / "manifest.json").read_text(encoding="utf-8")
+        for bad in ("1e999", "NaN", "Infinity", "-Infinity"):
+            (self.dir / "manifest.json").write_text(text.rstrip()[:-1] + ', "x-n": %s}' % bad, encoding="utf-8")
+            _, load_errors = contract.load_manifest(self.dir / "manifest.json")
+            self.assertEqual(load_errors[0]["code"], "E_INVALID_JSON", bad)
+            self.assertEqual(codes(self.audit_dir()), {"E_INVALID_JSON"}, bad)
+
+    def test_l3_invalid_sha256_format_is_schema_error(self):
+        for bad in ("", "ABC", "G" * 64, "a" * 63, "A" * 64):
+            self.assertIn("E_SCHEMA", self.bad(lambda t, b=bad: t["splits"][0].update(sha256=b)), bad)
+
+    def test_l3_invalid_utf8_and_missing_final_newline(self):
+        p = self.dir / "val.jsonl"
+        good = p.read_bytes()
+        p.write_bytes(b'{"id": "\xff"}\n')
+        self.assertIn("E_ENCODING", codes(self.audit_raw(self.retarget(self.base_doc(), "val"))))
+        p.write_bytes(good.rstrip(b"\n"))
+        self.assertIn("E_FINAL_NEWLINE", codes(self.audit_raw(self.retarget(self.base_doc(), "val"))))
+
+    def four_split_doc(self):
+        rows = [dict(r, id="fx_%06d" % (300000 + i), group="g9%d" % i, prompt="Teste de carga %d com fatores distintos para o painel %s" % (i, "abcd"[i]))
+                for i, r in enumerate(self.rows("test"))]
+        self.write_rows("stress", rows)
+        t = copy.deepcopy(self.template)
+        t["splits"].append({"name": "stress", "role": "holdout", "path": "stress.jsonl"})
+        return build.fill_manifest(t, self.dir)
+
+    def test_l3_fourth_split_holdout_role_in_audit_and_access(self):
+        doc = self.four_split_doc()
+        doc.pop("normalization")
+        report = self.audit_raw(doc)
+        self.assertEqual(report["status"], "OK", report["errors"])
+        manifest = self.dir / "manifest.json"
+        kw = {"base_dir": self.dir}
+        self.assertEqual(len(access.open_split(manifest, "stress", purpose="evaluate", **kw)), 4)
+        for purpose in ("train", "validate"):
+            with self.assertRaises(access.HoldoutAccessError):
+                access.open_split(manifest, "stress", purpose=purpose, **kw)
+
+    def test_l3_leakage_between_each_split_pair(self):
+        doc = self.four_split_doc()
+        doc.pop("normalization")
+        pairs = {"train|val": ("train", "val"), "val|test": ("val", "test"), "train|stress": ("train", "stress")}
+        for label, (a, b) in pairs.items():
+            fresh = copy.deepcopy(self.template)
+            fresh.pop("normalization")
+            fresh["splits"].append({"name": "stress", "role": "holdout", "path": "stress.jsonl"})
+            ra, rb = self.rows(a), self.rows(b)
+            rb[0]["prompt"] = ra[0]["prompt"]
+            rb[0]["id"] = ra[0]["id"]
+            self.write_rows(b, rb)
+            report = self.audit_raw(build.fill_manifest(fresh, self.dir))
+            self.assertTrue({"E_LEAK_ID", "E_LEAK_EXACT"} <= codes(report), label)
+            self.assertTrue(any(e["where"] == label for e in report["errors"]), (label, report["errors"]))
+            for name in ("train", "val", "test", "stress"):  # restaura
+                shutil.copy(FIX / (name + ".jsonl"), self.dir / (name + ".jsonl")) if name != "stress" else self.four_split_doc()
+
+    @unittest.skipUnless(hasattr(__import__("os"), "symlink"), "sem suporte a symlink")
+    def test_l3_symlinked_split_is_rejected(self):
+        import os
+        target = self.dir / "real_train.jsonl"
+        (self.dir / "train.jsonl").rename(target)
+        try:
+            os.symlink(target, self.dir / "train.jsonl")
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink não permitido neste ambiente")
+        report = self.audit_dir()
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(codes(report) & {"E_PATH", "E_MISSING_FILE"}, report["errors"])
+        with self.assertRaises(access.DataContractError):
+            access.open_split(self.dir / "manifest.json", "train", purpose="train", base_dir=self.dir)
+
+    def test_l3_external_with_restricted_or_synthetic_status(self):
+        for status in ("restricted", "not_applicable_synthetic", "unknown"):
+            def m(t, st=status):
+                t["provenance"]["kind"] = "external"
+                t["license"] = {"status": st, "justification": "x"}
+            self.assertIn("E_LICENSE_BLOCKED", self.bad(m), status)
 
 
 def contract_errors(doc):
