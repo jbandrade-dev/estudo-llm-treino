@@ -55,6 +55,14 @@ def _no_constant(name):
     raise ValueError("constante não permitida: %s" % name)
 
 
+def finite_float(token):
+    """parse_float estrito: número JSON que estoura o double (ex.: 1e999) é erro, nunca inf em silêncio."""
+    value = float(token)
+    if value in (float("inf"), float("-inf")) or value != value:
+        raise ValueError("número não finito: %s" % token)
+    return value
+
+
 def parse_jsonl(data):
     """Lê JSONL estrito a partir dos bytes brutos. Retorna (registros, problemas).
 
@@ -82,8 +90,8 @@ def parse_jsonl(data):
             problems.append(("E_BLANK_LINE", "linha %d em branco" % number))
             continue
         try:
-            obj = json.loads(line, object_pairs_hook=_no_duplicates, parse_constant=_no_constant)
-        except ValueError as exc:
+            obj = json.loads(line, object_pairs_hook=_no_duplicates, parse_constant=_no_constant, parse_float=finite_float)
+        except (ValueError, RecursionError) as exc:
             problems.append(("E_INVALID_JSON", "linha %d: %s" % (number, exc)))
             continue
         if not isinstance(obj, dict):

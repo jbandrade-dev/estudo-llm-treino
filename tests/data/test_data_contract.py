@@ -157,6 +157,16 @@ class IntegrityTests(Workdir):
         _, problems = hashing.parse_jsonl((self.dir / "val.jsonl").read_bytes())
         self.assertEqual(problems[0][0], "E_INVALID_JSON")
 
+    def test_overflowing_json_numbers_are_rejected_not_turned_into_inf(self):
+        for blob in (b'{"x": 1e999}\n', b'{"x": -1e999}\n', b'{"x": [1e400]}\n'):
+            records, problems = hashing.parse_jsonl(blob)
+            self.assertEqual(records, [], blob)
+            self.assertEqual(problems[0][0], "E_INVALID_JSON", blob)
+        records, problems = hashing.parse_jsonl(b'{"x": 1e300, "y": 3}\n')
+        self.assertEqual((len(records), problems), (1, []))
+        with self.assertRaises(normalize.NormalizationError):
+            normalize.loads_stats(b'{"stats_version": "x", "fitted_on": "train", "source_sha256": "0", "n": 1e999, "fields": {}}')
+
     def test_record_and_class_counts_checked_against_manifest(self):
         doc = self.base_doc()
         doc["splits"][0]["records"] = 11

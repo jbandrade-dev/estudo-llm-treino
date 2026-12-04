@@ -99,6 +99,13 @@ def dumps_stats(stats):
     return (raw + "\n").encode("ascii")
 
 
+def _finite_float_token(token):
+    value = float(token)
+    if value in (float("inf"), float("-inf")):
+        raise ValueError("número não finito: %s" % token)
+    return value
+
+
 def loads_stats(raw):
     if not isinstance(raw, (bytes, bytearray, memoryview)):
         raise NormalizationError("stats inválido: esperado bytes")
@@ -107,6 +114,7 @@ def loads_stats(raw):
         stats = json.loads(
             text,
             parse_constant=_reject_non_finite_json,
+            parse_float=_finite_float_token,
             object_pairs_hook=_unique_keys_dict,
         )
     except (ValueError, OverflowError, RecursionError) as exc:
