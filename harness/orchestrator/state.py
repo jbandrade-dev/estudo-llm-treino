@@ -225,7 +225,7 @@ def analyze(issue, ctx):
             all_keys = {identity_key(c.executor) for c in claims if c.executor}
             for r in reviews:
                 if (r.verdict in ("BLOCKED", "INVALIDATED") and (r.created_at, r.comment_id) > (h.created_at, h.comment_id)
-                        and r.head_sha == h.head_sha and r.pr in (None, h.pr)
+                        and r.head_sha == h.head_sha  # veredito negativo: `pr` divergente não serve de saída (R4)
                         and identity_key(r.reviewer) and identity_key(r.reviewer) not in all_keys):
                     blocking.append("stale_blocking_review:%d" % r.comment_id)  # idem para REVIEW independente
         else:
@@ -254,11 +254,14 @@ def analyze(issue, ctx):
                 rkey = identity_key(r.reviewer)
                 if (r.created_at, r.comment_id) <= (h.created_at, h.comment_id):
                     warnings.append("review_before_handoff:%d" % r.comment_id)
-                elif r.head_sha != h.head_sha or r.pr not in (None, h.pr):
+                elif r.head_sha != h.head_sha or (r.pr not in (None, h.pr) and r.verdict not in ("BLOCKED", "INVALIDATED")):
                     warnings.append("review_other_head:%d" % r.comment_id)
                 elif not rkey or rkey in execs:
                     warnings.append("review_not_independent:%d" % r.comment_id)
                 else:
+                    if r.pr not in (None, h.pr):
+                        # mesmo head_sha, `pr` divergente: só um veredito negativo chega aqui e continua bloqueante (R4)
+                        warnings.append("review_pr_mismatch:%d" % r.comment_id)
                     bound.append(r)
             verdict = bound[-1].verdict if bound else "MISSING"
             view["review"] = verdict
