@@ -11,6 +11,11 @@ from pathlib import Path
 
 from harness.eval import cli, guards, paired, reference, scorer
 
+import sys as _sys
+from pathlib import Path as _Path
+
+_sys.path.insert(0, str(_Path(__file__).resolve().parent))  # _helpers em discover -s tests e -s tests/science
+
 from _helpers import generated_cases, perfect_predictions, toy_logits
 
 ROOT = Path(__file__).resolve().parents[2]

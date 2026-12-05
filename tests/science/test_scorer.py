@@ -6,6 +6,11 @@ import unittest
 
 from harness.eval import scorer
 
+import sys as _sys
+from pathlib import Path as _Path
+
+_sys.path.insert(0, str(_Path(__file__).resolve().parent))  # _helpers em discover -s tests e -s tests/science
+
 from _helpers import generated_cases, perfect_predictions
 
 
