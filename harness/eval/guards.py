@@ -68,11 +68,12 @@ class GuardLog:
     def verdict(self, required=REQUIRED_PREFLIGHT):
         seen = {}
         for r in self.results:
-            # Uma falha nunca é apagada por uma execução posterior bem-sucedida da mesma guarda.
-            if seen.get(r.name) != FAIL:
+            # Só PASS explícito conta como aprovação. Qualquer outro status (FAIL, SKIPPED, ERROR...) reprova a
+            # guarda, e uma reprovação nunca é apagada por uma execução posterior bem-sucedida da mesma guarda.
+            if seen.get(r.name, PASS) == PASS:
                 seen[r.name] = r.status
         missing = [n for n in required if n not in seen]
-        failed = sorted(n for n, s in seen.items() if s == FAIL)
+        failed = sorted(n for n, s in seen.items() if s != PASS)
         status = PASS if not missing and not failed else FAIL
         return {"status": status, "missing": missing, "failed": failed,
                 "invoked": sorted(seen), "results": [r.as_dict() for r in self.results]}
@@ -174,10 +175,11 @@ def label_mask(input_ids, labels, *, prompt_len, attention_mask=None, eos_id=Non
 # 4. Cobertura do sampler
 
 
-def sampler_coverage(dataset_ids, seen_ids, *, allow_partial_last_epoch=True):
+def sampler_coverage(dataset_ids, seen_ids, *, allow_partial_last_epoch=True, min_full_epochs=None):
     """`seen_ids`: ids na ordem em que o sampler os entregou. Divide em épocas de len(dataset_ids) e exige, por época,
     cada id exatamente uma vez (sem reposição, sem descarte, sem id estranho). A última época pode ser parcial se
-    permitido, mas sem repetição. Detecta amostragem com reposição e descarte silencioso de dados (lição BEE)."""
+    permitido, mas sem repetição. `min_full_epochs` exige esse número de épocas completas (orçamento que não vê o
+    treino inteiro é descarte silencioso). Detecta amostragem com reposição e descarte silencioso de dados (lição BEE)."""
     name = "sampler_coverage"
     universe = [str(x) for x in dataset_ids]
     seen = [str(x) for x in seen_ids]
@@ -207,6 +209,9 @@ def sampler_coverage(dataset_ids, seen_ids, *, allow_partial_last_epoch=True):
             problems.append("última época parcial (%d de %d) não permitida" % (len(chunk), n))
     if not seen:
         problems.append("sampler não entregou nenhum exemplo")
+    if min_full_epochs is not None and full < min_full_epochs:
+        problems.append("%d época(s) completa(s) < mínimo %d (exemplos nunca vistos: %d)"
+                        % (full, min_full_epochs, len(uset - set(seen))))
     never = sorted(uset - set(seen))
     return _result(name, problems, dataset_size=n, delivered=len(seen), full_epochs=full,
                    partial_last_epoch=len(seen) % n, never_seen=len(never))
@@ -250,7 +255,8 @@ def token_lengths(rows, tokenize, render_prompt, render_completion):
 
 def expected_optimizer_steps(n_examples, *, per_device_batch, grad_accum, world_size=1, epochs=None, max_steps=None):
     """Convenção declarada: micro-lotes por época = ceil(n / (batch * world)); steps por época =
-    ceil(micro-lotes / grad_accum). `max_steps` (> 0) substitui épocas. Retorna (steps, exemplos_consumidos)."""
+    ceil(micro-lotes / grad_accum). `max_steps` (> 0) substitui épocas. `epochs` precisa ser inteiro (fracionário é
+    recusado, não truncado). Retorna (steps, exemplos_consumidos)."""
     for k, v in (("n_examples", n_examples), ("per_device_batch", per_device_batch), ("grad_accum", grad_accum),
                  ("world_size", world_size)):
         if int(v) <= 0:
@@ -258,8 +264,12 @@ def expected_optimizer_steps(n_examples, *, per_device_batch, grad_accum, world_
     per_step = per_device_batch * grad_accum * world_size
     if max_steps is not None and max_steps > 0:
         return int(max_steps), int(max_steps) * per_step
-    if epochs is None or epochs <= 0:
+    if epochs is None or isinstance(epochs, bool) or epochs <= 0:
         raise ValueError("informe epochs > 0 ou max_steps > 0")
+    if int(epochs) != epochs:
+        # O Trainer do HF aceita épocas fracionárias com regra própria de arredondamento; aqui não se adivinha:
+        # use max_steps (o que train_kaggle.py já faz) para orçamentos fracionários.
+        raise ValueError("epochs fracionário (%r) não suportado; use max_steps" % (epochs,))
     micro = math.ceil(n_examples / (per_device_batch * world_size))
     steps_per_epoch = math.ceil(micro / grad_accum)
     return steps_per_epoch * int(epochs), n_examples * int(epochs)

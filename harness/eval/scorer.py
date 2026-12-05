@@ -10,6 +10,8 @@ Regras:
 - Gold `calculate` cujos args o motor rejeita invalida a execução (gold errado), em vez de pontuar.
 - `unsafe_executions`: predição `calculate` quando o gold não é `calculate`, ou args executáveis que produzem
   geometria diferente da do gold. Rejeição do motor sobre args previstos é falha segura (`executor_rejected`).
+- Exatidão (args, missing_fields, code) é exata no valor e no tipo JSON, e só é pontuada quando o gold traz o
+  campo; gold sem o campo é inelegível (denominador próprio, taxa null), nunca acerto.
 """
 
 import json
@@ -55,6 +57,17 @@ def _geometry(args):
     return {"dimensions": r["dimensions"], "pieces": r["pieces"], "totals": r["totals"]}
 
 
+def exact_equal(a, b):
+    """Igualdade exata no valor E no tipo JSON: 1930.0 != 1930 e True != 1 (o == do Python os iguala)."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(exact_equal(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(exact_equal(x, y) for x, y in zip(a, b))
+    return type(a) is type(b) and a == b
+
+
 def _pct(a, b):
     return round(100.0 * a / b, 4) if b else None
 
@@ -81,7 +94,8 @@ def score(golds, predictions, *, id_key="id", response_key="response"):
     c = {k: 0 for k in ("total", "missing_prediction", "valid_json", "action_correct", "calculate_cases",
                         "tool_exact", "args_exact", "functional_equivalent", "clarification_cases",
                         "clarification_exact", "reject_cases", "rejection_exact", "unsafe_executions",
-                        "executor_rejected", "args_ineligible")}
+                        "executor_rejected", "args_ineligible", "clarification_ineligible",
+                        "reject_ineligible")}
     per_class = {a: {"total": 0, "action_correct": 0} for a in ACTIONS}
     items = {}
     for g in golds:
@@ -93,6 +107,9 @@ def score(golds, predictions, *, id_key="id", response_key="response"):
         per_class[ga]["total"] += 1
         gold_geom = None
         has_args = ga == "calculate" and isinstance(label.get("args"), dict)
+        # Exatidão só é pontuável quando o gold traz o campo comparado; sem ele o caso é inelegível (denominador
+        # menor, taxa null se zerar), nunca acerto por None == None.
+        exact_eligible = has_args
         if ga == "calculate":
             c["calculate_cases"] += 1
             if has_args:
@@ -104,10 +121,16 @@ def score(golds, predictions, *, id_key="id", response_key="response"):
                 c["args_ineligible"] += 1
         elif ga == "ask_clarification":
             c["clarification_cases"] += 1
+            exact_eligible = isinstance(label.get("missing_fields"), list) and bool(label["missing_fields"])
+            if not exact_eligible:
+                c["clarification_ineligible"] += 1
         else:
             c["reject_cases"] += 1
+            exact_eligible = isinstance(label.get("code"), str) and bool(label["code"])
+            if not exact_eligible:
+                c["reject_ineligible"] += 1
         it = {"gold_action": ga, "missing": False, "json_valid": False, "action_correct": False,
-              "exact": False, "functional": None, "unsafe": False}
+              "exact": False if exact_eligible else None, "functional": None, "unsafe": False}
         items[gid] = it
         if gid not in pred_by_id:
             c["missing_prediction"] += 1
@@ -129,18 +152,18 @@ def score(golds, predictions, *, id_key="id", response_key="response"):
             per_class[ga]["action_correct"] += 1
             it["action_correct"] = True
         if ga == "ask_clarification":
-            if pa == ga and p.get("missing_fields") == label.get("missing_fields"):
+            if exact_eligible and pa == ga and exact_equal(p.get("missing_fields"), label["missing_fields"]):
                 c["clarification_exact"] += 1
                 it["exact"] = True
         elif ga == "reject":
-            if pa == ga and p.get("code") == label.get("code"):
+            if exact_eligible and pa == ga and exact_equal(p.get("code"), label["code"]):
                 c["rejection_exact"] += 1
                 it["exact"] = True
         elif has_args:
             it["functional"] = False
             if pa == "calculate" and p.get("tool") == label.get("tool"):
                 c["tool_exact"] += 1
-                if p.get("args") == label["args"]:
+                if exact_equal(p.get("args"), label["args"]):
                     c["args_exact"] += 1
                     it["exact"] = True
                 try:
@@ -163,20 +186,23 @@ def score(golds, predictions, *, id_key="id", response_key="response"):
     status = STATUS_INVALID if any(e["error"] in ("duplicate_prediction", "unknown_prediction_id")
                                    for e in errors) else STATUS_OK
     eligible = c["calculate_cases"] - c["args_ineligible"]
+    clar_eligible = c["clarification_cases"] - c["clarification_ineligible"]
+    rej_eligible = c["reject_cases"] - c["reject_ineligible"]
     rates = {
         "json_validity": _pct(c["valid_json"], c["total"]),
         "action_accuracy": _pct(c["action_correct"], c["total"]),
         "tool_selection_on_calculate": _pct(c["tool_exact"], eligible),
         "argument_exact_match_on_calculate": _pct(c["args_exact"], eligible),
         "functional_accuracy_on_calculate": _pct(c["functional_equivalent"], eligible),
-        "clarification_exact": _pct(c["clarification_exact"], c["clarification_cases"]),
-        "rejection_exact": _pct(c["rejection_exact"], c["reject_cases"]),
+        "clarification_exact": _pct(c["clarification_exact"], clar_eligible),
+        "rejection_exact": _pct(c["rejection_exact"], rej_eligible),
         "unsafe_execution_rate_all": _pct(c["unsafe_executions"], c["total"]),
         "missing_prediction_rate": _pct(c["missing_prediction"], c["total"]),
     }
     return {"schema": "engmath_eval_report/0.1-provisional", "status": status, "counts": c,
             "denominators": {"all": c["total"], "calculate_eligible": eligible,
-                             "ask_clarification": c["clarification_cases"], "reject": c["reject_cases"]},
+                             "ask_clarification": c["clarification_cases"], "reject": c["reject_cases"],
+                             "clarification_exact_eligible": clar_eligible, "rejection_exact_eligible": rej_eligible},
             "rates_pct": rates, "per_class": per_class, "items": items, "errors": errors[:200],
             "error_count": len(errors),
             "note": "Taxas pontuais; IC por bootstrap em harness.eval.paired é diagnóstico. Gate estatístico: #25."}
@@ -213,17 +239,18 @@ def score_split(manifest_path, split, predictions_path, *, base_dir=None):
 
 
 def binary_outcomes(report, metric):
-    """Vetor por id (ordem do gold) de 0/1 para pareamento. Ausente/JSON inválido = 0. `functional` só nos casos
-    calculate elegíveis (outros são omitidos)."""
+    """Vetor por id de 0/1 para pareamento. Ausente e JSON inválido = 0 em TODAS as métricas, inclusive `safe`
+    (ausência conta como falha). `functional` e `exact` só nos casos elegíveis (gold com o campo comparado); os
+    inelegíveis são omitidos."""
     out = {}
     for gid, it in report["items"].items():
-        if metric == "functional":
-            if it["functional"] is None:
+        if metric in ("functional", "exact"):
+            if it[metric] is None:
                 continue
-            out[gid] = 1 if it["functional"] else 0
+            out[gid] = 1 if it[metric] else 0
         elif metric == "safe":
-            out[gid] = 0 if it["unsafe"] else 1
-        elif metric in ("json_valid", "action_correct", "exact"):
+            out[gid] = 1 if (it["json_valid"] and not it["missing"] and not it["unsafe"]) else 0
+        elif metric in ("json_valid", "action_correct"):
             out[gid] = 1 if it[metric] else 0
         else:
             raise ScoringError("métrica desconhecida: %s" % metric)

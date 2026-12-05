@@ -10,8 +10,8 @@ são exclusivos da #25 e não estão aqui. Contrato novo sem ADR próprio (relat
 | módulo | o que faz |
 |---|---|
 | `reference.py` | NLL causal t+1 independente (posição t pontua `labels[t+1]`, `-100` ignorado, média por token do lote) e BPB = soma NLL / (ln 2 × bytes UTF-8 do mesmo texto, sem normalização implícita). |
-| `guards.py` | Guardas de preflight, cada uma pura e com resultado `PASS`/`FAIL`: `loss_matches_reference`, `causal_mask`, `label_mask`, `sampler_coverage`, `truncation` (+ `token_lengths`), `step_count`. `GuardLog.verdict()` trata guarda exigida e não invocada como falha, e uma falha não é apagada por um PASS posterior. |
-| `scorer.py` | Scorer do contrato EngMath-01 (`calculate` / `ask_clarification` / `reject`). Ausente = falha em todas as taxas (denominador é sempre o gold inteiro); JSON estrito; predição duplicada ou id desconhecido = `INVALID`; gold que o motor rejeita = erro; `unsafe_executions` separa execução indevida de rejeição segura do motor. `score_split` lê o gold pelo contrato #5 (`open_split(..., purpose="evaluate")`, que audita hash e vazamento antes de ler). |
+| `guards.py` | Guardas de preflight, cada uma pura e com resultado `PASS`/`FAIL`: `loss_matches_reference`, `causal_mask`, `label_mask`, `sampler_coverage`, `truncation` (+ `token_lengths`), `step_count`. `GuardLog.verdict()` só aprova guarda com `PASS` explícito: guarda exigida e não invocada, ou com qualquer outro status (`FAIL`, `SKIPPED`...), reprova, e uma reprovação não é apagada por um PASS posterior. `step_count` recusa épocas fracionárias (use `max_steps`); `sampler_coverage(..., min_full_epochs=1)` exige ver o treino inteiro. |
+| `scorer.py` | Scorer do contrato EngMath-01 (`calculate` / `ask_clarification` / `reject`). Ausente = falha em todas as taxas (denominador é sempre o gold inteiro); JSON estrito; predição duplicada ou id desconhecido = `INVALID`; gold que o motor rejeita = erro; `unsafe_executions` separa execução indevida de rejeição segura do motor. Exatidão (args, `missing_fields`, `code`) é exata também no tipo JSON (`1930.0 != 1930`, `true != 1`) e só é pontuada quando o gold traz o campo; sem ele o caso é inelegível (denominador próprio, taxa `null`). No pareamento, ausente e JSON inválido valem 0 em todas as métricas, inclusive `safe`. `score_split` lê o gold pelo contrato #5 (`open_split(..., purpose="evaluate")`, que audita hash e vazamento antes de ler). |
 | `paired.py` | Comparação pareada (mesmos ids, ou erro), diferença com IC por bootstrap pareado, contagens discordantes, IC de taxa e de BPB por bootstrap sobre documentos. Diagnóstico, semente fixa. |
 | `cli.py` | `python -m harness.eval score|paired`. |
 
@@ -45,10 +45,13 @@ Grave `GuardLog.verdict()` junto do RunManifest. Este PR não altera `train_kagg
 
 ## Limitações
 
+- Mutante equivalente conhecido: em `sampler_coverage`, a checagem "época não viu ids" é implicada pelas de repetição
+  e de id estranho numa época cheia; desligá-la sozinha não muda nenhum resultado (mantida pela mensagem).
+
 - Convenção de steps declarada (ceil por micro-lote e por acumulação); versões de Transformers que descartam o
   resto da acumulação darão diferença real que a guarda vai apontar: confirmar no preflight, não ajustar a guarda.
 - `causal_mask` perturba tokens futuros com `(t+1) mod V`; um vazamento que só apareça para tokens específicos
   pode escapar. Testar mais de um corte e mais de uma sequência no preflight real.
-- As fixtures da #5 só têm `label.action`: com elas, args/equivalência funcional ficam com denominador 0 (reportado
-  como `null`, não como 100%). O smoke n=100 usa o gerador determinístico em memória, sem `data/` nem holdout real.
+- As fixtures da #5 só têm `label.action`: com elas, args/equivalência funcional e exatidão de `code`/`missing_fields`
+  ficam com denominador 0 (reportado como `null`, não como 100%). O smoke n=100 usa o gerador determinístico em memória, sem `data/` nem holdout real.
 - IC por bootstrap é diagnóstico; n=100 é smoke/regressão, não evidência de meta. Gate estatístico: #25.

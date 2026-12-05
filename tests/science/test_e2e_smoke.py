@@ -42,7 +42,8 @@ class SmokeN100Tests(unittest.TestCase):
         cmp = paired.paired_compare(scorer.binary_outcomes(ra, "safe"), scorer.binary_outcomes(rb, "safe"),
                                     label_a="base", label_b="cand")
         self.assertEqual(cmp["n"], 100)
-        self.assertEqual(cmp["discordant"]["only_cand_correct"], 10)
+        # 10 execuções inseguras + 1 ausente (ausência conta como falha também em `safe`)
+        self.assertEqual(cmp["discordant"]["only_cand_correct"], 11)
         self.assertGreater(cmp["ci_low"], 0)
 
     def test_preflight_suite_end_to_end(self):

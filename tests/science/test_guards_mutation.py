@@ -84,6 +84,14 @@ class LabelMaskTests(unittest.TestCase):
     def test_mutation_missing_eos(self):
         self.assertFalse(self.check([-100, -100, -100, 1, 2, -100, -100, -100]).ok)
 
+    def test_mutation_missing_eos_only(self):
+        # Completion inteira e sem deslocamento, só falta o eos_token: apenas a checagem de EOS reprova.
+        r = g.label_mask([7, 8, 1, 2], [-100, -100, 1, 2], prompt_len=2, eos_id=3)
+        self.assertFalse(r.ok)
+        self.assertEqual(r.details["problem_count"], 1)
+        self.assertIn("EOS", r.details["problems"][0])
+        self.assertTrue(g.label_mask([7, 8, 1, 3], [-100, -100, 1, 3], prompt_len=2, eos_id=3).ok)
+
     def test_all_masked_fails(self):
         self.assertFalse(self.check([-100] * 8, eos_id=None).ok)
 
@@ -105,6 +113,24 @@ class SamplerCoverageTests(unittest.TestCase):
 
     def test_mutation_foreign_id(self):
         self.assertFalse(g.sampler_coverage(self.data, ["a", "b", "c", "holdout_1"]).ok)
+
+    def test_mutation_foreign_id_only(self):
+        # Época cheia correta + id estranho na época parcial: só a checagem de id estranho reprova.
+        r = g.sampler_coverage(self.data, list("abcdx"))
+        self.assertFalse(r.ok)
+        self.assertEqual(r.details["problem_count"], 1)
+        self.assertIn("fora do dataset", r.details["problems"][0])
+
+    def test_mutation_replacement_in_partial_epoch(self):
+        r = g.sampler_coverage(self.data, list("abcd") + ["a", "a"])
+        self.assertFalse(r.ok)
+        self.assertEqual(r.details["problem_count"], 1)
+        self.assertIn("repete", r.details["problems"][0])
+
+    def test_min_full_epochs(self):
+        self.assertFalse(g.sampler_coverage(self.data, ["a", "b", "c"], min_full_epochs=1).ok)
+        self.assertTrue(g.sampler_coverage(self.data, ["a", "b", "c"]).ok)  # parcial permitido sem mínimo
+        self.assertTrue(g.sampler_coverage(self.data, list("dcbaab"), min_full_epochs=1).ok)
 
     def test_partial_disallowed(self):
         self.assertFalse(g.sampler_coverage(self.data, ["a", "b"], allow_partial_last_epoch=False).ok)
@@ -154,6 +180,26 @@ class StepCountTests(unittest.TestCase):
         self.assertEqual(g.expected_optimizer_steps(10, per_device_batch=3, grad_accum=2, epochs=3), (6, 30))
         self.assertTrue(g.step_count(10, per_device_batch=3, grad_accum=2, epochs=3, observed_steps=6).ok)
 
+    def test_accumulation_remainder_rounds_up(self):
+        # 10 exemplos, batch 3 => 4 micro-lotes; grad_accum 3 => ceil(4/3) = 2 steps (floor daria 1).
+        self.assertEqual(g.expected_optimizer_steps(10, per_device_batch=3, grad_accum=3, epochs=1), (2, 10))
+        self.assertTrue(g.step_count(10, per_device_batch=3, grad_accum=3, epochs=1, observed_steps=2).ok)
+        self.assertFalse(g.step_count(10, per_device_batch=3, grad_accum=3, epochs=1, observed_steps=1).ok)
+
+    def test_mutation_observed_examples_mismatch(self):
+        r = g.step_count(4500, per_device_batch=1, grad_accum=4, max_steps=600, observed_steps=600,
+                         observed_examples=2399)
+        self.assertFalse(r.ok)
+        self.assertIn("exemplos observados", r.details["problems"][0])
+
+    def test_fractional_epochs_refused_not_truncated(self):
+        for ep in (0.5, 1.9):
+            with self.assertRaises(ValueError):
+                g.expected_optimizer_steps(10, per_device_batch=1, grad_accum=1, epochs=ep)
+            self.assertFalse(g.step_count(10, per_device_batch=1, grad_accum=1, epochs=ep, observed_steps=0).ok)
+        self.assertFalse(g.step_count(10, per_device_batch=1, grad_accum=1, epochs=True, observed_steps=10).ok)
+        self.assertEqual(g.expected_optimizer_steps(10, per_device_batch=1, grad_accum=1, epochs=2.0), (20, 20))
+
     def test_mutation_wrong_step_count(self):
         self.assertFalse(g.step_count(10, per_device_batch=3, grad_accum=2, epochs=3, observed_steps=15).ok)
 
@@ -201,6 +247,21 @@ class GuardLogTests(unittest.TestCase):
         v = log.verdict()
         self.assertEqual(v["status"], g.FAIL)
         self.assertEqual(v["failed"], ["truncation"])
+
+    def test_unknown_status_is_not_pass(self):
+        log = g.GuardLog()
+        for name in g.REQUIRED_PREFLIGHT:
+            log.record(g.GuardResult(name, "SKIPPED"))
+        v = log.verdict()
+        self.assertEqual(v["status"], g.FAIL)
+        self.assertEqual(v["failed"], sorted(g.REQUIRED_PREFLIGHT))
+
+    def test_skipped_then_pass_still_fails(self):
+        log = g.GuardLog()
+        self._all_pass(log)
+        log.record(g.GuardResult("causal_mask", "SKIPPED"))
+        log.run(g.causal_mask, lambda ids: toy_logits(ids, 6), [1, 2, 3, 4], vocab_size=6)
+        self.assertEqual(log.verdict()["failed"], ["causal_mask"])
 
     def test_rejects_non_result(self):
         with self.assertRaises(TypeError):

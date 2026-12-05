@@ -16,8 +16,13 @@ def forbidden_imports(source):
         names = []
         if isinstance(node, ast.Import):
             names = [a.name for a in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names = [node.module] + ["%s.%s" % (node.module, a.name) for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            # Import relativo (`from .. import train_kaggle`, `from ..engmath import evaluate`): sem o prefixo do
+            # pacote, os nomes importados são comparados do mesmo jeito.
+            if node.module:
+                names = [node.module] + ["%s.%s" % (node.module, a.name) for a in node.names]
+            else:
+                names = [a.name for a in node.names]
         elif isinstance(node, ast.Call) and getattr(node.func, "id", "") == "__import__":
             names = [a.value for a in node.args[:1] if isinstance(a, ast.Constant)]
         for n in names:
@@ -37,9 +42,11 @@ class IndependenceTests(unittest.TestCase):
 
     def test_mutation_detector_catches_injected_imports(self):
         for src in ("import train_kaggle", "from engmath import evaluate", "from engmath.evaluate import evaluate",
-                    "import torch.nn", "__import__('trl')", "from transformers import AutoModel"):
+                    "import torch.nn", "__import__('trl')", "from transformers import AutoModel",
+                    "from .. import train_kaggle", "from ...engmath import evaluate", "from ..trl import SFTTrainer"):
             self.assertNotEqual(forbidden_imports(src), [], src)
         self.assertEqual(forbidden_imports("from engmath.engine import calculate_cabinet"), [])
+        self.assertEqual(forbidden_imports("from . import IGNORE_INDEX\nfrom .reference import bits_per_byte"), [])
 
 
 if __name__ == "__main__":
