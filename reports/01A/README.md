@@ -29,7 +29,8 @@ recusa IDs deslocados e predição sem registro de truncamento.
   arquivo, lidos pelo contrato #5 com hash conferido. O de 10 é prefixo do de 100.
 - `predict_kaggle.py --ids` usa exatamente essa lista, nessa ordem, para baseline e tuned; id ausente é erro.
 - Cada predição registra `generated_tokens` e `hit_max_new_tokens`. `smoke_01a.py pair` reprova IDs divergentes,
-  ordem diferente ou falta do registro, e lista completions truncadas (o scorer as conta como falha).
+  ordem diferente, falta do registro e **qualquer completion truncada** em baseline ou tuned (revisão R1/B1: antes,
+  10 de 10 cortadas passavam com 100%). Truncadas ficam listadas em `truncated_completions`.
 - Comparação pareada com bootstrap (`harness.eval.paired`) é diagnóstico; n=10 não é evidência de ganho (#25).
 
 ## Autorização e portão de GPU (#8)
@@ -37,7 +38,9 @@ recusa IDs deslocados e predição sem registro de truncamento.
 - `authorization_smoke.json`: autorização do Jota em 05/12/2026 ("usa o quanto for preciso sem gastar à toa; temos
   30h semanais"), registrada com o teto de smoke do Compute Budget: 30 passos, 1800 s, 1 retry, custo 0. Não cobre a #10.
 - `scripts/kaggle_ops.py push` agora exige `--authorization` e `--quota-seconds` e só envia o kernel com preflight
-  `PASS` da #8 (credencial presente, quota, orçamento). `compute_job_smoke_kaggle.json` + `check_budget_smoke.json`: ALLOW.
+  `PASS` da #8 (credencial presente, quota, orçamento). O portão roda antes de gravar o notebook, e o `--timeout`
+  enviado ao Kaggle é o mesmo `seconds` que o portão validou. `--quota-seconds` é lido à mão de `kaggle quota`
+  pelo operador (o adaptador da #8 não consulta a quota). `compute_job_smoke_t4.json` + `check_budget_smoke.json`: ALLOW.
 - Dentro do kernel, antes do treino: preflight `cuda` mede VRAM/BF16/disco da GPU0 contra a mesma autorização, e a
   guarda `truncation` da #6 roda com o tokenizer real sobre todo o treino e a validação.
 

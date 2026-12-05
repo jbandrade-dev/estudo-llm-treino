@@ -133,8 +133,9 @@ def gpu_gate(cfg: dict, quota_seconds: float) -> dict:
     return report
 
 
-def configure_staged_notebook(mode: str, steps: int | None, max_length: int | None,
-                              seconds: int = 1800, authorization: str | None = None) -> dict:
+def build_run_config(mode: str, steps: int | None, max_length: int | None,
+                     seconds: int = 1800, authorization: str | None = None) -> dict:
+    """Config do kernel (pura, sem I/O de staging). `seconds` é o mesmo valor do --timeout do push."""
     if mode not in ('smoke', 'train'):
         raise ValueError('Use modo smoke ou train.')
     ids_doc = json.loads((ROOT / IDS_FILES[mode]).read_text(encoding='utf-8'))
@@ -152,7 +153,13 @@ def configure_staged_notebook(mode: str, steps: int | None, max_length: int | No
     }
     if cfg['steps'] < 1 or cfg['steps'] > 10000 or cfg['max_length'] < 256 or cfg['max_length'] > 8192:
         raise ValueError('Limites de steps/max_length fora da política')
-    target=STAGE/'kernel'/'engmath_agent_api.ipynb'
+    if not isinstance(seconds, int) or seconds < 60 or seconds > 43200:
+        raise ValueError('Timeout fora do intervalo de segurança [60,43200].')
+    return cfg
+
+
+def write_staged_notebook(cfg: dict, stage: Path = STAGE) -> str:
+    target=stage/'kernel'/'engmath_agent_api.ipynb'
     notebook=json.loads(target.read_text(encoding='utf-8'))
     matches=[c for c in notebook['cells'] if 'engmath-run-config' in c.get('metadata',{}).get('tags',[])]
     if len(matches)!=1:
@@ -162,12 +169,43 @@ def configure_staged_notebook(mode: str, steps: int | None, max_length: int | No
         'RUN = '+repr(cfg)+'\n',
         'assert RUN["mode"] in ("smoke", "train")\n',
         'print("EngMath API run:", RUN)\n',
+        'assert RUN["baseline_n"] == RUN["test_n"], "baseline/tuned exigem mesmo n"\n',
     ]
     target.write_text(json.dumps(notebook,ensure_ascii=False,indent=2),encoding='utf-8')
-    metadata=prepared()
-    metadata['last_requested_run']={'config':cfg,'notebook_sha256':sha256(target),'prepared_at_utc':datetime.now(timezone.utc).isoformat()}
-    (STAGE/'prepared.json').write_text(json.dumps(metadata,ensure_ascii=False,indent=2),encoding='utf-8')
+    return sha256(target)
+
+
+def configure_staged_notebook(mode: str, steps: int | None, max_length: int | None,
+                              seconds: int = 1800, authorization: str | None = None, stage: Path = STAGE) -> dict:
+    cfg = build_run_config(mode, steps, max_length, seconds, authorization)
+    digest = write_staged_notebook(cfg, stage)
+    metadata=prepared(stage)
+    metadata['last_requested_run']={'config':cfg,'notebook_sha256':digest,'prepared_at_utc':datetime.now(timezone.utc).isoformat()}
+    (stage/'prepared.json').write_text(json.dumps(metadata,ensure_ascii=False,indent=2),encoding='utf-8')
     return cfg
+
+
+def push_kernel(mode, steps, max_length, timeout, authorization, quota_seconds, stage: Path = STAGE, runner=None):
+    """Portão da #8 ANTES de gravar o notebook; o --timeout enviado é o mesmo `seconds` validado pelo portão."""
+    runner = runner or kaggle_command
+    if timeout is None:
+        timeout = 1800 if mode == 'smoke' else 14400
+    # A autorização viaja no ZIP do dataset: precisa estar dentro do repositório (versionada).
+    auth_rel = Path(authorization).resolve().relative_to(ROOT).as_posix()
+    cfg = build_run_config(mode, steps, max_length, timeout, auth_rel)
+    print('CONFIG DE SUBMISSÃO:', cfg)
+    gate = gpu_gate(cfg, quota_seconds)
+    if gate['job']['seconds'] != cfg['seconds']:
+        raise ValueError('Portão validou tempo diferente do enviado')
+    digest = write_staged_notebook(cfg, stage)
+    meta = prepared(stage)
+    meta['last_requested_run'] = {'config': cfg, 'notebook_sha256': digest, 'preflight': gate,
+                                  'prepared_at_utc': datetime.now(timezone.utc).isoformat()}
+    (stage/'prepared.json').write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding='utf-8')
+    print('PREFLIGHT #8:', gate['status'], 'credencial:', gate['facts'].get('credential_source'))
+    runner(['kernels', 'push', '-p', str(stage / 'kernel'),
+            '--timeout', str(cfg['seconds']), '--accelerator', 'NvidiaTeslaT4'])
+    return cfg, gate
 
 
 def kaggle_command(argv):
@@ -226,21 +264,7 @@ def main():
             kaggle_command(['datasets', 'create', '-p', str(STAGE / 'dataset')])
             print('Dataset enviado. Verifique:', data['dataset_ref'], 'com `kaggle datasets status`.')
         elif args.cmd == 'push':
-            if args.timeout is None:
-                args.timeout = 1800 if args.mode == 'smoke' else 14400
-            if args.timeout < 60 or args.timeout > 43200:
-                raise ValueError('Timeout fora do intervalo de segurança [60,43200].')
-            # A autorização viaja no ZIP do dataset: precisa estar dentro do repositório (versionada).
-            auth_rel=Path(args.authorization).resolve().relative_to(ROOT).as_posix()
-            cfg=configure_staged_notebook(args.mode,args.steps,args.max_length,args.timeout,auth_rel)
-            print('CONFIG DE SUBMISSÃO:', cfg)
-            gate=gpu_gate(cfg,args.quota_seconds)
-            meta=prepared()
-            meta['last_requested_run']['preflight']=gate
-            (STAGE/'prepared.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf-8')
-            print('PREFLIGHT #8:', gate['status'], 'credencial:', gate['facts'].get('credential_source'))
-            kaggle_command(['kernels', 'push', '-p', str(STAGE / 'kernel'),
-                            '--timeout', str(args.timeout), '--accelerator', 'NvidiaTeslaT4'])
+            push_kernel(args.mode, args.steps, args.max_length, args.timeout, args.authorization, args.quota_seconds)
             print('Push realizado. CONFIRME execução em:', data['kernel_ref'])
         elif args.cmd == 'status':
             kaggle_command(['kernels', 'status', data['kernel_ref']])

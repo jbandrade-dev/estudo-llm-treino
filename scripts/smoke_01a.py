@@ -124,8 +124,8 @@ def load_ids(path):
 
 def check_predictions(pred_rows, ids):
     """Problemas de pareamento de uma lista de predições contra a lista fixa de IDs: falta, sobra, duplicata,
-    ordem e ausência do registro de truncamento. Completion truncada não é problema de pareamento: é saída do
-    modelo, pontuada como falha pelo scorer e listada por `truncated_ids`."""
+    ordem e ausência do registro de truncamento. Completion truncada é tratada à parte por `cmd_pair`
+    (`truncated_ids`), que reprova o pareamento se houver qualquer uma."""
     problems = []
     seen = [r.get("id") for r in pred_rows]
     if len(seen) != len(set(seen)):
@@ -165,7 +165,13 @@ def cmd_pair(ids_path, base_path, tuned_path, subset_path=None):
               "problems": {"baseline": check_predictions(base, ids), "tuned": check_predictions(tuned, ids)},
               "truncated_completions": {"baseline": truncated_ids(base), "tuned": truncated_ids(tuned)}}
     ok = not report["problems"]["baseline"] and not report["problems"]["tuned"]
-    if ok and subset_path:
+    # Critério da #9: completions não truncadas. Truncada em qualquer lado reprova o smoke, mesmo com JSON válido.
+    if report["truncated_completions"]["baseline"] or report["truncated_completions"]["tuned"]:
+        report["problems"]["truncation"] = ["completions truncadas em max_new_tokens: baseline=%d tuned=%d" % (
+            len(report["truncated_completions"]["baseline"]), len(report["truncated_completions"]["tuned"]))]
+        ok = False
+    ids_ok = not report["problems"]["baseline"] and not report["problems"]["tuned"]
+    if ids_ok and subset_path:
         golds = scorer.load_jsonl_strict(subset_path)
         if [g["id"] for g in golds] != ids:
             report["problems"]["subset"] = ["subset não corresponde à lista fixa de IDs"]
