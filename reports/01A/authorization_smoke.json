@@ -1,0 +1,13 @@
+{
+  "gpu_authorized": true,
+  "max_cost": 0,
+  "max_retries": 1,
+  "max_seconds": 1800,
+  "max_steps": 30,
+  "max_tokens": 122880,
+  "source": "Jota (dono, jbandrade-dev) no chat do projeto em 2026-12-05T14:12Z, em resposta ao pedido de limite de GPU da #9: \"usa o quanto for preciso sem gastar a toa temos 30h semanais\"",
+  "x-rationale": "Teto conservador escolhido pelo executor dentro da autorização ampla: os tetos de smoke GPU do Compute Budget (30 passos, 30 min, 1 retry, custo 0). Pior caso: 2 corridas x 30 min = 1 h das 30 h semanais.",
+  "x-scope": "Somente o smoke GPU da issue #9 (C2), conta Kaggle jbandrade, NvidiaTeslaT4. Não cobre o treino da #10.",
+  "x-tokens-rule": "30 passos x 4 linhas por passo x max_length 1024",
+  "x-weekly_quota_hours": 30
+}

@@ -1,0 +1,15 @@
+{
+  "checkpoint_bytes": 209715200,
+  "checkpoints_kept": 2,
+  "device": "kaggle",
+  "dtype": "fp16",
+  "estimated_vram_bytes": 12884901888,
+  "mode": "smoke",
+  "retries": 0,
+  "schema_version": "compute_job/1",
+  "seconds": 1800,
+  "steps": 20,
+  "tokens": 81920,
+  "x-max-length": 1024,
+  "x-tokens-rule": "steps*4*max_length (teto, não medido)"
+}

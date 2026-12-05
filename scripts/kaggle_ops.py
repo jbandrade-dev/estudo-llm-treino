@@ -108,14 +108,44 @@ def prepared(stage=STAGE):
     return obj
 
 
-def configure_staged_notebook(mode: str, steps: int | None, max_length: int | None) -> dict:
+IDS_FILES = {'smoke': 'reports/01A/ids_test10.json', 'train': 'reports/01A/ids_test100.json'}
+
+
+def gpu_gate(cfg: dict, quota_seconds: float) -> dict:
+    """Portão da #8 antes de qualquer push: pedido compute_job/1 derivado da config real + autorização registrada.
+
+    Só PASS libera o push. REFUSED/BLOCKED levantam ValueError com os códigos; nada é ajustado para caber."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    from harness.compute import adapters, budget, preflight
+    from harness.schemas.validate import load_json_strict
+    from smoke_01a import make_job
+    job = make_job('kaggle', cfg['mode'], cfg['steps'], cfg['seconds'], cfg['max_length'])
+    auth, errors = budget.extract_authorization(load_json_strict(str(ROOT / cfg['authorization'])))
+    if errors:
+        raise ValueError('Autorização inválida: %s' % [e['code'] for e in errors])
+    report = preflight.run_preflight(job, auth, adapters.make_adapter('kaggle', quota_remaining_seconds=quota_seconds))
+    report = json.loads(json.dumps(report, default=str))
+    report['job'] = job
+    if report['status'] != 'PASS':
+        raise ValueError('Preflight %s: %s' % (report['status'], [(e['code'], e.get('field')) for e in report['errors']]))
+    return report
+
+
+def configure_staged_notebook(mode: str, steps: int | None, max_length: int | None,
+                              seconds: int = 1800, authorization: str | None = None) -> dict:
     if mode not in ('smoke', 'train'):
         raise ValueError('Use modo smoke ou train.')
+    ids_doc = json.loads((ROOT / IDS_FILES[mode]).read_text(encoding='utf-8'))
     cfg = {
         'mode': mode,
         'steps': steps if steps is not None else (20 if mode == 'smoke' else 600),
-        'baseline_n': 10 if mode == 'smoke' else 100,
-        'test_n': 10 if mode == 'smoke' else 100,
+        'baseline_n': ids_doc['n'],
+        'test_n': ids_doc['n'],
+        'ids_file': IDS_FILES[mode],
+        'seconds': seconds,
+        'authorization': authorization or f'reports/01A/authorization_{mode}.json',
         'stress_n': 0 if mode == 'smoke' else 100,
         'max_length': max_length if max_length is not None else (1024 if mode == 'smoke' else 1536),
         'export_gguf': mode == 'train',
@@ -175,8 +205,10 @@ def main():
     sub.add_argument('--kernel-slug', default='engmath-01-sol62')
     subs.add_parser('selftest', help='testar sem credenciais/API')
     subs.add_parser('upload-dataset', help='publicar dataset PRIVADO via Kaggle CLI')
-    push = subs.add_parser('push', help='publicar/EXECUTAR kernel no Kaggle')
-    push.add_argument('--timeout', type=int, default=14400)
+    push = subs.add_parser('push', help='publicar/EXECUTAR kernel no Kaggle (exige preflight PASS da #8)')
+    push.add_argument('--timeout', type=int, help='segundos; default 1800 smoke / 14400 train')
+    push.add_argument('--authorization', required=True, help='bloco authorization (ex.: reports/01A/authorization_smoke.json)')
+    push.add_argument('--quota-seconds', type=float, required=True, help='quota GPU restante, lida de `kaggle quota`')
     push.add_argument('--mode', choices=('smoke','train'), required=True, help='smoke pré-voo ou train real')
     push.add_argument('--steps', type=int, help='default: 20 smoke / 600 train')
     push.add_argument('--max-length', type=int, help='default: 1024 smoke / 1536 train')
@@ -194,10 +226,19 @@ def main():
             kaggle_command(['datasets', 'create', '-p', str(STAGE / 'dataset')])
             print('Dataset enviado. Verifique:', data['dataset_ref'], 'com `kaggle datasets status`.')
         elif args.cmd == 'push':
+            if args.timeout is None:
+                args.timeout = 1800 if args.mode == 'smoke' else 14400
             if args.timeout < 60 or args.timeout > 43200:
                 raise ValueError('Timeout fora do intervalo de segurança [60,43200].')
-            cfg=configure_staged_notebook(args.mode,args.steps,args.max_length)
+            # A autorização viaja no ZIP do dataset: precisa estar dentro do repositório (versionada).
+            auth_rel=Path(args.authorization).resolve().relative_to(ROOT).as_posix()
+            cfg=configure_staged_notebook(args.mode,args.steps,args.max_length,args.timeout,auth_rel)
             print('CONFIG DE SUBMISSÃO:', cfg)
+            gate=gpu_gate(cfg,args.quota_seconds)
+            meta=prepared()
+            meta['last_requested_run']['preflight']=gate
+            (STAGE/'prepared.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf-8')
+            print('PREFLIGHT #8:', gate['status'], 'credencial:', gate['facts'].get('credential_source'))
             kaggle_command(['kernels', 'push', '-p', str(STAGE / 'kernel'),
                             '--timeout', str(args.timeout), '--accelerator', 'NvidiaTeslaT4'])
             print('Push realizado. CONFIRME execução em:', data['kernel_ref'])
