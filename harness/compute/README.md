@@ -59,11 +59,17 @@ rodar o preflight `cuda` antes de treinar. `execute()` de todo adaptador levanta
 renomeado atomicamente. Checkpoint é imutável; o último com hash/arquivos/passo divergentes levanta
 `E_CKPT_CORRUPT` (sem voltar silenciosamente a um anterior); `.tmp-*` e diretórios sem MANIFEST são ignorados.
 
-`runner.run` para **antes** de exceder `max_steps`/`max_tokens`/`max_seconds` (tempo checado entre passos
-com margem de 1,25× o passo mais lento) e grava checkpoint (`run_state` `BLOCKED`, retomável com nova
-autorização). Retry: no máximo 1 e só com diagnóstico não vazio; volta ao último checkpoint e os passos
-refeitos contam no orçamento. Em `FAILED` o estado parcial em memória não é salvo. O timeout rígido de um
-passo travado é do processo externo (`timeout` no CI, timeout do kernel Kaggle).
+`runner.run` aplica os limites ao consumo **acumulado** da corrida: o checkpoint guarda `x-runner`
+(passos, tokens, segundos e retries já gastos), e retomar com a mesma autorização não renova o orçamento.
+Continuar exige autorização com limites maiores. O runner para **antes** de exceder `max_steps`, `max_tokens`
+ou `max_seconds` e grava checkpoint (`run_state` `BLOCKED`). A previsão de tokens do próximo passo é o
+maior valor entre o previsto e o maior passo já observado. O tempo é checado entre passos, com margem de
+1,25× o passo mais lento. Se, ainda assim, um passo real ultrapassar um limite (passo maior que todos os
+anteriores ou passo lento), o resultado é `FAILED` com `budget_exceeded: true`, nunca um `BLOCKED` limpo.
+O estado, que é consistente, fica salvo. Retry: no máximo 1 por corrida (acumulado) e só com diagnóstico
+não vazio; volta ao último checkpoint e os passos refeitos contam no orçamento. Quando o passo falha, o
+estado parcial em memória não é salvo. O timeout rígido de um passo travado é do processo externo
+(`timeout` no CI, timeout do kernel Kaggle).
 
 `smoke` compara N passos contínuos com uma sessão interrompida em k + retomada (tolerância `rtol/atol`) e
 prova que o teste enxerga cada componente: descartar optimizer, scheduler, RNG, cursor ou modelo no resume
@@ -80,3 +86,7 @@ do projeto nem produz métrica científica.
   foi executado (exige autorização de GPU, fora desta issue).
 - Timeout suave é cooperativo; não interrompe um passo travado.
 - Quota Kaggle depende de informação do operador; não há leitura automática.
+- A contabilidade acumulada vive no `ckpt_dir`. Apagar o diretório ou usar outro zera o consumo. O
+  vínculo entre corrida e autorização (por exemplo, referência da autorização no checkpoint) fica como
+  follow-up.
+- Um passo que ultrapassa o limite já consumiu o recurso. O runner registra a violação, não a impede.

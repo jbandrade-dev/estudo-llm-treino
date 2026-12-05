@@ -112,6 +112,23 @@ class TestIntegrity(Base):
             ck.load_checkpoint(path)
         self.assertEqual(cm.exception.code, "E_CKPT_CORRUPT")
 
+    def test_valid_json_same_size_tamper_caught_only_by_hash(self):
+        """R3: adulteração que mantém JSON válido e o mesmo tamanho; só o sha256 pode pegar."""
+        s = state()
+        s["model"]["w"] = 0.25
+        path, _ = ck.save_checkpoint(self.root, s)
+        f = path / "state.json"
+        raw = f.read_bytes()
+        tampered = raw.replace(b'"w":0.25', b'"w":0.75')
+        self.assertNotEqual(raw, tampered)
+        self.assertEqual(len(raw), len(tampered))
+        json.loads(tampered)  # continua JSON válido
+        f.write_bytes(tampered)
+        with self.assertRaises(ck.CheckpointError) as cm:
+            ck.load_checkpoint(path)
+        self.assertEqual(cm.exception.code, "E_CKPT_CORRUPT")
+        self.assertIn("hash", str(cm.exception))
+
     def test_extra_or_missing_file_detected(self):
         path, _ = ck.save_checkpoint(self.root, state(), blobs={"a.bin": b"1"})
         (path / "intruso.bin").write_bytes(b"x")

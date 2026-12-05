@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from . import checkpoint as ckpt_mod
-from .runner import Limits, run
+from .runner import Limits, run, trainer_state
 from .synthetic import COMPONENTS, SyntheticTrainer
 
 REPORT_SCHEMA = "compute_smoke/1"
@@ -54,12 +54,12 @@ def _interrupted(workdir, total, resume_at, seed, drop=()):
     second = SyntheticTrainer(seed=seed, total_steps=total)
     if drop:
         state, _, _ = ckpt_mod.load_latest(ckdir)
-        second.load_state_dict(state, drop=drop)
+        second.load_state_dict(trainer_state(state), drop=drop)
         # grava o estado mutado como novo ponto de partida da sessão 2, em diretório próprio
         ckdir = ckdir.parent / (ckdir.name + "-mut")
         ckpt_mod.save_checkpoint(ckdir, second.state_dict())
     r2 = run(SyntheticTrainer(seed=seed, total_steps=total), total, _unbounded(total), ckdir)
-    final_state = ckpt_mod.load_latest(ckdir)[0]
+    final_state = trainer_state(ckpt_mod.load_latest(ckdir)[0])
     return r1, r2, final_state
 
 

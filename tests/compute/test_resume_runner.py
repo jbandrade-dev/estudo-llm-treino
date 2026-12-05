@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from harness.compute import checkpoint as ck  # noqa: E402
 from harness.compute import smoke  # noqa: E402
-from harness.compute.runner import Limits, run  # noqa: E402
+from harness.compute.runner import RUNNER_KEY, Limits, run, trainer_state  # noqa: E402
 from harness.compute.synthetic import COMPONENTS, SyntheticTrainer  # noqa: E402
 
 CPU_SMOKE_BUDGET_SECONDS = 900
@@ -81,7 +81,7 @@ class TestResumeVsContinuous(Base):
             t = SyntheticTrainer(seed=0, total_steps=20)
             r = run(t, stop, big(20), ckdir)
             self.assertIn(r["run_state"], ("COMPLETED",))
-        self.assertEqual(ck.load_latest(ckdir)[0], expected)
+        self.assertEqual(trainer_state(ck.load_latest(ckdir)[0]), expected)
 
     def test_each_mutation_individually_detected(self):
         for comp in COMPONENTS:
@@ -99,6 +99,40 @@ class TestResumeVsContinuous(Base):
         self.assertEqual(smoke.compare_states({"v": float("nan")}, {"v": float("nan")}), ["/v"])
         self.assertEqual(smoke.compare_states({"v": True}, {"v": 1}), ["/v"])
         self.assertEqual(smoke.compare_states({"v": None}, {"v": 0}), ["/v"])
+
+    def test_smoke_fails_when_resume_is_broken(self):
+        """R2: o smoke reprova um resume que perde o optimizer (não basta passar no caso bom)."""
+        orig = SyntheticTrainer.load_state_dict
+
+        def broken(self, state, drop=()):
+            orig(self, state, drop=tuple(drop) + ("optimizer",))
+        SyntheticTrainer.load_state_dict = broken
+        try:
+            rep = smoke.resume_vs_continuous(mutations=())
+        finally:
+            SyntheticTrainer.load_state_dict = orig
+        self.assertEqual(rep["status"], "FAIL")
+        self.assertFalse(rep["checks"]["resume_equals_continuous"])
+        self.assertNotEqual(rep["continuous_state_sha256"], rep["resumed_state_sha256"])
+        self.assertTrue(any(p.startswith("/model") for p in rep["diverging_paths"]))
+
+    def test_smoke_fails_when_a_mutation_is_invisible(self):
+        """R2: com momentum=0 o optimizer não tem estado útil; o smoke deve acusar a mutação não detectada."""
+        orig_init = SyntheticTrainer.__init__
+
+        def no_momentum(self, *a, **k):
+            k["momentum"] = 0.0
+            orig_init(self, *a, **k)
+        SyntheticTrainer.__init__ = no_momentum
+        try:
+            rep = smoke.resume_vs_continuous()
+        finally:
+            SyntheticTrainer.__init__ = orig_init
+        self.assertEqual(rep["status"], "FAIL")
+        self.assertEqual(rep["undetected_mutations"], ["optimizer"])
+        self.assertFalse(rep["mutations"]["optimizer"]["detected"])
+        self.assertFalse(rep["checks"]["all_mutations_detected"])
+        self.assertTrue(rep["checks"]["resume_equals_continuous"])
 
     def test_invalid_resume_point(self):
         for k in (0, 12, 13):
@@ -129,6 +163,95 @@ class TestLimits(Base):
         self.assertIn("max_seconds", r["reason"])
         self.assertLessEqual(r["observed"]["seconds"], 10 + 1.0)  # a medição final custa um tick
         self.assertEqual(ck.load_latest(self.dir / "c")[0]["step"], r["step"])
+
+    def test_reviewer_counterproof_tokens_never_exceed_limit(self):
+        """R1, contraprova do revisor: passos de 100 tokens com previsão 4. Antes: BLOCKED com 200 > 150."""
+        class Big(SyntheticTrainer):
+            def train_step(self):
+                o = super().train_step()
+                o["tokens"] = 100
+                return o
+        r = run(Big(total_steps=12), 12, big(12, tokens=150), self.dir / "c")
+        # a previsão sobe para o maior passo observado (100): o 2º passo não é tentado
+        self.assertEqual((r["run_state"], r["budget_exceeded"], r["observed"]["tokens"]), ("BLOCKED", False, 100))
+        self.assertLessEqual(r["cumulative"]["tokens"], 150)
+
+    def test_growing_step_overrun_is_flagged_not_clean_blocked(self):
+        """R1: um passo maior que todos os anteriores ultrapassa o limite -> FAILED + budget_exceeded."""
+        class Growing(SyntheticTrainer):
+            def train_step(self):
+                o = super().train_step()
+                o["tokens"] = 10 if self.step_count < 3 else 100
+                return o
+        r = run(Growing(total_steps=12), 12, big(12, tokens=60), self.dir / "c")
+        self.assertEqual((r["run_state"], r["budget_exceeded"]), ("FAILED", True))
+        self.assertGreater(r["cumulative"]["tokens"], 60)
+        self.assertIn("tokens", r["reason"])
+
+    def test_first_step_overrun_flagged_and_checkpointed(self):
+        class Big(SyntheticTrainer):
+            def train_step(self):
+                o = super().train_step()
+                o["tokens"] = 100
+                return o
+        r = run(Big(total_steps=12), 12, big(12, tokens=50), self.dir / "c")
+        self.assertEqual((r["run_state"], r["budget_exceeded"]), ("FAILED", True))
+        self.assertGreater(r["observed"]["tokens"], 50)
+        self.assertEqual(ck.load_latest(self.dir / "c")[0]["step"], 1)  # estado é consistente: fica salvo
+
+    def test_time_overrun_by_slow_step_flagged(self):
+        clock = FakeClock(tick=1.0)
+
+        class Slow(SyntheticTrainer):
+            def train_step(self):
+                if self.step_count == 3:
+                    clock.t += 50  # passo travado/lento
+                return super().train_step()
+        r = run(Slow(total_steps=100), 100, big(100, seconds=20), self.dir / "c", clock=clock)
+        self.assertEqual((r["run_state"], r["budget_exceeded"]), ("FAILED", True))
+        self.assertIn("seconds", r["reason"])
+
+    def test_invalid_token_count_from_step_fails(self):
+        class Bad(SyntheticTrainer):
+            def train_step(self):
+                o = super().train_step()
+                o["tokens"] = -1
+                return o
+        r = run(Bad(total_steps=4), 4, big(4), self.dir / "c")
+        self.assertEqual(r["run_state"], "FAILED")
+
+    def test_budget_is_cumulative_across_sessions(self):
+        """R4: repetir a mesma autorização não renova o orçamento; só limites maiores continuam."""
+        lim = big(5)
+        states = []
+        for _ in range(3):
+            r = run(SyntheticTrainer(total_steps=15), 15, lim, self.dir / "c")
+            states.append((r["run_state"], r["step"], r["cumulative"]["steps"]))
+        self.assertEqual(states, [("BLOCKED", 5, 5), ("BLOCKED", 5, 5), ("BLOCKED", 5, 5)])
+        r = run(SyntheticTrainer(total_steps=15), 15, big(15), self.dir / "c")
+        self.assertEqual((r["run_state"], r["observed"]["steps"], r["cumulative"]["steps"]), ("COMPLETED", 10, 15))
+        saved = ck.load_latest(self.dir / "c")[0][RUNNER_KEY]
+        self.assertEqual((saved["steps"], saved["tokens"]), (15, 60))
+
+    def test_cumulative_tokens_and_retries_across_sessions(self):
+        run(SyntheticTrainer(total_steps=12), 6, big(12, tokens=30), self.dir / "c")
+        r = run(SyntheticTrainer(total_steps=12), 12, big(12, tokens=30), self.dir / "c")
+        self.assertEqual((r["run_state"], r["cumulative"]["tokens"]), ("BLOCKED", 28))
+        d = self.dir / "r"
+        run(Flaky(fail_at={2}, total_steps=8), 8, big(20, retries=1), d, checkpoint_every=1,
+            diagnose=lambda e: "transitório")
+        r = run(Flaky(fail_at={9}, total_steps=12), 12, big(20, retries=1), d, diagnose=lambda e: "transitório")
+        self.assertEqual(r["run_state"], "FAILED")
+        self.assertIn("teto de retry", r["reason"])
+
+    def test_corrupt_runner_accounting_fails_closed(self):
+        run(SyntheticTrainer(total_steps=6), 3, big(6), self.dir / "c")
+        st, _, _ = ck.load_latest(self.dir / "c")
+        st[RUNNER_KEY]["steps"] = -1
+        st["step"] = 4
+        ck.save_checkpoint(self.dir / "c", st)
+        with self.assertRaises(ck.CheckpointError):
+            run(SyntheticTrainer(total_steps=6), 6, big(6), self.dir / "c")
 
     def test_observed_cost_always_zero_and_fits_authorization(self):
         r = run(SyntheticTrainer(total_steps=6), 6, big(6), self.dir / "c")
