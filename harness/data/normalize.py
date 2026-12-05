@@ -47,13 +47,19 @@ _MISSING = object()
 
 
 def _row_value(row, dotted):
-    """Valor de `a.b.c` em row (chave achatada exata tem precedência); _MISSING se ausente."""
-    if dotted in row:
-        return row[dotted]
+    """Valor em `a.b.c`, seguindo só o caminho aninhado (mesma regra de hashing.get_path).
+
+    Linha com chave literal que contém '.' é ambígua com o caminho aninhado e é rejeitada, nunca resolvida em silêncio.
+    """
+    if isinstance(row, Mapping) and any(isinstance(k, str) and "." in k for k in row):
+        raise NormalizationError("linha com chave literal contendo '.' é ambígua com caminho aninhado: %r" % (
+            next(k for k in row if isinstance(k, str) and "." in k),))
     cur = row
     for part in dotted.split("."):
         if not isinstance(cur, Mapping) or part not in cur:
             return _MISSING
+        if isinstance(cur, Mapping) and any(isinstance(k, str) and "." in k for k in cur):
+            raise NormalizationError("objeto com chave literal contendo '.' é ambíguo: %r" % (dotted,))
         cur = cur[part]
     return cur
 
@@ -61,9 +67,6 @@ def _row_value(row, dotted):
 def _with_value(row, dotted, value):
     """Cópia de row com `dotted` substituído, copiando só os dicionários do caminho."""
     out = dict(row)
-    if dotted in row:
-        out[dotted] = value
-        return out
     parts = dotted.split(".")
     node = out
     for part in parts[:-1]:
@@ -96,7 +99,7 @@ def fit_train_stats(rows, fields, *, role, source_sha256):
     """Ajusta média/desvio populacional/mín/máx por campo numérico. role precisa ser 'train'."""
     if role != "train":
         raise NormalizationError("normalização só pode ser ajustada no split de treino (role=%r)" % (role,))
-    if not isinstance(source_sha256, str) or not _SHA256_RE.match(source_sha256):
+    if not isinstance(source_sha256, str) or not _SHA256_RE.fullmatch(source_sha256):
         raise NormalizationError("source_sha256 inválido (esperado 64 hex minúsculos)")
     fields = list(fields)
     if not fields:

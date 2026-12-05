@@ -1,12 +1,13 @@
 """Carga e validação do DatasetManifest v1: schema (subconjunto mínimo) mais regras procedurais."""
 
 import json
+from decimal import Decimal
 import math
 import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from harness.schemas import minischema
-from harness.schemas.validate import PATH_MAX_LENGTH, PATH_PATTERNS, PROCEDURAL_PATTERNS, _norm_path
+from harness.schemas.validate import NONBLANK_PATTERN, PATH_MAX_LENGTH, PATH_PATTERNS, PROCEDURAL_PATTERNS, _norm_path
 
 from .hashing import _no_constant, _no_duplicates, has_surrogate
 
@@ -48,14 +49,22 @@ def load_manifest(path):
     return doc, []
 
 
+_NONBLANK = re.compile(PROCEDURAL_PATTERNS.get(NONBLANK_PATTERN, NONBLANK_PATTERN))
+
+
 def _non_finite_or_blank(node, path, errors):
     """Procura float não finito em qualquer ponto (inclui extensões x-*)."""
     stack = [(node, path)]
     while stack:
         cur, where = stack.pop()
-        if isinstance(cur, float) and not math.isfinite(cur):
+        if (isinstance(cur, float) and not math.isfinite(cur)) or (isinstance(cur, Decimal) and not cur.is_finite()):
             errors.append(_err("E_SCHEMA", where, "número não finito"))
+        elif isinstance(cur, str) and any("\ud800" <= ch <= "\udfff" for ch in cur):
+            errors.append(_err("E_SCHEMA", where, "surrogate Unicode isolado"))
         elif isinstance(cur, dict):
+            for k in cur:
+                if isinstance(k, str) and any("\ud800" <= ch <= "\udfff" for ch in k):
+                    errors.append(_err("E_SCHEMA", where, "surrogate Unicode isolado em chave"))
             stack.extend((v, "%s/%s" % (where, k)) for k, v in cur.items())
         elif isinstance(cur, list):
             stack.extend((v, "%s/%d" % (where, i)) for i, v in enumerate(cur))
@@ -121,7 +130,7 @@ def validate_manifest(doc):
         return errors
     for section in ("provenance", "license", "authorization"):
         for key, value in doc[section].items():
-            if isinstance(value, str) and not value.strip():
+            if isinstance(value, str) and not _NONBLANK.search(value):
                 errors.append(_err("E_SCHEMA", "/%s/%s" % (section, key), "texto em branco"))
     if errors:
         return errors

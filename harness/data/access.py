@@ -8,6 +8,7 @@ import os
 from pathlib import Path, PureWindowsPath
 import stat
 
+from . import audit as audit_mod
 from . import contract
 from .hashing import parse_jsonl, sha256_bytes
 
@@ -116,6 +117,9 @@ def _read_verified_split_bytes(root, rel_parts, name):
         os.close(fd)
 
 
+read_verified_split_bytes = _read_verified_split_bytes
+
+
 def open_split(manifest_path, name, *, purpose, base_dir=None):
     """Retorna a lista de registros do split `name`, depois de conferir manifesto, hash e parse estrito."""
     if purpose not in PURPOSES:
@@ -138,6 +142,12 @@ def open_split(manifest_path, name, *, purpose, base_dir=None):
         raise DataContractError("purpose=%s exige split com role em %s (split %s é %s)" % (purpose, allowed, name, split["role"]))
     rel_parts = _validate_relative_path(split["path"])
     root = Path(base_dir) if base_dir else contract.discover_root(manifest_path)
+    # Hashes brutos distintos não provam isolamento (LF->CRLF, espaços JSON): nenhum registro sai sem auditoria OK
+    # do manifesto inteiro, calculada agora sobre os mesmos arquivos e hashes.
+    report = audit_mod.audit(manifest_path, root)
+    if report["status"] != audit_mod.STATUS_OK:
+        first = report["errors"][0]
+        raise DataContractError("auditoria do dataset reprovada (%s em %s): %s" % (first["code"], first["where"], first["message"]))
     data = _read_verified_split_bytes(root, rel_parts, name)
     if len(data) != split["bytes"]:
         raise DataContractError("tamanho em bytes difere do manifesto: %s" % name)

@@ -58,7 +58,11 @@ def main(argv=None, out=None):
         if errs:
             out.write("FAIL %s: %s\n" % (errs[0]["code"], errs[0]["message"]))
             return EXIT_FAIL
-        Path(args.out).write_bytes(build.dumps_manifest(filled))
+        try:
+            Path(args.out).write_bytes(build.dumps_manifest(filled))
+        except (OSError, ValueError) as exc:
+            out.write("FAIL %s\n" % exc)
+            return EXIT_FAIL
         out.write("OK %s\n" % args.out)
         return EXIT_OK
     try:

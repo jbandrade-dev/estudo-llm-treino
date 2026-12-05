@@ -570,6 +570,111 @@ class ReviewR2FollowUpTests(Workdir):
             self.assertIn("E_LICENSE_BLOCKED", self.bad(m), status)
 
 
+class ReviewR3Tests(Workdir):
+    """Regressões da revisão independente R3 (T1-T10)."""
+
+    def bad(self, mutate):
+        t = self.base_doc()
+        mutate(t)
+        return codes(self.audit_raw(t))
+
+    def test_t1_open_split_requires_passing_audit_even_when_raw_hashes_differ(self):
+        # holdout copiado para o treino só com LF->CRLF: hashes brutos distintos, mas o conteúdo vaza
+        test_rows = self.rows("test")
+        self.write_rows("train", self.rows("train") + test_rows, eol="\r\n")
+        t = copy.deepcopy(self.template)
+        t.pop("normalization")
+        t["serialization"]["line_ending"] = "lf"
+        doc = build.fill_manifest(t, self.dir)
+        self.write_manifest(doc)
+        self.assertNotEqual(doc["splits"][0]["sha256"], doc["splits"][2]["sha256"])
+        report = self.audit_dir()
+        self.assertIn("E_LEAK_ID", codes(report))
+        for purpose, name in (("train", "train"), ("evaluate", "test"), ("validate", "val")):
+            with self.assertRaises(access.DataContractError, msg=purpose):
+                access.open_split(self.dir / "manifest.json", name, purpose=purpose, base_dir=self.dir)
+        # JSON com espaços extras: mesmo vazamento, também bloqueado
+        self.write_rows("train", self.rows("train")[:12])
+        spaced = "".join(json.dumps(r, ensure_ascii=False, separators=(", ", ":  ")) + "\n" for r in test_rows)
+        (self.dir / "train.jsonl").write_bytes((self.dir / "train.jsonl").read_bytes() + spaced.encode("utf-8"))
+        self.write_manifest(build.fill_manifest(t, self.dir))
+        with self.assertRaises(access.DataContractError):
+            access.open_split(self.dir / "manifest.json", "train", purpose="train", base_dir=self.dir)
+
+    def test_t2_invisible_only_text_is_blank(self):
+        def m(t):
+            t["provenance"]["kind"] = "external"
+            t["license"] = {"status": "verified", "spdx": "\u200b", "terms_url": "\u200b", "justification": "\u200b"}
+        self.assertIn("E_SCHEMA", self.bad(m))
+
+    def test_t3_dotted_path_ambiguity_is_rejected(self):
+        ambiguous = [{"m.w": 100, "m": {"w": 1.0}}, {"m.w": 100, "m": {"w": 3.0}}]
+        with self.assertRaises(normalize.NormalizationError):
+            normalize.fit_train_stats(ambiguous, ["m.w"], role="train", source_sha256="a" * 64)
+        stats = normalize.fit_train_stats([{"m": {"w": 1.0}}, {"m": {"w": 3.0}}], ["m.w"], role="train", source_sha256="a" * 64)
+        with self.assertRaises(normalize.NormalizationError):
+            normalize.apply_stats(ambiguous[0], stats)
+
+    def test_t4_every_accepted_path_is_accepted_by_run_manifest_rules(self):
+        from harness.schemas import validate as run_validate
+        for name in ("CON .jsonl", "foo~1.jsonl", "a\x7f.jsonl", "a\u00a0b.jsonl", "COM\u00b9.jsonl"):
+            self.assertFalse(contract.safe_relative_path(name), repr(name))
+        t = self.base_doc()
+        for sp in t["splits"]:
+            self.assertTrue(contract.safe_relative_path(sp["path"]))
+        run = json.loads((ROOT / "harness" / "tests" / "fixtures" / "valid" / "run_manifest_planned.json").read_text(encoding="utf-8"))
+        run["dataset"] = contract.to_run_manifest_dataset(FIX / "manifest.json")
+        errs = [e for e in run_validate.validate_document(run)["errors"] if e["path"].startswith("/dataset")]
+        self.assertEqual(errs, [])
+
+    def test_t5_t6_fill_manifest_rejects_symlinked_components(self):
+        import os
+        real = self.dir / "sub"
+        real.mkdir()
+        (real / "x.jsonl").write_bytes((self.dir / "train.jsonl").read_bytes())
+        link = self.dir / "link"
+        try:
+            os.symlink(real, link, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink não permitido neste ambiente")
+        t = copy.deepcopy(self.template)
+        t["splits"][0]["path"] = "link/x.jsonl"
+        with self.assertRaises(ValueError):
+            build.fill_manifest(t, self.dir)
+
+    def test_t7_class_must_be_text(self):
+        for bad in (1, True, None, "", "  "):
+            rows = self.rows("val")
+            rows[0]["label"] = {"action": bad}
+            self.write_rows("val", rows)
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                build.fill_manifest(self.template, self.dir)
+
+    def test_t8_in_memory_surrogate_and_decimal_extensions(self):
+        from decimal import Decimal
+        for value in ("\ud800", Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity"), float("nan")):
+            t = self.base_doc()
+            t["x-ext"] = value
+            self.assertIn("E_SCHEMA", {e["code"] for e in contract.validate_manifest(t)}, repr(value))
+        t = self.base_doc()
+        t["x-ext"] = {"\ud800": 1}
+        self.assertIn("E_SCHEMA", {e["code"] for e in contract.validate_manifest(t)})
+
+    def test_t9_trailing_newline_in_sha256_is_invalid(self):
+        for bad in ("a" * 64 + "\n", "a" * 64 + " "):
+            with self.assertRaises(normalize.NormalizationError, msg=repr(bad)):
+                normalize.fit_train_stats([{"x": 1}], ["x"], role="train", source_sha256=bad)
+        self.assertIn("E_SCHEMA", self.bad(lambda t: t["splits"][0].update(sha256="a" * 64 + "\n")))
+
+    def test_t10_cli_output_to_directory_fails_cleanly(self):
+        out = io.StringIO()
+        target = self.dir / "outdir"
+        target.mkdir()
+        code = cli.main(["fill-manifest", str(FIX / "manifest.template.json"), "--out", str(target)], out=out)
+        self.assertEqual(code, cli.EXIT_FAIL)
+        self.assertTrue(out.getvalue().startswith("FAIL"))
+
+
 def contract_errors(doc):
     return {"errors": contract.validate_manifest(doc)}
 
