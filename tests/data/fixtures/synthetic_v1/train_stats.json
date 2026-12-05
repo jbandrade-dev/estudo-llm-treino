@@ -1,0 +1,14 @@
+{
+  "fields": {
+    "width_mm": {
+      "max": 950.0,
+      "mean": 675.0,
+      "min": 400.0,
+      "std": 172.60262647673315
+    }
+  },
+  "fitted_on": "train",
+  "n": 12,
+  "source_sha256": "782626793f6b05153229bec5b79906da034f5d027327d9ab0b8c53fc868ee9c6",
+  "stats_version": "engmath-train-stats/1"
+}
