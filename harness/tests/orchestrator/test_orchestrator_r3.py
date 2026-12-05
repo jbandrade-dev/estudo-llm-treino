@@ -3,6 +3,7 @@
 
 import io
 import json
+import unittest
 import unittest.mock  # noqa: F401
 
 import pytest
@@ -60,14 +61,14 @@ def ctx(*issues):
     )
 
 
-def test_html_dependency_split_cannot_release_claim():
+def case_html_dependency_split_cannot_release_claim():
     deps, problem = parse.parse_dependencies(
         "## Dependências\n#<!-- x -->3\nNenhuma\n"
     )
     assert problem is not None or 3 in deps
 
 
-def test_unparseable_claim_keeps_other_scope_unknown():
+def case_unparseable_claim_keeps_other_scope_unknown():
     body, _ = claim()
     views = plan.build_views(ctx(
         issue(7, comments=[
@@ -78,7 +79,7 @@ def test_unparseable_claim_keeps_other_scope_unknown():
     assert not views[8]["ready"]
 
 
-def test_superseded_claim_paths_stay_reserved():
+def case_superseded_claim_paths_stay_reserved():
     old, cid = claim(paths="b/")
     new, _ = claim(
         paths="a/", ts="2026-11-28T15:30:00Z", renews=cid
@@ -92,7 +93,7 @@ def test_superseded_claim_paths_stay_reserved():
     assert not views[8]["ready"]
 
 
-def test_renewal_cannot_erase_blocking_review():
+def case_renewal_cannot_erase_blocking_review():
     body, cid = claim()
     new, _ = claim(ts="2026-11-28T15:30:00Z", renews=cid)
     review = (
@@ -111,7 +112,7 @@ def test_renewal_cannot_erase_blocking_review():
         )
 
 
-def test_future_intent_does_not_extend_lease():
+def case_future_intent_does_not_extend_lease():
     with pytest.raises(plan.Refused):
         plan.plan_claim(
             ctx(issue(7)), 7, "executor", "humano",
@@ -119,7 +120,7 @@ def test_future_intent_does_not_extend_lease():
         )
 
 
-def test_missing_comment_body_is_incomplete():
+def case_missing_comment_body_is_incomplete():
     comment = cm(1, "CLAIM")
     del comment["body"]
     comment["user"] = {"login": comment["user"]}
@@ -135,7 +136,7 @@ def test_missing_comment_body_is_incomplete():
     assert not listing.complete
 
 
-def test_missing_updated_at_is_incomplete():
+def case_missing_updated_at_is_incomplete():
     body, _ = claim()
     comment = cm(1, body)
     del comment["updated_at"]
@@ -153,7 +154,7 @@ def test_missing_updated_at_is_incomplete():
     ).list_open_issues().complete
 
 
-def test_duplicate_issue_across_pages_is_incomplete():
+def case_duplicate_issue_across_pages_is_incomplete():
     def runner(argv, timeout):
         if "repos/o/r/issues" in argv:
             data = [] if "page=3" in argv else [issue(7)]
@@ -166,14 +167,14 @@ def test_duplicate_issue_across_pages_is_incomplete():
     ).list_open_issues().complete
 
 
-def test_path_warning_does_not_echo_token():
+def case_path_warning_does_not_echo_token():
     view = plan.build_views(
         ctx(issue(7, paths="//" + TOKEN + "/"))
     )[0][7]
     assert TOKEN not in "\n".join(view["warnings"])
 
 
-def test_invalid_now_does_not_echo_token():
+def case_invalid_now_does_not_echo_token():
     out = io.StringIO()
     cli.main(
         ["status", "7", "--fixture", "unused", "--now", TOKEN],
@@ -182,7 +183,7 @@ def test_invalid_now_does_not_echo_token():
     assert TOKEN not in out.getvalue()
 
 
-def test_handoff_before_claim_cannot_close_lease():
+def case_handoff_before_claim_cannot_close_lease():
     body, cid = claim(ts="2026-11-28T15:30:00Z")
     view = plan.build_views(ctx(issue(7, comments=[
         cm(1, handoff(cid), "2026-11-28T15:10:00Z"),
@@ -191,7 +192,7 @@ def test_handoff_before_claim_cannot_close_lease():
     assert view["handoff"] is None or view["state"] == "BLOCKED"
 
 
-def test_extreme_legacy_lease_is_structured_refusal():
+def case_extreme_legacy_lease_is_structured_refusal():
     out = io.StringIO()
     code = cli.main(
         ["status", "7", "--fixture", "unused", "--now", NOW],
@@ -208,14 +209,14 @@ def test_extreme_legacy_lease_is_structured_refusal():
     assert "unparseable_claim" in out.getvalue()
 
 
-def test_probe05_keeps_dependency():
+def case_probe05_keeps_dependency():
     deps, problem = parse.parse_dependencies(
         "## Dependências\nissue<!-- x -->#3\nNenh<!-- x -->uma\n"
     )
     assert problem is not None or 3 in deps
 
 
-def test_probe08_fails_closed():
+def case_probe08_fails_closed():
     def runner(argv, timeout):
         return 0, json.dumps([dict(
             number=40, state="open", draft=False,
@@ -226,7 +227,7 @@ def test_probe08_fails_closed():
     assert not listing.complete
 
 
-def test_unknown_legacy_claim_cannot_bridge_incompatible_executors():
+def case_unknown_legacy_claim_cannot_bridge_incompatible_executors():
     def legacy(executor=None):
         return (
             "CLAIM\n"
@@ -242,7 +243,7 @@ def test_unknown_legacy_claim_cannot_bridge_incompatible_executors():
     assert view["state"] == "BLOCKED"
 
 
-def test_malformed_fixture_collection_is_adapter_error():
+def case_malformed_fixture_collection_is_adapter_error():
     from unittest.mock import patch
 
     out = io.StringIO()
@@ -256,7 +257,7 @@ def test_malformed_fixture_collection_is_adapter_error():
         )
     assert code == cli.EXIT_ADAPTER
 
-def test_history_blocking_review_also_blocks_status():
+def case_history_blocking_review_also_blocks_status():
     body, cid = claim()
     new, _ = claim(ts="2026-11-28T15:30:00Z", renews=cid)
     review = (f"REVIEW\nissue: #7\nverdict: INVALIDATED\nhead_sha: {HEAD}\nreviewer: independente\n")
@@ -267,7 +268,7 @@ def test_history_blocking_review_also_blocks_status():
     assert view["state"] == "BLOCKED"
 
 
-def test_consistent_legacy_chain_still_resolves():
+def case_consistent_legacy_chain_still_resolves():
     def legacy(ex):
         return f"CLAIM\nexecutor: {ex}\nlease_until: 2026-11-28T18:00:00Z\n"
     view = plan.build_views(ctx(issue(7, comments=[
@@ -275,7 +276,20 @@ def test_consistent_legacy_chain_still_resolves():
     assert view["state"] == "CLAIMED"
 
 
-def test_invalid_now_message_has_no_value():
+def case_invalid_now_message_has_no_value():
     with pytest.raises(timeutil.TimeError) as e:
         timeutil.parse_utc(TOKEN)
     assert TOKEN not in str(e.value)
+
+
+class R3Regression(unittest.TestCase):
+    """Executa cada caso como teste unittest (o runner do CI só coleta unittest)."""
+
+
+for _name, _fn in list(globals().items()):
+    if _name.startswith("case_") and callable(_fn):
+        setattr(R3Regression, "test_" + _name[5:], staticmethod(_fn))
+
+
+if __name__ == "__main__":
+    unittest.main()
