@@ -26,6 +26,9 @@ Códigos de saída: 0 ok · 2 uso inválido · 3 recusado (não ready, dependên
 - **Paths ocupados** = união dos paths do corpo da issue e de **todos** os claims. Issue com claim e escopo indeterminado (sem paths, inválido ou CLAIM ilegível) bloqueia as demais com `active_claim_scope_unknown:#N`. Conflito vale também entre issues já em `CLAIMED`/`RUNNING`/`REVIEW` (bloqueia `resume`).
 - **Idempotência só vale para claim ativo.** `claim`/`resume` repetidos respondem `already_claimed` apenas se o claim vigente está ativo (sem lease vencido, flags ou estado fora de `CLAIMED`/`RUNNING`) e o payload confere; senão são recusados. Um `resume` nunca é idempotente sobre o próprio claim expirado, e o `timestamp` da renovação deve ser posterior ao claim vigente. Texto cujo `lease_until` não seria posterior a `--now` é recusado.
 - **Entrada validada e texto verificado.** Branch `issue/N-slug`, `--timestamp` em segundos com `Z`, `--lease-hours` 1..168, `--pr` >= 1, campos de linha única sem controle/espaços nas bordas. Todo texto gerado é relido pelo próprio parser (`parse_claim`/`parse_handoff`) antes de ser devolvido.
+- **Bloqueios persistem na renovação.** HANDOFF ou REVIEW `BLOCKED`/`INVALIDATED` de um claim substituído continua bloqueando (`stale_blocking_*`) até resolução explícita fora do orquestrador. HANDOFF anterior ao seu claim é inválido (`handoff_before_claim`) e nunca encerra lease.
+- **Paths de todos os claims** (inclusive substituídos) ficam reservados; um CLAIM ilegível torna o escopo da issue indeterminado mesmo havendo outro claim válido. `--timestamp` no futuro em relação a `--now` é recusado.
+- **Adapter real** exige `id`, `created_at`, `updated_at` e `body` em cada comentário, e rejeita identidade duplicada entre páginas. Coleções malformadas no fixture e lease legado absurdo viram erro estruturado (7 / `unparseable_claim`). Mensagens de erro nunca ecoam o valor inválido.
 - **Releitura T1/T2** compara issues abertas (corpo, estado, comentários), PRs e dependências consultadas; também em `handoff`.
 - **Gate.** O orquestrador não verifica gates científicos. `ready` só é verdadeiro com `--gates-verified N` informado pelo coordenador. Sem isso a issue sai como candidata estrutural (`state: READY`, `ready: false`).
 - **Sem exceções automáticas.** Dependências condicionais e exclusões de path (ex.: #25 vs #6) não são resolvidas por tabela: o MVP reporta conflitos e o coordenador decide.
@@ -69,7 +72,7 @@ head_sha: <40 hex>
 reviewer: ...
 ```
 
-Leitura tolerante às duas gerações anteriores (campos nomeados sem `claim_id`; prosa com `lease until ISO`, `lease_until: ISO` ou `lease Nh`). Um CLAIM legado tem id `legacy:<id do comentário>`. Entre claims legados *compatíveis* (executor/base/branch conhecidos não divergem), o mais recente é o vigente (aviso `legacy_chain_assumed`); se divergem, ambos ficam terminais e a issue vira `claim_conflict`. Um claim v1 sobre um claim legado sem `renews` é conflito.
+Leitura tolerante às duas gerações anteriores (campos nomeados sem `claim_id`; prosa com `lease until ISO`, `lease_until: ISO` ou `lease Nh`). Um CLAIM legado tem id `legacy:<id do comentário>`. Entre claims legados *consistentes* (executor/base/branch conhecidos não divergem em NENHUM ponto da cadeia; campo ausente não faz ponte), o mais recente é o vigente (aviso `legacy_chain_assumed`); se divergem, ambos ficam terminais e a issue vira `claim_conflict`. Um claim v1 sobre um claim legado sem `renews` é conflito.
 
 ## Limitações conhecidas
 

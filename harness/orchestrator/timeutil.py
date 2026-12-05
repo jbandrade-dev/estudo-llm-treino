@@ -15,7 +15,7 @@ def parse_utc(text):
         raise TimeError("timestamp não é texto")
     m = _TS.match(text.strip())
     if not m:
-        raise TimeError("timestamp UTC inválido: %r" % text)
+        raise TimeError("timestamp UTC inválido")
     y, mo, d, h, mi, s, frac, _ = m.groups()
     micro = int((frac or "0")[:6].ljust(6, "0"))
     try:

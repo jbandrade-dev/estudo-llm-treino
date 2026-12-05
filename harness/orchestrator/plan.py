@@ -7,7 +7,7 @@ from datetime import timedelta
 from . import FORMAT_VERSION, dag, parse
 from .adapter import AdapterError
 from .model import Comment
-from .safety import UnsafeText, check_public_text
+from .safety import UnsafeText, check_public_text, scrub
 from .state import analyze, closed_status
 from .timeutil import TimeError, fmt_seconds, parse_utc
 
@@ -162,9 +162,11 @@ def _timestamp(ts, ctx):
     if not isinstance(ts, str) or not _TS_CANON.match(ts):
         raise Refused(EXIT_USAGE, ["timestamp deve ser UTC em segundos, formato YYYY-MM-DDTHH:MM:SSZ"])
     try:
-        parse_utc(ts)
+        when = parse_utc(ts)
     except TimeError as exc:
-        raise Refused(EXIT_USAGE, [str(exc)])
+        raise Refused(EXIT_USAGE, [scrub(exc)])
+    if when > ctx.now:
+        raise Refused(EXIT_USAGE, ["timestamp da intenção está no futuro em relação a --now"])
     return ts
 
 
@@ -173,7 +175,7 @@ def _lease(ts, hours, now):
     try:
         lease = parse_utc(ts) + timedelta(hours=hours)
     except TimeError as exc:
-        raise Refused(EXIT_USAGE, [str(exc)])
+        raise Refused(EXIT_USAGE, [scrub(exc)])
     if lease <= now:
         raise Refused(EXIT_USAGE, ["lease_until (%s) não é posterior a --now: lease já nasceria vencido" % fmt_seconds(lease)])
     return fmt_seconds(lease)
@@ -190,7 +192,7 @@ def _roundtrip_claim(text, n, ts):
     try:
         parse.parse_claim(Comment(0, "roundtrip", ts, ts, text), n)
     except parse.ParseError as exc:
-        raise Refused(EXIT_USAGE, ["texto gerado não passaria no parser de CLAIM: %s" % exc])
+        raise Refused(EXIT_USAGE, ["texto gerado não passaria no parser de CLAIM: %s" % scrub(exc)])
 
 
 def _conflicting(flags):
@@ -230,7 +232,7 @@ def plan_claim(ctx, n, executor, coordinator, base_sha, branch, timestamp=None, 
     try:
         _cid, text = _claim_text(n, coordinator, executor, ts, base_sha, branch, v["paths"], lease, None, None)
     except UnsafeText as exc:
-        raise Refused(EXIT_USAGE, [str(exc)])
+        raise Refused(EXIT_USAGE, [scrub(exc)])
     _roundtrip_claim(text, n, ts)
     _verify_unchanged(ctx, snap1)
     return {"status": "dry_run", "claim_id": cid, "text": text}
@@ -293,7 +295,7 @@ def plan_resume(ctx, n, expected_head, executor=None, coordinator="coordenador",
         _cid, text = _claim_text(n, coordinator, exe, ts, base, br, t.paths or v["paths"], lease, t.claim_id,
                                  expected_head)
     except UnsafeText as exc:
-        raise Refused(EXIT_USAGE, [str(exc)])
+        raise Refused(EXIT_USAGE, [scrub(exc)])
     _roundtrip_claim(text, n, ts)
     _verify_unchanged(ctx, snap1)
     return {"status": "dry_run", "claim_id": cid, "renews": t.claim_id, "text": text,
@@ -327,12 +329,12 @@ def plan_handoff(ctx, n, claim_id, status_value, head_sha, pr, risk, follow_up, 
     try:
         text = _render("HANDOFF", fields, footer)
     except UnsafeText as exc:
-        raise Refused(EXIT_USAGE, [str(exc)])
+        raise Refused(EXIT_USAGE, [scrub(exc)])
     ts = fmt_seconds(ctx.now)
     try:
         new = parse.parse_handoff(Comment(0, "roundtrip", ts, ts, text), n)
     except parse.ParseError as exc:
-        raise Refused(EXIT_USAGE, ["texto gerado não passaria no parser de HANDOFF: %s" % exc])
+        raise Refused(EXIT_USAGE, ["texto gerado não passaria no parser de HANDOFF: %s" % scrub(exc)])
     old = v.get("_handoff")
     if old is not None:
         same = (old.status, old.head_sha, old.pr, old.risk, old.follow_up, old.evidence) == (

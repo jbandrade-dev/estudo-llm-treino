@@ -233,7 +233,15 @@ def parse_claim(comment, endpoint_issue):
     if len(leases) > 1:
         raise ParseError("mais de um lease distinto no mesmo CLAIM")
     kind, val = next(iter(leases))
-    lease = _ts(val, "lease") if kind == "abs" else add_hours(created, int(val))
+    if kind == "abs":
+        lease = _ts(val, "lease")
+    else:
+        if len(val) > 4:
+            raise ParseError("lease relativo fora de faixa")
+        try:
+            lease = add_hours(created, int(val))
+        except OverflowError:
+            raise ParseError("lease relativo fora de faixa")
     heads = set(re.findall(r"\bhead\s+([0-9a-f]{40})\b", body))
     bases = set(re.findall(r"\bbase\s+([0-9a-f]{40})\b", body, re.I))
     return Claim(generation="legacy-prose", issue=endpoint_issue, coordinator=None, executor=None,

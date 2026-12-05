@@ -67,11 +67,10 @@ def _scan(issue, ctx):
     return claims, handoffs, reviews, flags, warnings
 
 
-def _compatible(a, b):
-    """Claims legados só formam cadeia implícita se executor/base/branch conhecidos não divergem."""
+def _legacy_consistent(legacy):
+    """Cadeia implícita só se os atributos conhecidos de TODA a cadeia não divergem (ausente não faz ponte)."""
     for attr in ("executor", "base_sha", "branch"):
-        x, y = getattr(a, attr), getattr(b, attr)
-        if x and y and x != y:
+        if len({getattr(c, attr) for c in legacy if getattr(c, attr)}) > 1:
             return False
     return True
 
@@ -102,11 +101,11 @@ def _chain(claims, flags):
     legacy = sorted((c for c in claims if c.generation != "v1" and c.claim_id not in superseded),
                     key=lambda c: (c.created_at, c.comment_id))
     assumed = False
-    for old, new in zip(legacy, legacy[1:]):
-        if _compatible(old, new):
-            superseded.add(old.claim_id)  # entre legados compatíveis, o mais recente é o vigente (assumido, avisado)
-            assumed = True
-        # divergência de executor/base/branch: ambos permanecem terminais -> claim_conflict (sem vencedor automático)
+    if len(legacy) > 1 and _legacy_consistent(legacy):
+        for old in legacy[:-1]:
+            superseded.add(old.claim_id)  # legados consistentes: o mais recente é o vigente (assumido, avisado)
+        assumed = True
+    # divergência de executor/base/branch em qualquer ponto da cadeia: todos terminais -> claim_conflict
     terminals = [c for c in claims if c.claim_id not in superseded]
     return terminals, superseded, assumed
 
@@ -193,7 +192,7 @@ def analyze(issue, ctx):
         norm_paths = dag.normalize_all(paths)
     except dag.PathInvalid as exc:
         flags.append("path_invalid")
-        warnings.append("path_invalid: %s" % exc)
+        warnings.append("path_invalid: %s" % scrub(exc))
     if ppro:
         flags.append("paths_unknown")
         warnings.append(ppro)
@@ -216,17 +215,26 @@ def analyze(issue, ctx):
         cl = next((c for c in claims if c.claim_id == h.claim_id), None)
         if cl is None:
             warnings.append("handoff_unknown_claim:%d" % h.comment_id)
+        elif (h.created_at, h.comment_id) <= (cl.created_at, cl.comment_id):
+            warnings.append("handoff_before_claim:%d" % h.comment_id)
+            blocking.append("handoff_before_claim:%d" % h.comment_id)  # causalidade violada: nunca encerra lease
         elif cl.claim_id in superseded:
             warnings.append("stale_handoff:%d" % h.comment_id)
             if h.status in ("BLOCKED", "INVALIDATED"):
                 blocking.append("stale_blocking_handoff:%d" % h.comment_id)  # renewal não apaga bloqueio/invalidação
+            all_keys = {identity_key(c.executor) for c in claims if c.executor}
+            for r in reviews:
+                if (r.verdict in ("BLOCKED", "INVALIDATED") and (r.created_at, r.comment_id) > (h.created_at, h.comment_id)
+                        and r.head_sha == h.head_sha and r.pr in (None, h.pr)
+                        and identity_key(r.reviewer) and identity_key(r.reviewer) not in all_keys):
+                    blocking.append("stale_blocking_review:%d" % r.comment_id)  # idem para REVIEW independente
         else:
             live_handoffs.setdefault(h.claim_id, []).append(h)
     for cid, hs in live_handoffs.items():
         if len({h.raw_body for h in hs}) > 1:
             blocking.append("handoff_conflict:%s" % cid)
     claim_paths_all = []
-    for t in terminals:
+    for t in claims:  # TODOS os claims (inclusive substituídos): paths reservados nunca somem numa renovação
         try:
             claim_paths_all.extend(dag.normalize_all(t.paths))
         except dag.PathInvalid:
@@ -278,7 +286,8 @@ def analyze(issue, ctx):
     view["_has_claim"] = bool(claims) or any(f.startswith("unparseable_claim") for f in flags)
     # escopo ocupado = união de paths do corpo e de TODOS os claims; indeterminado => fail-closed para os demais
     view["_scope_unknown"] = view["_has_claim"] and (
-        not claims or not (claim_paths_all or norm_paths) or "path_invalid" in view["flags"])
+        not claims or not (claim_paths_all or norm_paths) or "path_invalid" in view["flags"]
+        or any(f.startswith("unparseable_claim") for f in flags))
     if [b for b in blocking if b != "lease_expired"]:
         view["state"] = "BLOCKED"
     if view["state"] == "BACKLOG" and not terminals and not blocking:

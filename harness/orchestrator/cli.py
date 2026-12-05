@@ -6,6 +6,7 @@ import sys
 
 from . import plan
 from .adapter import AdapterError, FakeAdapter, GhRestAdapter
+from .safety import scrub
 from .state import DEFAULT_AUTHORIZED, Context
 from .timeutil import TimeError, parse_utc
 
@@ -83,15 +84,15 @@ def main(argv=None, out=None, adapter=None):
     try:
         now = parse_utc(args.now)
     except TimeError as exc:
-        out.write("erro: %s\n" % exc)
+        out.write("erro: %s\n" % scrub(exc))
         return EXIT_USAGE
     try:
         built = adapter or _adapter(args)
     except ValueError as exc:  # GhRestAdapter: repo inválido
-        out.write("erro: %s\n" % exc)
+        out.write("erro: %s\n" % scrub(exc))
         return EXIT_USAGE
     except AdapterError as exc:
-        out.write("FALHA DE LEITURA: %s\n" % exc)
+        out.write("FALHA DE LEITURA: %s\n" % scrub(exc, 400))
         return EXIT_ADAPTER
     try:
         ctx = Context(adapter=built, now=now,
@@ -115,10 +116,10 @@ def main(argv=None, out=None, adapter=None):
             result = plan.plan_handoff(ctx, args.issue, args.claim_id, args.status, args.head_sha, args.pr,
                                        args.risk, args.follow_up, args.evidence)
     except plan.Refused as exc:
-        out.write("RECUSADO: %s\n" % "; ".join(exc.reasons))
+        out.write("RECUSADO: %s\n" % "; ".join(scrub(r, 600) for r in exc.reasons))
         return exc.code
     except AdapterError as exc:
-        out.write("FALHA DE LEITURA: %s\n" % exc)
+        out.write("FALHA DE LEITURA: %s\n" % scrub(exc, 400))
         return EXIT_ADAPTER
     if args.format == "json":
         out.write(plan.to_json(result))

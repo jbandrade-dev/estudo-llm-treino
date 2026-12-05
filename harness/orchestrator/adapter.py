@@ -85,6 +85,9 @@ class FakeAdapter:
     def __init__(self, scenario, on_read=None):
         if not isinstance(scenario, dict):
             raise AdapterError("cenário inválido")
+        for key in ("issues", "prs", "fail_issue"):
+            if not isinstance(scenario.get(key, ()), (list, tuple)):
+                raise AdapterError("cenário inválido: %s deve ser lista" % key)
         self._issues = {}
         for i in scenario.get("issues", ()):
             n = issue_from_dict(i).number  # validação antecipada: cenário malformado nunca vira KeyError solto
@@ -178,7 +181,8 @@ class GhRestAdapter:
             raise AdapterError("resposta não é JSON para %s" % path)
 
     def _paginate(self, path, params=None):
-        items = []
+        items, seen = [], set()
+        ident = "id" if path.endswith("/comments") else "number"
         for page in range(1, self.max_pages + 1):
             p = dict(params or {})
             p.update({"per_page": str(self.per_page), "page": str(page)})
@@ -187,6 +191,12 @@ class GhRestAdapter:
                 raise AdapterError("página inesperada em %s" % path)
             if len(chunk) > self.per_page:
                 raise AdapterError("página maior que per_page em %s" % path)
+            for x in chunk:
+                key = x.get(ident)
+                if key is not None:
+                    if key in seen:
+                        raise AdapterError("identidade duplicada entre páginas em %s: listagem inconsistente" % path)
+                    seen.add(key)
             items.extend(chunk)
             if len(chunk) < self.per_page:
                 return items
@@ -204,10 +214,15 @@ class GhRestAdapter:
         def one(c):
             if not isinstance(c, dict):
                 raise AdapterError("comentário inválido")
+            for key in ("id", "created_at", "updated_at", "body"):
+                if key not in c:
+                    raise KeyError(key)  # campo ausente = payload incompleto (um CLAIM poderia sumir)
+            if not isinstance(c["body"], str):
+                raise ValueError("body")
             user = c.get("user")
             login = user.get("login") if isinstance(user, dict) else None
-            return comment_from_dict({"id": c.get("id"), "user": login, "created_at": c.get("created_at"),
-                                      "updated_at": c.get("updated_at", c.get("created_at")), "body": c.get("body")})
+            return comment_from_dict({"id": c["id"], "user": login, "created_at": c["created_at"],
+                                      "updated_at": c["updated_at"], "body": c["body"]})
         return tuple(self._checked("comentário de #%d" % number, lambda c=c: one(c))
                      for c in self._paginate("issues/%d/comments" % number))
 
