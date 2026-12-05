@@ -1,0 +1,4 @@
+{"id": "fx_200000", "group": "g09", "prompt": "Cliente quer bancada de 2400 mm de comprimento com duas gavetas", "label": {"action": "calculate"}, "width_mm": 400}
+{"id": "fx_200001", "group": "g09", "prompt": "Descrição de pedido sem informar a profundidade do corpo", "label": {"action": "ask_clarification"}, "width_mm": 450}
+{"id": "fx_200002", "group": "g10", "prompt": "Cabideiro com altura interna zero, não existe geometria possível", "label": {"action": "reject"}, "width_mm": 500}
+{"id": "fx_200003", "group": "g10", "prompt": "Cômoda de 1100 mm, painel de 18 mm, fundo de 6 mm e três divisórias", "label": {"action": "calculate"}, "width_mm": 550}

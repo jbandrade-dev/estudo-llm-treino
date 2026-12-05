@@ -1,0 +1,12 @@
+{"id": "fx_000000", "group": "g01", "prompt": "Calcule a lista de corte do módulo de cozinha com 800 mm de largura e fundo de 15 mm", "label": {"action": "calculate"}, "width_mm": 400}
+{"id": "fx_000001", "group": "g01", "prompt": "Falta informar a espessura da chapa para o balcão de 800 mm", "label": {"action": "ask_clarification"}, "width_mm": 450}
+{"id": "fx_000002", "group": "g02", "prompt": "Prateleira de 600 mm em MDF cru, quero custo de fita de borda", "label": {"action": "reject"}, "width_mm": 500}
+{"id": "fx_000003", "group": "g02", "prompt": "Gaveteiro sem altura definida, preciso que alguém complete os dados", "label": {"action": "calculate"}, "width_mm": 550}
+{"id": "fx_000004", "group": "g03", "prompt": "Armário alto com 2200 mm, três divisórias e duas portas", "label": {"action": "ask_clarification"}, "width_mm": 600}
+{"id": "fx_000005", "group": "g03", "prompt": "Nicho com profundidade negativa de menos 300 mm, impossível fabricar", "label": {"action": "reject"}, "width_mm": 650}
+{"id": "fx_000006", "group": "g04", "prompt": "Painel lateral de 1800 mm por 500 mm, espessura 18 mm", "label": {"action": "calculate"}, "width_mm": 700}
+{"id": "fx_000007", "group": "g04", "prompt": "Informe só a largura do tampo, sem demais cotas", "label": {"action": "ask_clarification"}, "width_mm": 750}
+{"id": "fx_000008", "group": "g05", "prompt": "Roupeiro de quatro folhas com folga perimetral de 3 mm", "label": {"action": "reject"}, "width_mm": 800}
+{"id": "fx_000009", "group": "g05", "prompt": "Porta maior que o vão disponível, rejeitar o pedido", "label": {"action": "calculate"}, "width_mm": 850}
+{"id": "fx_000010", "group": "g06", "prompt": "Módulo suspenso de 900 mm com preço do MDF em reais por metro quadrado", "label": {"action": "ask_clarification"}, "width_mm": 900}
+{"id": "fx_000011", "group": "g06", "prompt": "Pedido sem número de prateleiras por vão", "label": {"action": "reject"}, "width_mm": 950}
