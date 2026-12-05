@@ -6,12 +6,26 @@ import json
 import unittest
 import unittest.mock  # noqa: F401
 
-import pytest
+import contextlib
+import types
 
 from orch_helpers import HEAD as _H  # noqa: F401  (garante sys.path)
 
 from harness.orchestrator import cli, parse, plan, state, timeutil
 from harness.orchestrator.adapter import FakeAdapter, GhRestAdapter
+
+
+@contextlib.contextmanager
+def raises(exc):
+    """Substituto mínimo de pytest.raises (o CI roda só com a biblioteca padrão)."""
+    holder = types.SimpleNamespace(value=None)
+    try:
+        yield holder
+    except exc as caught:
+        holder.value = caught
+    else:
+        raise AssertionError("%s não foi levantada" % exc.__name__)
+
 
 NOW = "2026-11-28T16:00:00Z"
 BASE, HEAD = "a" * 40, "b" * 40
@@ -106,14 +120,14 @@ def case_renewal_cannot_erase_blocking_review():
         cm(3, review, "2026-11-28T15:20:00Z"),
         cm(4, new, "2026-11-28T15:30:00Z"),
     ]))
-    with pytest.raises(plan.Refused):
+    with raises(plan.Refused):
         plan.plan_resume(
             context, 7, HEAD, timestamp="2026-11-28T16:00:00Z"
         )
 
 
 def case_future_intent_does_not_extend_lease():
-    with pytest.raises(plan.Refused):
+    with raises(plan.Refused):
         plan.plan_claim(
             ctx(issue(7)), 7, "executor", "humano",
             BASE, "issue/7-x", timestamp="2099-01-01T00:00:00Z",
@@ -277,7 +291,7 @@ def case_consistent_legacy_chain_still_resolves():
 
 
 def case_invalid_now_message_has_no_value():
-    with pytest.raises(timeutil.TimeError) as e:
+    with raises(timeutil.TimeError) as e:
         timeutil.parse_utc(TOKEN)
     assert TOKEN not in str(e.value)
 
