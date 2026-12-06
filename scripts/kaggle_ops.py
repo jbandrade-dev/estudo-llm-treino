@@ -108,21 +108,58 @@ def prepared(stage=STAGE):
     return obj
 
 
-def configure_staged_notebook(mode: str, steps: int | None, max_length: int | None) -> dict:
+IDS_FILES = {'smoke': 'reports/01A/ids_test10.json', 'train': 'reports/01A/ids_test100.json'}
+
+
+def gpu_gate(cfg: dict, quota_seconds: float) -> dict:
+    """Portão da #8 antes de qualquer push: pedido compute_job/1 derivado da config real + autorização registrada.
+
+    Só PASS libera o push. REFUSED/BLOCKED levantam ValueError com os códigos; nada é ajustado para caber."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    from harness.compute import adapters, budget, preflight
+    from harness.schemas.validate import load_json_strict
+    from smoke_01a import make_job
+    job = make_job('kaggle', cfg['mode'], cfg['steps'], cfg['seconds'], cfg['max_length'])
+    auth, errors = budget.extract_authorization(load_json_strict(str(ROOT / cfg['authorization'])))
+    if errors:
+        raise ValueError('Autorização inválida: %s' % [e['code'] for e in errors])
+    report = preflight.run_preflight(job, auth, adapters.make_adapter('kaggle', quota_remaining_seconds=quota_seconds))
+    report = json.loads(json.dumps(report, default=str))
+    report['job'] = job
+    if report['status'] != 'PASS':
+        raise ValueError('Preflight %s: %s' % (report['status'], [(e['code'], e.get('field')) for e in report['errors']]))
+    return report
+
+
+def build_run_config(mode: str, steps: int | None, max_length: int | None,
+                     seconds: int = 1800, authorization: str | None = None) -> dict:
+    """Config do kernel (pura, sem I/O de staging). `seconds` é o mesmo valor do --timeout do push."""
     if mode not in ('smoke', 'train'):
         raise ValueError('Use modo smoke ou train.')
+    ids_doc = json.loads((ROOT / IDS_FILES[mode]).read_text(encoding='utf-8'))
     cfg = {
         'mode': mode,
         'steps': steps if steps is not None else (20 if mode == 'smoke' else 600),
-        'baseline_n': 10 if mode == 'smoke' else 100,
-        'test_n': 10 if mode == 'smoke' else 100,
+        'baseline_n': ids_doc['n'],
+        'test_n': ids_doc['n'],
+        'ids_file': IDS_FILES[mode],
+        'seconds': seconds,
+        'authorization': authorization or f'reports/01A/authorization_{mode}.json',
         'stress_n': 0 if mode == 'smoke' else 100,
         'max_length': max_length if max_length is not None else (1024 if mode == 'smoke' else 1536),
         'export_gguf': mode == 'train',
     }
     if cfg['steps'] < 1 or cfg['steps'] > 10000 or cfg['max_length'] < 256 or cfg['max_length'] > 8192:
         raise ValueError('Limites de steps/max_length fora da política')
-    target=STAGE/'kernel'/'engmath_agent_api.ipynb'
+    if not isinstance(seconds, int) or seconds < 60 or seconds > 43200:
+        raise ValueError('Timeout fora do intervalo de segurança [60,43200].')
+    return cfg
+
+
+def write_staged_notebook(cfg: dict, stage: Path = STAGE) -> str:
+    target=stage/'kernel'/'engmath_agent_api.ipynb'
     notebook=json.loads(target.read_text(encoding='utf-8'))
     matches=[c for c in notebook['cells'] if 'engmath-run-config' in c.get('metadata',{}).get('tags',[])]
     if len(matches)!=1:
@@ -132,12 +169,43 @@ def configure_staged_notebook(mode: str, steps: int | None, max_length: int | No
         'RUN = '+repr(cfg)+'\n',
         'assert RUN["mode"] in ("smoke", "train")\n',
         'print("EngMath API run:", RUN)\n',
+        'assert RUN["baseline_n"] == RUN["test_n"], "baseline/tuned exigem mesmo n"\n',
     ]
     target.write_text(json.dumps(notebook,ensure_ascii=False,indent=2),encoding='utf-8')
-    metadata=prepared()
-    metadata['last_requested_run']={'config':cfg,'notebook_sha256':sha256(target),'prepared_at_utc':datetime.now(timezone.utc).isoformat()}
-    (STAGE/'prepared.json').write_text(json.dumps(metadata,ensure_ascii=False,indent=2),encoding='utf-8')
+    return sha256(target)
+
+
+def configure_staged_notebook(mode: str, steps: int | None, max_length: int | None,
+                              seconds: int = 1800, authorization: str | None = None, stage: Path = STAGE) -> dict:
+    cfg = build_run_config(mode, steps, max_length, seconds, authorization)
+    digest = write_staged_notebook(cfg, stage)
+    metadata=prepared(stage)
+    metadata['last_requested_run']={'config':cfg,'notebook_sha256':digest,'prepared_at_utc':datetime.now(timezone.utc).isoformat()}
+    (stage/'prepared.json').write_text(json.dumps(metadata,ensure_ascii=False,indent=2),encoding='utf-8')
     return cfg
+
+
+def push_kernel(mode, steps, max_length, timeout, authorization, quota_seconds, stage: Path = STAGE, runner=None):
+    """Portão da #8 ANTES de gravar o notebook; o --timeout enviado é o mesmo `seconds` validado pelo portão."""
+    runner = runner or kaggle_command
+    if timeout is None:
+        timeout = 1800 if mode == 'smoke' else 14400
+    # A autorização viaja no ZIP do dataset: precisa estar dentro do repositório (versionada).
+    auth_rel = Path(authorization).resolve().relative_to(ROOT).as_posix()
+    cfg = build_run_config(mode, steps, max_length, timeout, auth_rel)
+    print('CONFIG DE SUBMISSÃO:', cfg)
+    gate = gpu_gate(cfg, quota_seconds)
+    if gate['job']['seconds'] != cfg['seconds']:
+        raise ValueError('Portão validou tempo diferente do enviado')
+    digest = write_staged_notebook(cfg, stage)
+    meta = prepared(stage)
+    meta['last_requested_run'] = {'config': cfg, 'notebook_sha256': digest, 'preflight': gate,
+                                  'prepared_at_utc': datetime.now(timezone.utc).isoformat()}
+    (stage/'prepared.json').write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding='utf-8')
+    print('PREFLIGHT #8:', gate['status'], 'credencial:', gate['facts'].get('credential_source'))
+    runner(['kernels', 'push', '-p', str(stage / 'kernel'),
+            '--timeout', str(cfg['seconds']), '--accelerator', 'NvidiaTeslaT4'])
+    return cfg, gate
 
 
 def kaggle_command(argv):
@@ -175,8 +243,10 @@ def main():
     sub.add_argument('--kernel-slug', default='engmath-01-sol62')
     subs.add_parser('selftest', help='testar sem credenciais/API')
     subs.add_parser('upload-dataset', help='publicar dataset PRIVADO via Kaggle CLI')
-    push = subs.add_parser('push', help='publicar/EXECUTAR kernel no Kaggle')
-    push.add_argument('--timeout', type=int, default=14400)
+    push = subs.add_parser('push', help='publicar/EXECUTAR kernel no Kaggle (exige preflight PASS da #8)')
+    push.add_argument('--timeout', type=int, help='segundos; default 1800 smoke / 14400 train')
+    push.add_argument('--authorization', required=True, help='bloco authorization (ex.: reports/01A/authorization_smoke.json)')
+    push.add_argument('--quota-seconds', type=float, required=True, help='quota GPU restante, lida de `kaggle quota`')
     push.add_argument('--mode', choices=('smoke','train'), required=True, help='smoke pré-voo ou train real')
     push.add_argument('--steps', type=int, help='default: 20 smoke / 600 train')
     push.add_argument('--max-length', type=int, help='default: 1024 smoke / 1536 train')
@@ -194,12 +264,7 @@ def main():
             kaggle_command(['datasets', 'create', '-p', str(STAGE / 'dataset')])
             print('Dataset enviado. Verifique:', data['dataset_ref'], 'com `kaggle datasets status`.')
         elif args.cmd == 'push':
-            if args.timeout < 60 or args.timeout > 43200:
-                raise ValueError('Timeout fora do intervalo de segurança [60,43200].')
-            cfg=configure_staged_notebook(args.mode,args.steps,args.max_length)
-            print('CONFIG DE SUBMISSÃO:', cfg)
-            kaggle_command(['kernels', 'push', '-p', str(STAGE / 'kernel'),
-                            '--timeout', str(args.timeout), '--accelerator', 'NvidiaTeslaT4'])
+            push_kernel(args.mode, args.steps, args.max_length, args.timeout, args.authorization, args.quota_seconds)
             print('Push realizado. CONFIRME execução em:', data['kernel_ref'])
         elif args.cmd == 'status':
             kaggle_command(['kernels', 'status', data['kernel_ref']])
