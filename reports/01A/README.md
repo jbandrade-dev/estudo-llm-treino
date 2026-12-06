@@ -79,9 +79,35 @@ python scripts/kaggle_ops.py push --mode smoke --steps 20 --authorization report
   log do kernel d3533de193da4a244c1859a3b94c174a8e47f05f86fda0b02a0737898868f84d.
 - `verify_artifacts.py`: INCOMPLETE (exit 2), como esperado.
 
-### Tentativa 2 (o único retry autorizado, `max_retries: 1`, após o diagnóstico acima)
+### Tentativa 2 (o único retry autorizado, `max_retries: 1`): ERROR na predição do baseline
 
-Resultado: _pendente_.
+- Kernel v2, commit `f307c3ff6d9db6cef57cc54d105a917f4e643646`. Push 2026-12-06 15:09:43 UTC, cerca de 7 h 27 min na
+  fila, execução 22:37:03 a 22:41:10 UTC (247 s). GPU gasta: 0,11 h. Na semana: 0,18 h de 30 h.
+- A correção do `.git` funcionou. Passaram `unittest` (301 OK), `dataset_audit`, `scorer_sanity` (11/11),
+  `compute_preflight_cuda` (PASS), `eval_subset` (IDs iguais aos versionados) e `truncation_guard` com o tokenizer
+  real: PASS em train (4500) e val (500), o exemplo mais longo com 535 tokens para `max_length` 1024.
+- Falhou `baseline_prediction` (64,5 s, `baseline100.jsonl` vazio). Não houve treino nem métricas.
+- Causa raiz: com Unsloth 2026.12.3 e transformers 5.17.0, `unsloth/Qwen3.5-2B` carrega como VLM unificado e o
+  "tokenizer" devolvido é um Processor. `tokenizer(formatted, ...)` passou o prompt no 1º argumento posicional, que no
+  Processor é `images`: `ValueError: Incorrect image source`.
+- Também no log: o Unsloth sobe os pesos para float32 ("Using float16 precision for qwen3_5 won't work! Using
+  float32"); `bf16_supported=true` em `environment.json` vem do torch, mas o Unsloth informa Bfloat16 = FALSE na T4.
+- Correção: `predict_kaggle.py` e `train_kaggle.py` usam o tokenizer de texto interno do Processor
+  (`tok(text=...)`, `tok.decode`, `tok.eos_token`, `processing_class=tok`), e o treino só liga AMP FP16 quando os
+  pesos estão em FP16 (com float32 roda em FP32 puro; nunca BF16).
+- SHA-256: `run_status.json` b8e743368f8be367e05974415af82becec72a3c950e10cc721fcfaa6ebd3b1bd,
+  `evidence.json` 44f11aa685b32b57fd75c5f7885aab8ee0d48a589fc4dda375e838dc134bdffc (`source_tree_sha256`
+  9ae09cd7970b29c876b9b80e56591f120da96b84124b6cba2bfd28678cd7fe86),
+  `truncation_guard.json` d95816ea48db228e74d30dcd83182de10d8143fc46167a14e457d1e4f2f270f6,
+  `scorer_sanity.json` 6d31932774ae4d96c672431dd65c13766a5251a68e7a0ed966da6c4c7b25b720,
+  `compute_preflight_cuda.log` 33e4fbdbe48e9a33ebdaffbaad84fce160bc75deb28830d3af91bd5c7cd9be5c,
+  `baseline_prediction.log` 711c59ada478aa1a646b66350379b24964c737a033535bdd67a5d9f8650cc7e7,
+  `unittest.log` b12cf6546ca0b3e010338a3a252e414b8dd8907112f7a81ec097e2df16e65de6.
+- Os retries da autorização acabaram. Uma 3ª execução exige autorização nova do dono.
+
+### Tentativa 3
+
+Resultado: _pendente de autorização_.
 
 ## Limitações
 

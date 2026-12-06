@@ -101,6 +101,25 @@ class GeneratedData(unittest.TestCase):
         # Sem registro booleano conta como truncada (falha fechada), além de reprovar o pareamento.
         self.assertEqual(smoke_01a.truncated_ids([{"id": "a"}, {"id": "b", "hit_max_new_tokens": None}]), ["a", "b"])
 
+    def test_predict_uses_inner_text_tokenizer_of_processor(self):
+        class Tok:
+            pass
+
+        class Processor:
+            def __init__(self):
+                self.tokenizer = Tok()
+
+        proc = Processor()
+        self.assertIs(predict_kaggle.text_tokenizer(proc), proc.tokenizer)
+        plain = Tok()
+        self.assertIs(predict_kaggle.text_tokenizer(plain), plain)
+        src = (ROOT / "predict_kaggle.py").read_text(encoding="utf-8")
+        self.assertIn('tok(text=formatted', src)
+        self.assertNotIn("tokenizer(formatted", src)
+        train = (ROOT / "train_kaggle.py").read_text(encoding="utf-8")
+        self.assertIn('getattr(tokenizer,"tokenizer",None) or tokenizer', train)
+        self.assertNotIn('"bf16":True', train)
+
     def test_predict_select_rows_uses_fixed_ids_in_order(self):
         rows = [{"id": i} for i in ("x1", "x2", "x3", "x4")]
         with tempfile.TemporaryDirectory() as d:
