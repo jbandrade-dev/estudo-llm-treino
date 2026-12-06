@@ -46,13 +46,40 @@ recusa IDs deslocados e predição sem registro de truncamento.
 
 ## C2: smoke GPU
 
-Comando (no PC do dono, onde está a credencial):
+Comando (no PC do dono, onde está a credencial; clonar com `core.autocrlf=false` no Windows):
 
 ```
 python scripts/kaggle_ops.py prepare --user jbandrade
 python scripts/kaggle_ops.py upload-dataset
 python scripts/kaggle_ops.py push --mode smoke --steps 20 --authorization reports/01A/authorization_smoke.json --quota-seconds <quota>
 ```
+
+### Tentativa 1: ERROR antes do treino (diagnóstico registrado)
+
+- Kernel `jbandrade/engmath-01-sol62` versão 1, commit `7a3ddfdf0cba87e787b8aeb1907419612a27ea6d`, T4 ×2, privado.
+  Push 2026-12-05 15:19 UTC, 6 h 50 min na fila, execução 22:08:10 a 22:09:56 UTC (107 s). GPU gasta: 0,07 h.
+- Passaram: `nvidia_smi`, `generate_data`, `materialize_manifest` (hashes iguais aos fixados), `data_contract_audit`.
+- Falhou: `unittest`, com 301 testes e 2 falhas (`science.test_e2e_smoke.CliOnFixtureManifestTests.test_paired_cli` e
+  `test_score_fixture_test_split`: `E_MISSING_FILE em train`). Nada de treino, baseline ou tuned rodou. Nenhuma métrica.
+- Causa raiz: o pacote enviado ao Kaggle não tem `.git`, e `harness.data.contract.discover_root` usa `.git` para achar a
+  raiz do repositório. Sem ele, os caminhos da fixture foram resolvidos a partir da pasta do manifesto. Reproduzido
+  localmente extraindo o ZIP de `prepare` (2 falhas). Com `git init` na raiz extraída, os 301 testes passam.
+- Correção: o notebook faz `git init` na raiz extraída antes dos testes. Também registra `source_tree_sha256`, porque o
+  Kaggle descompacta o ZIP e `dataset_source_sha256` sai `null`.
+- Ensaio local do notebook inteiro, com os estágios de GPU simulados (tokenizer, predição e treino) e o restante real:
+  todos os estágios de CPU passam, `compute_preflight_cuda` dá PASS e o status final é `SMOKE_ONLY`.
+- Ambiente medido: Python 3.13.16, 2× Tesla T4 com 14,56 GiB, CUDA 13.0, torch 2.12.1+cu130, unsloth 2026.12.3,
+  transformers 5.17.0, trl 1.15.0, peft 0.22.0. `torch.cuda.is_bf16_supported()` respondeu `true` na T4 (BF16
+  emulado); o job continua FP16 e o preflight não usa esse valor para liberar BF16.
+- SHA-256 dos outputs: `run_status.json` f6ad1865051a33e7c5bf21f1c78e8cf5960694f7efe76765dbc9d4449515e6ae,
+  `environment.json` 53a346ee9a896b3e2e5befccdb2b8871b9c86e2cdee8d737cd64bf2054b39fc8,
+  `evidence.json` 69df501dec677d72ce71011454f637e5eb2841126e87f13d506a0398af3f0b3c,
+  `dataset_manifest.json` bf40366541c947add39ac93aa77858ce5566c6f6a719e8dee390836b4f4c4d28,
+  `unittest.log` a690466fbc2dbfb4753f4365d7e027163345f00ed789e867079582a5bbf4d752,
+  log do kernel d3533de193da4a244c1859a3b94c174a8e47f05f86fda0b02a0737898868f84d.
+- `verify_artifacts.py`: INCOMPLETE (exit 2), como esperado.
+
+### Tentativa 2 (o único retry autorizado, `max_retries: 1`, após o diagnóstico acima)
 
 Resultado: _pendente_.
 
