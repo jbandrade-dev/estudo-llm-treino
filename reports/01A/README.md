@@ -107,7 +107,9 @@ python scripts/kaggle_ops.py push --mode smoke --steps 20 --authorization report
 
 ### Tentativa 3
 
-Resultado: _pendente de autorização_.
+Autorização renovada pelo dono em 2026-12-07 02:16 UTC: até 2 rodadas (1 + 1 retry após diagnóstico), mesmos tetos.
+
+Resultado: _pendente_.
 
 ## Limitações
 
