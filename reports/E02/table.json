@@ -1,0 +1,84 @@
+{
+  "alpha": "1/20",
+  "rows": [
+    {
+      "max_failures": {
+        "100": {
+          "lower_bound_pct_at_max": null,
+          "lower_bound_pct_zero_failures": 97.0487,
+          "max_failures": -1
+        },
+        "1200": {
+          "lower_bound_pct_at_max": 98.0817,
+          "lower_bound_pct_zero_failures": 99.7507,
+          "max_failures": 15
+        },
+        "600": {
+          "lower_bound_pct_at_max": 98.0359,
+          "lower_bound_pct_zero_failures": 99.502,
+          "max_failures": 6
+        },
+        "951": {
+          "lower_bound_pct_at_max": 98.0927,
+          "lower_bound_pct_zero_failures": 99.6855,
+          "max_failures": 11
+        }
+      },
+      "min_n_zero_failures": 149,
+      "target_pct": 98.0
+    },
+    {
+      "max_failures": {
+        "100": {
+          "lower_bound_pct_at_max": null,
+          "lower_bound_pct_zero_failures": 97.0487,
+          "max_failures": -1
+        },
+        "1200": {
+          "lower_bound_pct_at_max": 99.0155,
+          "lower_bound_pct_zero_failures": 99.7507,
+          "max_failures": 6
+        },
+        "600": {
+          "lower_bound_pct_at_max": 99.2118,
+          "lower_bound_pct_zero_failures": 99.502,
+          "max_failures": 1
+        },
+        "951": {
+          "lower_bound_pct_at_max": 99.0401,
+          "lower_bound_pct_zero_failures": 99.6855,
+          "max_failures": 4
+        }
+      },
+      "min_n_zero_failures": 299,
+      "target_pct": 99.0
+    },
+    {
+      "max_failures": {
+        "100": {
+          "lower_bound_pct_at_max": null,
+          "lower_bound_pct_zero_failures": 97.0487,
+          "max_failures": -1
+        },
+        "1200": {
+          "lower_bound_pct_at_max": 99.6053,
+          "lower_bound_pct_zero_failures": 99.7507,
+          "max_failures": 1
+        },
+        "600": {
+          "lower_bound_pct_at_max": 99.502,
+          "lower_bound_pct_zero_failures": 99.502,
+          "max_failures": 0
+        },
+        "951": {
+          "lower_bound_pct_at_max": 99.5022,
+          "lower_bound_pct_zero_failures": 99.6855,
+          "max_failures": 1
+        }
+      },
+      "min_n_zero_failures": 598,
+      "target_pct": 99.5
+    }
+  ],
+  "schema": "engmath_stat_gate/0.1-provisional#table"
+}
