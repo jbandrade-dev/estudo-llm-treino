@@ -1,0 +1,48 @@
+{
+  "command": "python -m engmath.generate --out data --seed 3407",
+  "note": "Hashes dos bytes LF gerados em Linux (o gerador grava em modo texto: no Windows sai CRLF e os hashes não batem). O manifesto preenchido é artefato de build (scripts/smoke_01a.py materialize), não versionado: os JSONL não estão no Git.",
+  "schema_version": "engmath_01a_expected_splits/1",
+  "splits": {
+    "stress": {
+      "bytes": 249049,
+      "classes": {
+        "ask_clarification": 56,
+        "calculate": 220,
+        "reject": 24
+      },
+      "records": 300,
+      "sha256": "8c56f39862985ac9681c5ee1ab25c1ad42538c6d527758aea48b8a04f346630a"
+    },
+    "test": {
+      "bytes": 970177,
+      "classes": {
+        "ask_clarification": 117,
+        "calculate": 951,
+        "reject": 132
+      },
+      "records": 1200,
+      "sha256": "e66c8889d9244ebed8c4b6c5535262e5aa559d306ef649690bb145b9f40accf2"
+    },
+    "train": {
+      "bytes": 3462702,
+      "classes": {
+        "ask_clarification": 526,
+        "calculate": 3533,
+        "reject": 441
+      },
+      "records": 4500,
+      "sha256": "920a8e36e7829c51cc0ad4eda88f5dc039485d4506932643cc3c1a1fcf45c23a"
+    },
+    "val": {
+      "bytes": 387954,
+      "classes": {
+        "ask_clarification": 54,
+        "calculate": 409,
+        "reject": 37
+      },
+      "records": 500,
+      "sha256": "f8f38c614559330246173f372d42986bb0bb15ad77fdd6fafc6f9aa1c8ea0009"
+    }
+  },
+  "template": "reports/01A/dataset_manifest.template.json"
+}

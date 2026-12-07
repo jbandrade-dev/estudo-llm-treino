@@ -1,0 +1,25 @@
+{
+  "classes": {
+    "ask_clarification": 1,
+    "calculate": 8,
+    "reject": 1
+  },
+  "ids": [
+    "ex_200000",
+    "ex_200001",
+    "ex_200002",
+    "ex_200003",
+    "ex_200004",
+    "ex_200005",
+    "ex_200006",
+    "ex_200007",
+    "ex_200008",
+    "ex_200009"
+  ],
+  "n": 10,
+  "schema_version": "engmath_01a_subset/1",
+  "selection": "first_n_in_file_order",
+  "source_sha256": "e66c8889d9244ebed8c4b6c5535262e5aa559d306ef649690bb145b9f40accf2",
+  "split": "test",
+  "subset_sha256": "5af1c38b053b24eaa97022e6b51a111f98eec560b30fa52950bd40eb10346d92"
+}

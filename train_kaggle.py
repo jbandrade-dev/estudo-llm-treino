@@ -30,6 +30,13 @@ def main():
         model_name=args.model,max_seq_length=args.max_length,
         load_in_16bit=True,load_in_4bit=False,dtype=torch.float16,
     )
+    # Qwen3.5 é VLM unificado: o Unsloth devolve um Processor. Texto puro usa o tokenizer interno (smoke #9).
+    tok=getattr(tokenizer,"tokenizer",None) or tokenizer
+    # Unsloth sobe Qwen3.5 para float32 quando FP16 não é suportado ("Using float32"). Mixed precision só segue o
+    # dtype real dos pesos; nunca BF16 na T4.
+    weight_dtype=next(model.parameters()).dtype
+    use_fp16=weight_dtype==torch.float16
+    print("Tokenizer:",type(tokenizer).__name__,"-> texto:",type(tok).__name__,"| pesos:",weight_dtype,"| fp16 AMP:",use_fp16)
     model=FastLanguageModel.get_peft_model(
         model,r=16,lora_alpha=16,lora_dropout=0,bias="none",
         target_modules=["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"],
@@ -41,8 +48,8 @@ def main():
             for line in f:
                 r=json.loads(line)
                 msgs=[{"role":"system","content":SYSTEM},{"role":"user","content":r["prompt"]}]
-                prompt=tokenizer.apply_chat_template(msgs,tokenize=False,add_generation_prompt=True,enable_thinking=False)
-                completion=json.dumps(r["label"],ensure_ascii=False,separators=(",",":"))+tokenizer.eos_token
+                prompt=tok.apply_chat_template(msgs,tokenize=False,add_generation_prompt=True,enable_thinking=False)
+                completion=json.dumps(r["label"],ensure_ascii=False,separators=(",",":"))+tok.eos_token
                 rows.append({"prompt":prompt,"completion":completion})
         return Dataset.from_list(rows)
     train_ds=data(args.train)
@@ -62,7 +69,7 @@ def main():
         "save_total_limit":2,
         "optim":"adamw_8bit",
         "lr_scheduler_type":"cosine",
-        "fp16":True,
+        "fp16":use_fp16,
         "bf16":False,
         "seed":3407,
         "report_to":"none",
@@ -80,7 +87,7 @@ def main():
     config={k:v for k,v in config.items() if k in params}
     trainer_kwargs={"model":model,"train_dataset":train_ds,"eval_dataset":val_ds,"args":SFTConfig(**config)}
     trainer_params=inspect.signature(SFTTrainer.__init__).parameters
-    trainer_kwargs["processing_class" if "processing_class" in trainer_params else "tokenizer"]=tokenizer
+    trainer_kwargs["processing_class" if "processing_class" in trainer_params else "tokenizer"]=tok
     trainer=SFTTrainer(**trainer_kwargs)
     trainer.train()
     Path(args.output).mkdir(parents=True,exist_ok=True)
