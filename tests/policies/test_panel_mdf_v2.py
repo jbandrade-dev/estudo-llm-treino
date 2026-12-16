@@ -86,6 +86,9 @@ class CabinetV2Tests(unittest.TestCase):
         self.assertEqual(r["dimensions"]["door_widths_mm"], ["329.5", "329.5", "329"])
         shelves = [(p["qty"], p["length_mm"]) for p in r["pieces"] if p["part"] == "prateleira"]
         self.assertEqual(shelves, [(4, "305.5"), (2, "305")])
+        doors = [(p["qty"], p["length_mm"], p["width_mm"]) for p in r["pieces"]
+                 if p["part"] == "porta_sobreposta"]
+        self.assertEqual(doors, [(2, "1994", "329.5"), (1, "1994", "329")])
         self.assertEqual(r["resolution_mm"], "0.5")
         self.assertEqual(r["tolerance_mm"], "0.5")
         self.assertTrue(any("Não autoriza fabricação" in w for w in r["scope_warnings"]))

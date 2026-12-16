@@ -20,7 +20,7 @@ Resultados locais: 30 testes OK (19 de aceitação + 11 do executor); ci_runner 
 Os testes usam `fractions.Fraction` e a fórmula fechada `ceil((U - i)/n)` unidades de 0,5 mm para a parte i, sem chamar os helpers do módulo. Conferido para U de 1 a 1199 e n de 1 a 5, e numa grade de 864 especificações (largura, espessura, divisórias, portas, folga, montagem) com soma exata, grade de 0,5 mm, desvio ≤0,5 mm em relação à V1 e contagem de peças igual à V1.
 
 ## Mutação
-13 mutantes manuais no módulo (troca de lado das sobras, resolução, remoção da checagem de grade, limites, folga, quantidades, agrupamento, aviso). 12 mortos. Sobrevivente: comparação só por comprimento no agrupamento; equivalente hoje, porque cada chamada agrupa peças de largura constante.
+13 mutantes manuais no módulo (troca de lado das sobras, resolução, remoção da checagem de grade, limites, folga, quantidades, agrupamento, aviso). Todos os 13 são mortos pela suíte completa (executor + aceitação). Na primeira rodada, só com a suíte do executor, o mutante "agrupar só por comprimento" sobrevivia e foi chamado de equivalente por engano: nas portas o comprimento é constante e a largura varia, então ele junta 2×329,5 + 1×329 numa linha de 3×329,5 e muda custos. A revisão independente R1 apontou; o teste âncora agora confere as linhas de porta e mata esse mutante.
 
 ## Limitações
 - Resolução 0,5 mm, tolerância ±0,5 mm e sobras à esquerda são propostas do executor; precisam de revisão de especialista e decisão do proprietário.
