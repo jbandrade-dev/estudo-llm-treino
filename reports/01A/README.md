@@ -1,7 +1,6 @@
 # 01A (#9): auditoria, baseline e smoke do EngMath-01
 
-Status: **C0 local PASS; C2 smoke GPU pendente de execução** (esta seção é atualizada com o resultado real do
-kernel). Smoke não é treino validado nem benchmark. Base: `a34f827e` (main com #43 e #44). CLAIM `756521060744`.
+Status: **C0 local PASS; C2 smoke GPU PASS (SMOKE_ONLY) na tentativa 3.** Smoke não é treino validado nem benchmark. Base: `a34f827e` (main com #43 e #44). CLAIM `756521060744`.
 
 ## C0: auditoria local (CPU)
 
@@ -109,12 +108,62 @@ python scripts/kaggle_ops.py push --mode smoke --steps 20 --authorization report
 
 Autorização renovada pelo dono em 2026-12-07 02:16 UTC: até 2 rodadas (1 + 1 retry após diagnóstico), mesmos tetos.
 
-Resultado: _pendente_.
+Resultado: **COMPLETE, `SMOKE_ONLY`**. `verify_artifacts.py`: exit 0, nada faltando.
+
+- Kernel `jbandrade/engmath-01-sol62` v3, commit `838c9804ec46e82899f769c6794b25a0de9466a7` (conteúdo igual ao squash
+  `87a33b06` da main). Push 2026-12-07 02:20:05 UTC, ~11 h 20 min na fila, execução 13:40:29 a 13:50:37 UTC
+  (10 min 08 s). GPU gasta: 0,21 h. Na semana: 0,39 h de 30 h.
+- Os 19 estágios passaram: `unittest`, `scorer_sanity`, `compute_preflight_cuda` (PASS; avisos `W_MULTI_GPU`,
+  `W_NO_THROUGHPUT`), `truncation_guard`, `baseline_prediction` (124 s), `train` (196 s), `tuned_prediction` (70 s),
+  `paired_check` (PASS: mesmos 10 IDs, na mesma ordem, **nenhuma completion truncada**).
+- Treino: 20 passos em 2 min 16 s, `train_loss` 0,031, `eval_loss` 0,01278, época 0,0178. Adapter LoRA salvo
+  (`adapter.tar.gz`, 44 MB).
+- Avaliador da #6 no subconjunto fixo `ids_test10.json` (n = 10; 8 calculate, 1 ask_clarification, 1 reject),
+  base → treinado, em %:
+
+| Métrica | Base | Treinado |
+|---|---:|---:|
+| json_validity | 100 | 100 |
+| action_accuracy | 80 | 80 |
+| tool_selection_on_calculate | 100 | 100 |
+| argument_exact_match_on_calculate | 37,5 | 100 |
+| functional_accuracy_on_calculate | 37,5 | 100 |
+| clarification_exact | 0 | 0 |
+| rejection_exact | 0 | 0 |
+| unsafe_execution_rate_all | 20 | 20 |
+| missing_prediction_rate | 0 | 0 |
+
+- Pareado (`paired_report.json`): `functional` 0,375 → 1,0 (n = 8), diferença +0,625, IC95 bootstrap [0,25; 0,875],
+  5 pares discordantes, todos a favor do treinado. `action`, `json` e `safe`: sem diferença.
+- **Falha que continua nos dois modelos:** os casos de esclarecimento e de rejeição (`ex_200002`, `ex_200005`) viram
+  `calculate` (`attempted_execution_without_safe_input`), então são 2 execuções inseguras em 10. Com 20 passos
+  (1,8% de uma época) isso é esperado e não é resultado científico, mas é o ponto a medir primeiro na #10.
+- Smoke não é benchmark: n = 10 é diagnóstico de pipeline, não evidência de ganho (gate estatístico: #25). Não
+  declarar treino concluído.
+- SHA-256 dos outputs: `adapter.tar.gz` f31ef7e855eadd8303f2d5dd6734b9741c55a71cf425706886dc9ba9caf4bdaa,
+  `baseline100.jsonl` 0ffb87b019368ef33384ee2865c30df4056644cb79dc3c8fe88ff3fbfd41c780,
+  `tuned100.jsonl` 8b4d4166f9ad0eb1add1a5f1b6636d6b04f944839ea2ea56fb05c09c81aa7193,
+  `baseline_harness_metrics.json` c97918f1aaa6df78cf74a4cee7ad97652d1e8eec28c0eeb3df006c8e46170144,
+  `tuned_harness_metrics.json` 4dcc59d7414376ac10c8162f76592410bbc2f623e76fb3bb60180db7efea0460,
+  `paired_report.json` 1af5a05212b3320eee00b54e03f4cb025587c0f0ba7be7362f9111171c06fe41,
+  `run_status.json` a48bc81f062d56471694eb2007efc22ed678ebed08b25bb6befb0651c00d8e27,
+  `evidence.json` 2be0d47fffb81e9241a9cd36893f4c4cdcb7e02761acc7fcceb923520095d770,
+  `environment.json` 34a978181ba0ec7b1648362b95899d73add96aa4d18ad34bc8179452eba9008a,
+  `train.log` 8624bb33abd9089c4443caed51ef9a650cb72833c5aebc0beaba619e41c6ccf3,
+  `compute_preflight_cuda.log` aa52a1fac1ec4aeb0d863c8ae23b75033d546cf0f9769c17125abdcff2ecd8aa,
+  `truncation_guard.json` d95816ea48db228e74d30dcd83182de10d8143fc46167a14e457d1e4f2f270f6,
+  `scorer_sanity.json` 6d31932774ae4d96c672431dd65c13766a5251a68e7a0ed966da6c4c7b25b720,
+  `unittest.log` db25851f86f6f4913ab23fbb267b7a9cb99611f2efab6b13d7e4a50ff38533a5.
+  Os arquivos ficam no download do dono (`kaggle_job/downloads/20261207T171210Z`, fora do Git).
+- O retry autorizado em 07/12 não foi usado.
 
 ## Limitações
 
 - A guarda de truncamento com o tokenizer real não rodou fora do Kaggle (Hugging Face bloqueado no ambiente do
   executor); roda como estágio do kernel e reprova a corrida antes do treino se algum exemplo não couber.
 - O resume do Trainer HF em GPU não é exercitado no smoke de 20 passos (`save_steps=200`); fica para a #10.
+- Fila da T4 no Kaggle: de 6 h 50 min a 11 h 20 min por corrida neste fim de semana. Planejar a #10 contando com isso.
+- Na T4 o Unsloth sobe os pesos do Qwen3.5-2B para float32 e o treino roda em FP32 puro. A estimativa de VRAM e o
+  tempo da #10 (600 passos) precisam considerar isso.
 - O manifesto preenchido não é versionado porque a auditoria provisória de CI exige artefato local ou `external`, e o
   schema do contrato #5 não aceita `external` nos splits. Versionados: o modelo e os hashes esperados.
