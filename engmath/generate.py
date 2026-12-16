@@ -7,6 +7,7 @@ import json
 import random
 from pathlib import Path
 from engmath.engine import REQUIRED, calculate_cabinet, ValidationError
+from engmath.serialization import ENCODING, NEWLINE, dumps_record, write_text_lf
 
 SYSTEM = (
     "Você é o EngMath-Parser v1, especializado em engenharia moveleira. "
@@ -148,16 +149,17 @@ def generate(base:Path,train_n:int=4500,val_n:int=500,test_n:int=1200,stress_n:i
     counts={"train":train_n,"val":val_n,"test":test_n,"stress":stress_n}
     for split,n in counts.items():
         rng=random.Random(seed+offsets[split]); heldout=split in ("test","stress")
-        with (base/f"{split}.jsonl").open("w",encoding="utf-8") as f:
+        # newline=NEWLINE: LF em qualquer SO (#41); sem isso o Windows grava CRLF.
+        with (base/f"{split}.jsonl").open("w",encoding=ENCODING,newline=NEWLINE) as f:
             for i in range(n):
                 ex=example(offsets[split]+i,rng,heldout)
                 if split == "stress" and ex["case"]=="valid":
                     # Heldout prompts only; stress evaluation is baseline for OOD templates.
                     ex["challenge"]="unseen_template_and_unusual_dimensions"
-                f.write(json.dumps(ex,ensure_ascii=False,separators=(",",":"))+"\n")
+                f.write(dumps_record(ex)+NEWLINE)
         print(f"Generated {split}: {n}")
-    (base/"manifest.json").write_text(json.dumps({"generator_seed":seed,"counts":counts,
-        "policy":"PANEL_MDF_V1","template_split":"train!=test/stress"},ensure_ascii=False,indent=2),encoding="utf-8")
+    write_text_lf(base/"manifest.json",json.dumps({"generator_seed":seed,"counts":counts,
+        "policy":"PANEL_MDF_V1","template_split":"train!=test/stress"},ensure_ascii=False,indent=2))
 
 if __name__=="__main__":
     a=argparse.ArgumentParser();a.add_argument("--out",default="data");a.add_argument("--train",type=int,default=4500)
