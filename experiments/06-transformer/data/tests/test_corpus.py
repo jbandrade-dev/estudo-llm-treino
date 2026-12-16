@@ -52,14 +52,13 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(tech["provenance"]["kind"], "synthetic")
         self.assertEqual(tech["license"]["status"], "not_applicable_synthetic")
 
-    def test_full_audit_ok(self):
-        for corpus in CORPORA:
-            with self.subTest(corpus=corpus):
-                rep = audit.audit(DATA / corpus / "manifest.json", REPO)
-                self.assertEqual(rep["errors"], [])
-                self.assertEqual(rep["status"], audit.STATUS_OK)
-                self.assertTrue(rep["near_duplicate_search"]["complete"])
-                self.assertEqual(sum(rep["leakage"].values()), 0)
+    def test_technical_audit_ok(self):
+        # A auditoria completa do corpus geral (~10 s) fica nos testes de aceitação.
+        rep = audit.audit(DATA / "technical" / "manifest.json", REPO)
+        self.assertEqual(rep["errors"], [])
+        self.assertEqual(rep["status"], audit.STATUS_OK)
+        self.assertTrue(rep["near_duplicate_search"]["complete"])
+        self.assertEqual(sum(rep["leakage"].values()), 0)
 
     def test_holdout_guard(self):
         with self.assertRaises(access.HoldoutAccessError):
