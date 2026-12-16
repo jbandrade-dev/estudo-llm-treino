@@ -30,6 +30,34 @@
         }
       },
       "manifest_sha256": "10d4cb212948ce7e29f65082821adef026bf2c078df2ea43eb6936c579f8981f"
+    },
+    {
+      "platform": "win32",
+      "os": "Windows 11",
+      "python": "3.14.10",
+      "splits": {
+        "train": {
+          "sha256": "920a8e36e7829c51cc0ad4eda88f5dc039485d4506932643cc3c1a1fcf45c23a",
+          "bytes": 3462702,
+          "records": 4500
+        },
+        "val": {
+          "sha256": "f8f38c614559330246173f372d42986bb0bb15ad77fdd6fafc6f9aa1c8ea0009",
+          "bytes": 387954,
+          "records": 500
+        },
+        "test": {
+          "sha256": "e66c8889d9244ebed8c4b6c5535262e5aa559d306ef649690bb145b9f40accf2",
+          "bytes": 970177,
+          "records": 1200
+        },
+        "stress": {
+          "sha256": "8c56f39862985ac9681c5ee1ab25c1ad42538c6d527758aea48b8a04f346630a",
+          "bytes": 249049,
+          "records": 300
+        }
+      },
+      "manifest_sha256": "10d4cb212948ce7e29f65082821adef026bf2c078df2ea43eb6936c579f8981f"
     }
   ]
 }
