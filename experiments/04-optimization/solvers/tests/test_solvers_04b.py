@@ -320,6 +320,139 @@ class TestRobustness(unittest.TestCase):
         self.assertEqual(r.infeasibility_proof, "exhaustive_search")
 
 
+def _sheet(sid, w, h, kerf=0, trim=0, guil=True, stages=None, qty=1, grain=Grain.NONE):
+    t = D(trim)
+    return SheetSpec(sid, D(w), D(h), grain, D(kerf), TrimBorders(t, t, t, t), guil, stages, qty)
+
+
+def _parts(spec):
+    return tuple(PartSpec(f"p{j}", D(w), D(h), 1, rot, Grain.NONE) for j, (w, h, rot) in enumerate(spec))
+
+
+# Instances where only the exact search finds the 1-sheet layout (review R1 of PR #52,
+# revisoes/PR52-contraprova-kerf.py).  The heuristic incumbent cannot mask the B&B here,
+# so they pin the kerf rule in `_fits` and the kerf in the normal positions.
+KERF_CASES = [
+    (98, 119, 4, True, 1, [(29, 80, True), (26, 107, True), (73, 28, True), (67, 21, True), (16, 20, True)]),
+    (75, 92, 3, True, 1, [(20, 32, False), (67, 45, True), (42, 25, True), (14, 22, False), (14, 26, True)]),
+    (100, 85, 3, False, 1, [(41, 73, True), (12, 65, True), (58, 21, True), (31, 29, True)]),
+    (119, 78, 4, False, 2, [(89, 35, False), (2, 4, True), (20, 63, False), (112, 5, False), (5, 10, True)]),
+]
+
+
+def _kerf_problem(n, stages=None):
+    w, h, k, g, q, ps = KERF_CASES[n]
+    return ProblemSpec(Unit.MM, (_sheet("A", w, h, k, 0, g, stages, q),), _parts(ps), f"kerf_{n}")
+
+
+class TestExactRegressionR1(unittest.TestCase):
+    """Regressions from review R1 of PR #52 (B1, N1, N2)."""
+
+    def test_only_exact_finds_one_sheet_with_kerf(self):
+        for n in range(len(KERF_CASES)):
+            problem = _kerf_problem(n)
+            heur = [solve(problem, m, time_limit_s=10).sheets_used for m in ("first_fit", "guillotine")]
+            r = solve(problem, "exact", time_limit_s=60)
+            with self.subTest(case=n):
+                self.assertTrue(all(x is None or x > 1 for x in heur), heur)
+                _assert_invariants(self, problem, r)
+                self.assertEqual(r.status, "OPTIMAL")
+                self.assertEqual(r.sheets_used, 1)
+                self.assertFalse(r.fallback_used)
+                self.assertTrue(r.stats["exact_improved_heuristic"])
+
+    def test_stage_limit_equal_to_required_is_allowed(self):
+        for n in (0, 1):
+            free = solve(_kerf_problem(n), "exact", time_limit_s=60)
+            self.assertEqual(free.sheets_used, 1)
+            needed = next(iter(free.report.metrics.guillotine_stages_by_sheet.values()))
+            self.assertGreaterEqual(needed, 2)
+            problem = _kerf_problem(n, stages=needed)
+            r = solve(problem, "exact", time_limit_s=60)
+            with self.subTest(case=n, stages=needed):
+                _assert_invariants(self, problem, r)
+                self.assertEqual(r.status, "OPTIMAL")
+                self.assertEqual(r.sheets_used, 1)
+
+    def test_parts_exactly_one_kerf_apart(self):
+        # 2 parts of 48 + kerf 4 = 100 exactly: only fits with a gap equal to the kerf
+        for guil in (True, False):
+            problem = ProblemSpec(Unit.MM, (_sheet("A", 100, 30, kerf=4, guil=guil, stages=1),),
+                                  (PartSpec("p", D(48), D(30), 2, False, Grain.NONE),), "kerf_exact")
+            for m in METHODS:
+                r = solve(problem, m, time_limit_s=10)
+                with self.subTest(guil=guil, method=m):
+                    _assert_invariants(self, problem, r)
+                    self.assertEqual((r.status, r.sheets_used), ("OPTIMAL", 1))
+
+    def test_unlimited_stock_needs_two_sheets(self):
+        problem = ProblemSpec(Unit.MM, (_sheet("A", 110, 110, kerf=3, trim=5, stages=2, qty=None),),
+                              (PartSpec("p", D(100), D(100), 2, False, Grain.NONE),), "unlimited")
+        for m in METHODS:
+            r = solve(problem, m, time_limit_s=10)
+            with self.subTest(method=m):
+                _assert_invariants(self, problem, r)
+                self.assertEqual((r.status, r.sheets_used), ("OPTIMAL", 2))
+
+    def test_part_width_equal_to_usable_width(self):
+        problem = ProblemSpec(Unit.MM, (_sheet("A", 110, 110, kerf=3, trim=5, stages=2),),
+                              (PartSpec("p", D(100), D(40), 1, False, Grain.NONE),), "full_width")
+        for m in METHODS:
+            r = solve(problem, m, time_limit_s=10)
+            with self.subTest(method=m):
+                _assert_invariants(self, problem, r)
+                self.assertEqual((r.status, r.sheets_used), ("OPTIMAL", 1))
+
+    def test_two_sheet_types_secondary_objective(self):
+        # LB is 1 sheet; heuristics open the largest sheet, which is not area-optimal.
+        problem = ProblemSpec(Unit.MM, (_sheet("big", 100, 100), _sheet("small", 60, 60)),
+                              (PartSpec("p", D(50), D(50), 1, True, Grain.NONE),), "two_types")
+        for m in ("first_fit", "guillotine"):
+            r = solve(problem, m, time_limit_s=5)
+            with self.subTest(method=m):
+                _assert_invariants(self, problem, r)
+                self.assertEqual((r.status, r.sheets_used), ("FEASIBLE", 1))
+                self.assertEqual(r.solution.sheets[0].sheet_id, "big")
+        r = solve(problem, "exact", time_limit_s=10)
+        _assert_invariants(self, problem, r)
+        self.assertEqual((r.status, r.sheets_used), ("OPTIMAL", 1))
+        self.assertEqual(r.solution.sheets[0].sheet_id, "small")
+        self.assertEqual(r.report.metrics.total_sheet_area_mm2, D(3600))
+        self.assertFalse(r.fallback_used)
+        self.assertTrue(r.stats["exact_improved_heuristic"])
+
+    def test_gap_formula(self):
+        # area LB says 1 sheet, geometry needs 2: gap = (2 - 1) / 2
+        problem = ProblemSpec(Unit.MM, (_sheet("A", 100, 100, qty=None),),
+                              (PartSpec("p", D(60), D(60), 2, True, Grain.NONE),), "gap")
+        r = solve(problem, "exact", time_limit_s=10)
+        self.assertEqual((r.status, r.sheets_used, r.lower_bound_sheets), ("OPTIMAL", 2, 1))
+        self.assertEqual(r.gap, D("0.5"))
+        self.assertEqual(r.to_dict()["gap"], "0.5")
+
+    def test_exact_max_items_boundary(self):
+        def problem(n):
+            return ProblemSpec(Unit.MM, (_sheet("A", 1000, 1000, qty=None),),
+                               (PartSpec("p", D(100), D(100), n, False, Grain.NONE),), f"n{n}")
+        at = solve(problem(EXACT_MAX_ITEMS), "exact", time_limit_s=10)
+        self.assertNotIn("exact_skipped", at.stats)
+        self.assertEqual(at.status, "OPTIMAL")
+        over = solve(problem(EXACT_MAX_ITEMS + 1), "exact", time_limit_s=10)
+        self.assertIn("exact_skipped", over.stats)
+        self.assertTrue(over.fallback_used)
+
+    def test_timeout_flags(self):
+        # small/2: the heuristic layout is the best known and the exact search
+        # cannot prove or beat it in 0.3 s, so the result is the heuristic fallback.
+        problem = generate_instance(2, "small")
+        r = solve(problem, "exact", time_limit_s=0.3)
+        _assert_invariants(self, problem, r)
+        self.assertTrue(r.timed_out)
+        self.assertFalse(r.stats["exact_improved_heuristic"])
+        self.assertTrue(r.fallback_used)
+        self.assertEqual(r.status, "FEASIBLE")
+        self.assertLess(r.elapsed_s, 5)
+
 class TestBenchmark(unittest.TestCase):
     def test_cli_small_suite(self):
         import benchmark  # solvers/benchmark.py

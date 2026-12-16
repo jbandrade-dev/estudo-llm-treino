@@ -1,7 +1,8 @@
 """Small exact solver: complete branch and bound over normal-pattern positions.
 
-Pure Python, CPU only, meant for small instances (the issue's "CP-SAT
-pequeno" role; an optional CP-SAT backend lives in `cpsat.py`).
+Pure Python, CPU only, meant for small instances.  It fills the issue's
+"CP-SAT pequeno" role: OR-Tools is not in the hash-locked CI requirements, so
+there is no CP-SAT backend in this package (see README, "CP-SAT").
 
 Completeness argument
 ---------------------
