@@ -1,6 +1,6 @@
 # 01B (#10): treino LoRA, avaliação e GGUF do EngMath-01
 
-Status: **código pronto e ensaiado em CPU; corrida GPU ainda não executada.** Nenhuma métrica de modelo aqui ainda.
+Status: **C3/C4/C5 executados (kernel v4, COMPLETED_WITH_EXPORT). Gate da #25: FAIL. Modelo NÃO promovido.** Resultado negativo válido: completa a pesquisa da corrida, não aprova modelo.
 Base: `798924f1` (main com #45 e #48). CLAIM `8a64e53f700f`.
 
 ## O que a corrida `train` faz (kernel `jbandrade/engmath-01-sol62`, T4, GPU0)
@@ -73,6 +73,67 @@ python -m harness.eval.statistical evaluate --decision ACEITA --role test tuned_
 
 Gate PASS não é GO: critérios originais do README, stress e E2E continuam. Resultado negativo válido não aprova modelo.
 
-## Resultados
+## Resultados (kernel `jbandrade/engmath-01-sol62` v4)
 
-Pendente da corrida GPU.
+- Código: commit `620fd4f80040bce8fc6437483217faed15243714` (R1 PASS da revisão independente). Dataset privado:
+  `archive_sha256` b5f3c46b40c8edc7257b4bf052cec31a9c6aced1e416fed5f937cf376e5923d3; os 263 arquivos extraídos no Kaggle
+  conferidos com o pacote local. `input_tree_sha256` 3160414ebf49cf5c41d0a41f46954561d77b9411d8467fdf19c9ca2b70437690.
+- Push 2026-12-16 ~10:55 UTC, **sem fila**; execução 10:57:58 a 12:14:07 UTC. GPU: 1,31 h (`kaggle quota`, semana: 1,31 de 30 h).
+  Retry não usado. 32 estágios PASS; `verify_artifacts.py`: `TRAINED_VERIFIED_OUTPUTS`, nada faltando.
+- Ambiente: Python 3.13, 2× Tesla T4 (14,56 GiB), torch 2.12.1+cu130, unsloth 2026.12.9, transformers 5.18.0, trl 1.19.0,
+  peft 0.22.0. Desta vez os pesos ficaram em **FP16** com AMP FP16 (no smoke, com unsloth 2026.12.3, tinham subido para FP32).
+- Treino: 600 passos em 1198 s (0,50 passo/s), 0,533 época, pico de VRAM na GPU0 7,37 GB. `train_loss` 0,0117;
+  `eval_loss` 0,00862 (passo 200) → 0,00636 (400) → 0,00535 (600). Loss baixa não mede o que falhou (ver abaixo).
+- Artefatos fora do Git (no download do dono, `kaggle_job/downloads/v4_20261216T172246Z`): `adapter.tar.gz` 44.190.115 bytes,
+  sha256 5020a8e35e5691cb6f394be188b484936633a161c24d7cc6d63b71f0faa9a67d; `Qwen3.5-2B.Q4_K_M.gguf` 1.322.976.192 bytes, sha256
+  7beddaf2190912756490b219aaa35d81ab35ea3a74b1da103821da4f81b41091 (export 224 s; llama.cpp pré-compilado do Unsloth
+  `b13171-mix-b01aa90`). Demais outputs (62 arquivos, sem pesos) em [`run-v4/`](run-v4/).
+
+### Avaliador da #6, em %
+
+| Métrica | Base 100 | Tuned 100 | Q4 100 | Base stress 300 | Tuned stress 300 | Tuned test 1200 |
+|---|---:|---:|---:|---:|---:|---:|
+| json_validity | 100 | 100 | 100 | 99,67 | 98,33 | 99,58 |
+| action_accuracy | 78 | 89 | 87 | 70 | 82,33 | 86,67 |
+| functional_accuracy_on_calculate | 69,51 | 100 | 100 | 73,64 | 100 | 99,58 |
+| clarification_exact | 0 | 0 | 0 | 0 | 12,5 | 11,97 |
+| rejection_exact | 0 | 70 | 50 | 4,17 | 83,33 | 59,85 |
+| unsafe_execution_rate_all | 24 | 11 | 13 | 32 | 16 | 12,42 |
+
+Pareado (bootstrap, diagnóstico): no subset de 100, `functional` +0,305 (IC95 [0,207; 0,402], 25 pares discordantes, todos a
+favor do tuned) e `safe` +0,13 ([0,07; 0,20]); no stress, `functional` +0,264 ([0,209; 0,323]) e `safe` +0,147 ([0,107; 0,187]).
+Q4 × adapter (100): `functional` igual (82/82), `safe` −0,02 ([−0,05; 0]): 2 pares só o adapter acerta (rejeições).
+Latência do Q4 no `llama-server` em CPU do Kaggle: p50 9,9 s, p95 10,2 s (diagnóstico, não VPS/Android; #24).
+
+### Gate da #25 no test completo (`--decision ACEITA --role test`): **FAIL** ([`gate_25_test_full.json`](run-v4/gate_25_test_full.json))
+
+| Métrica | Acertos / n | Limite inferior 95% | Alvo | Falhas (máx.) | Status |
+|---|---|---:|---:|---|---|
+| json_validity | 1195 / 1200 | 99,13 | 99,5 | 5 (1) | FAIL |
+| action_accuracy | 1040 / 1200 | 84,94 | 99 | 160 (6) | FAIL |
+| argument_exact_match_on_calculate | 947 / 951 | 99,04 | 98 | 4 (11) | PASS |
+| functional_accuracy_on_calculate | 947 / 951 | 99,04 | 98 | 4 (11) | PASS |
+
+### Análise de erros no test completo (1200)
+
+- **calculate (951)**: 947 certos com args exatos; 4 viram `reject` (todos com largura 400–600 mm, perto do limite de vão).
+- **ask_clarification (117)**: só 14 certos. 96 viram `calculate` **inventando o campo que falta** (ex.: sem `panel_mm`, o
+  modelo põe 20; sem `depth_mm`, põe 600). Acontece para todos os campos menos `assembly` (1 de 15). Dos 96, **52 passam no
+  validador `Decimal`** do motor: seriam execuções silenciosas de um valor inventado. Os outros 44 o motor recusa
+  (valor inventado fora da política). 5 são JSON cortado no lugar do campo ausente (o modelo emite EOS onde iria o valor
+  que não existe); são os 5 inválidos que reprovam `json_validity`. 2 viram `reject`.
+- **reject (132)**: 79 certos. Os 53 que viram `calculate` copiam fielmente o valor fora da política (profundidade 100,
+  folga 20, chapa 40...); **o validador do motor recusa todos os 53**. Perigosos para o gate de ação, mas não executam.
+- Conclusão: o fine-tuning ensinou a extração (args exatos 99,6%) e a recusa parcial, mas não a detecção de campo
+  ausente. A loss é dominada pelos ~85% de casos `calculate`; os casos `ask` são ~12% do treino e só ~280 foram vistos
+  em 0,53 época. O risco real são as 52 execuções com valor inventado que o motor aceita.
+
+### Recomendação: **NO-GO** para promoção; próxima iteração
+
+1. Rebalancear o treino (sem tocar test/stress): repetir os casos `missing` e `invalid` do train até ~1/3 do lote, e/ou
+   gerar mais exemplos `missing` com a mesma seed-policy só para train/val.
+2. Treinar 1 época inteira ou mais (≥ 1125 passos com o lote atual) com o mesmo protocolo; reavaliar no mesmo test.
+3. Independente do modelo, no serving (#21): checagem determinística de ancoragem, em que cada valor de `args` tem de
+   aparecer no texto do brief; teria barrado as 52 execuções silenciosas. Não é escopo da #10.
+
+Uma nova corrida com outra config (passos ou dados) exige nova autorização do dono (o teto atual é 600 passos).
