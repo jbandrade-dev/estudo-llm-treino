@@ -154,6 +154,13 @@ def train(variant: str, seed: int, xi_col: np.ndarray, cfg: TrainConfig) -> Trai
         if step % 500 == 0:
             log("adam", step, total, parts)
 
+    if cfg.lbfgs_steps < 1:
+        total, parts = loss_terms(net, variant, xi_t, v_ref, cfg)
+        log("final", cfg.adam_steps, total, parts)
+        return TrainResult(variant=variant, seed=seed, params=net.export(),
+                           train_seconds=time.perf_counter() - t0, final_loss=float(total.detach()),
+                           history=history, lbfgs_iterations=0)
+
     lbfgs = torch.optim.LBFGS(
         net.parameters(),
         lr=cfg.lbfgs_lr,
@@ -206,8 +213,10 @@ def train_variant(variant: str, *, seed: int, max_steps: int | None = None,
     if max_steps is not None:
         if max_steps < 1:
             raise ValueError("max_steps must be >= 1")
-        cfg = TrainConfig(**{**cfg.__dict__, "adam_steps": min(cfg.adam_steps, max_steps),
-                             "lbfgs_steps": min(cfg.lbfgs_steps, max_steps)})
+        # Total budget: Adam steps + L-BFGS iterations <= max_steps.
+        lbfgs = min(cfg.lbfgs_steps, max_steps // 2)
+        adam = min(cfg.adam_steps, max_steps - lbfgs)
+        cfg = TrainConfig(**{**cfg.__dict__, "adam_steps": adam, "lbfgs_steps": lbfgs})
     g = _grid_bundle(primary_grid_config())
     xi_col = np.asarray(g.collocation_xi, dtype=np.float64)
     res = train(variant, seed, xi_col, cfg)
