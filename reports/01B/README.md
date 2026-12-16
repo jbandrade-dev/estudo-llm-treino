@@ -81,7 +81,8 @@ Gate PASS não é GO: critérios originais do README, stress e E2E continuam. Re
 - Push 2026-12-16 ~10:55 UTC, **sem fila**; execução 10:57:58 a 12:14:07 UTC. GPU: 1,31 h (`kaggle quota`, semana: 1,31 de 30 h).
   Retry não usado. 32 estágios PASS; `verify_artifacts.py`: `TRAINED_VERIFIED_OUTPUTS`, nada faltando.
 - Ambiente: Python 3.13, 2× Tesla T4 (14,56 GiB), torch 2.12.1+cu130, unsloth 2026.12.9, transformers 5.18.0, trl 1.19.0,
-  peft 0.22.0. Desta vez os pesos ficaram em **FP16** com AMP FP16 (no smoke, com unsloth 2026.12.3, tinham subido para FP32).
+  peft 0.22.0. Desta vez os pesos medidos ficaram em **FP16** com AMP FP16 (no smoke, com unsloth 2026.12.3, tinham subido para FP32),
+  embora o log do Unsloth ainda imprima "Using float32"; vale o dtype medido em `train_history.json`.
 - Treino: 600 passos em 1198 s (0,50 passo/s), 0,533 época, pico de VRAM na GPU0 7,37 GB. `train_loss` 0,0117;
   `eval_loss` 0,00862 (passo 200) → 0,00636 (400) → 0,00535 (600). Loss baixa não mede o que falhou (ver abaixo).
 - Artefatos fora do Git (no download do dono, `kaggle_job/downloads/v4_20261216T172246Z`): `adapter.tar.gz` 44.190.115 bytes,
@@ -120,12 +121,13 @@ Latência do Q4 no `llama-server` em CPU do Kaggle: p50 9,9 s, p95 10,2 s (diagn
 - **ask_clarification (117)**: só 14 certos. 96 viram `calculate` **inventando o campo que falta** (ex.: sem `panel_mm`, o
   modelo põe 20; sem `depth_mm`, põe 600). Acontece para todos os campos menos `assembly` (1 de 15). Dos 96, **52 passam no
   validador `Decimal`** do motor: seriam execuções silenciosas de um valor inventado. Os outros 44 o motor recusa
-  (valor inventado fora da política). 5 são JSON cortado no lugar do campo ausente (o modelo emite EOS onde iria o valor
-  que não existe); são os 5 inválidos que reprovam `json_validity`. 2 viram `reject`.
+  (valor inventado fora da política). 5 são saídas completas mas inválidas, com `"panel_cost_m2":R$ ...` sem aspas: todas
+  de `panel_cost_m2` ausente (com as 10 que viram calculate, 15 de 15 desse campo falham). São os 5 que reprovam
+  `json_validity`. 2 viram `reject`.
 - **reject (132)**: 79 certos. Os 53 que viram `calculate` copiam fielmente o valor fora da política (profundidade 100,
   folga 20, chapa 40...); **o validador do motor recusa todos os 53**. Perigosos para o gate de ação, mas não executam.
 - Conclusão: o fine-tuning ensinou a extração (args exatos 99,6%) e a recusa parcial, mas não a detecção de campo
-  ausente. A loss é dominada pelos ~85% de casos `calculate`; os casos `ask` são ~12% do treino e só ~280 foram vistos
+  ausente. A loss é dominada pelos casos `calculate` (78,5% do train); os casos `ask` são ~12% do treino e só ~280 foram vistos
   em 0,53 época. O risco real são as 52 execuções com valor inventado que o motor aceita.
 
 ### Recomendação: **NO-GO** para promoção; próxima iteração
@@ -133,7 +135,8 @@ Latência do Q4 no `llama-server` em CPU do Kaggle: p50 9,9 s, p95 10,2 s (diagn
 1. Rebalancear o treino (sem tocar test/stress): repetir os casos `missing` e `invalid` do train até ~1/3 do lote, e/ou
    gerar mais exemplos `missing` com a mesma seed-policy só para train/val.
 2. Treinar 1 época inteira ou mais (≥ 1125 passos com o lote atual) com o mesmo protocolo; reavaliar no mesmo test.
-3. Independente do modelo, no serving (#21): checagem determinística de ancoragem, em que cada valor de `args` tem de
-   aparecer no texto do brief; teria barrado as 52 execuções silenciosas. Não é escopo da #10.
+3. Independente do modelo, no serving (#21): checagem determinística de ancoragem **por campo** (o rótulo do campo e o
+   valor têm de aparecer juntos no brief). Só por valor barraria 37 das 52 execuções silenciosas (15 coincidem com outro
+   número do brief). Não é escopo da #10.
 
 Uma nova corrida com outra config (passos ou dados) exige nova autorização do dono (o teto atual é 600 passos).
