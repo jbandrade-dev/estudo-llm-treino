@@ -158,7 +158,9 @@ def wait_health(base, seconds=600, proc=None):
 
 def completion_record(row_id, resp, max_new_tokens, seconds):
     """Mesmo formato de predict_kaggle.py. Truncada = n_predict esgotado ou parada por limite."""
-    n = int(resp.get("tokens_predicted", 0))
+    if "tokens_predicted" not in resp:
+        raise RuntimeError("resposta do llama-server sem tokens_predicted: %s" % sorted(resp))
+    n = int(resp["tokens_predicted"])
     hit = n >= max_new_tokens or resp.get("stop_type") == "limit"
     return {"id": row_id, "response": str(resp.get("content", "")).strip(), "generated_tokens": n,
             "max_new_tokens": max_new_tokens, "hit_max_new_tokens": bool(hit), "seconds": round(seconds, 3),

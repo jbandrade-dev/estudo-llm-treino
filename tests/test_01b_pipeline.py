@@ -77,6 +77,8 @@ class RuntimeHelpersTests(unittest.TestCase):
         self.assertTrue(gg.completion_record("x", {"content": "{", "tokens_predicted": 3, "stop_type": "limit"},
                                              600, 1)["hit_max_new_tokens"])
         self.assertTrue(gg.completion_record("x", {"content": "{", "tokens_predicted": 600}, 600, 1)["hit_max_new_tokens"])
+        with self.assertRaises(RuntimeError):
+            gg.completion_record("x", {"content": "{}"}, 600, 1)
 
     def test_percentile_nearest_rank(self):
         vals = list(range(1, 101))
@@ -174,6 +176,9 @@ class NotebookTests(unittest.TestCase):
     def test_adapter_archived_before_post_training_evaluation(self):
         self.assertLess(self.code.index("make_archive(str(out/'adapter')"), self.code.index("'tuned_prediction'"))
         self.assertEqual(self.code.count("make_archive(str(out/'adapter')"), 1)
+
+    def test_heavy_gguf_dirs_removed_only_after_q4_copied(self):
+        self.assertLess(self.code.index("list(out.glob('*Q4_K_M*.gguf'))"), self.code.index("shutil.rmtree(heavy"))
 
     def test_post_training_failures_downgrade_status(self):
         self.assertIn("state['status']='TRAINED_EVAL_INCOMPLETE'", self.code)
