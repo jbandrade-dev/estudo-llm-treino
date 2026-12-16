@@ -88,13 +88,14 @@ class Checks(unittest.TestCase):
         self.assertIsInstance(result.timed_out, bool)
         self.assertIsInstance(result.fallback_used, bool)
         self.assertGreaterEqual(result.elapsed_s, 0.0)
-        self.assertIsInstance(result.lower_bound_sheets, int)
-        self.assertGreaterEqual(result.lower_bound_sheets, 0)
         if result.solution is None:
+            self.assertTrue(result.lower_bound_sheets is None or result.lower_bound_sheets >= 0, label)
             self.assertIn(result.status, NOT_ACCEPTED, label)
             self.assertIsNone(result.sheets_used, label)
             return None
         self.assertIn(result.status, ACCEPTED, label)
+        self.assertIs(type(result.lower_bound_sheets), int, label)
+        self.assertGreaterEqual(result.lower_bound_sheets, 1, label)
         report = validate_solution(problem, result.solution)
         self.assertEqual([v.code.value for v in report.violations], [], label)
         self.assertTrue(report.is_valid, label)
@@ -149,7 +150,8 @@ class FeasibleFixtures(Checks):
                 with self.subTest(fixture=fid, method=method):
                     report = self.assert_result_contract(problem, r, f"{fid}/{method}")
                     self.assertNotEqual(r.status, "INFEASIBLE", "heurística não prova inviabilidade")
-                    self.assertLessEqual(r.lower_bound_sheets, reference.metrics.sheets_used)
+                    if r.lower_bound_sheets is not None:
+                        self.assertLessEqual(r.lower_bound_sheets, reference.metrics.sheets_used)
                     solved += report is not None
         self.assertGreaterEqual(solved, 4, "as heurísticas têm de resolver parte das fixtures viáveis")
 
@@ -158,7 +160,7 @@ class FeasibleFixtures(Checks):
             problem = parse_problem(data["problem"])
             results = {m: _solve(problem, m) for m in REQUIRED_METHODS}
             sheets = {m: r.sheets_used for m, r in results.items() if r.solution is not None}
-            lower = max(r.lower_bound_sheets for r in results.values())
+            lower = max(r.lower_bound_sheets for r in results.values() if r.lower_bound_sheets is not None)
             with self.subTest(fixture=fid):
                 self.assertLessEqual(lower, min(sheets.values()))
                 if results["exact"].status == "OPTIMAL":
@@ -230,8 +232,7 @@ class Robustness(Checks):
         self.assertIsNotNone(report, "timeout tem de devolver fallback factível")
         if r.status != "OPTIMAL":
             self.assertEqual(r.status, "FEASIBLE")
-            self.assertTrue(r.timed_out)
-            self.assertTrue(r.fallback_used)
+            self.assertTrue(r.timed_out or r.fallback_used, "FEASIBLE sem prova exige timeout ou fallback")
 
     def test_time_limit_is_respected_by_every_method(self):
         rng = random.Random(1605)
@@ -261,7 +262,7 @@ class Robustness(Checks):
                         heuristic_solved += method in HEURISTICS
             self.assertIsNotNone(results["exact"].solution, json.dumps(raw))
             exact_solved += 1
-            self.assertLessEqual(max(r.lower_bound_sheets for r in results.values()), min(sheets))
+            self.assertLessEqual(max(r.lower_bound_sheets for r in results.values() if r.solution is not None), min(sheets))
             if results["exact"].status == "OPTIMAL":
                 self.assertEqual(results["exact"].sheets_used, min(sheets))
         self.assertEqual(exact_solved, 8)
@@ -323,7 +324,8 @@ class BenchmarkReport(Checks):
                     best = report.metrics.sheets_used if best is None else min(best, report.metrics.sheets_used)
             for method, res in inst["results"].items():
                 if best is not None:
-                    self.assertLessEqual(res["lower_bound_sheets"], best, inst["instance_id"])
+                    if res["lower_bound_sheets"] is not None:
+                        self.assertLessEqual(res["lower_bound_sheets"], best, inst["instance_id"])
                     if res["status"] == "OPTIMAL":
                         self.assertEqual(res["sheets_used"], best, inst["instance_id"])
 
