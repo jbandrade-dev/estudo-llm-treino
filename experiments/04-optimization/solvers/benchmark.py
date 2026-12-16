@@ -82,11 +82,11 @@ def problem_to_dict(problem) -> dict:
     }
 
 
-def _git_sha() -> str | None:
+def _git_sha(path: str | None = None) -> str | None:
+    """HEAD SHA, or the last commit touching `path` (CCP-0001 item 7: validator SHA)."""
+    cmd = ["git", "rev-parse", "HEAD"] if path is None else ["git", "log", "-1", "--format=%H", "--", path]
     try:
-        return subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
-        ).stdout.strip()
+        return subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout.strip() or None
     except Exception:
         return None
 
@@ -144,6 +144,8 @@ def run(time_limit_s: float, suite: dict[str, int], seed: int = 0) -> dict:
     return {
         "schema_version": SCHEMA_VERSION,
         "contract_version": PROVISIONAL_CONTRACT_VERSION,
+        "validator_contract_version": PROVISIONAL_CONTRACT_VERSION,
+        "validator_git_sha": _git_sha("experiments/04-optimization/reference"),
         "format_status": "PROVISIONAL_LOCAL_ONLY",
         "time_limit_s": float(time_limit_s),
         "methods": list(METHODS),
@@ -203,6 +205,7 @@ def to_markdown(report: dict) -> str:
     L.append("# 04B: heurísticas vs solver exato de nesting (#16)\n")
     L.append(f"- Contrato: `{report['contract_version']}` ({report['format_status']}); validador #15 como oráculo.")
     L.append(f"- Orçamento: **{report['time_limit_s']:g} s por método por instância** (mesmo para todos), CPU, seed {report['seed']}.")
+    L.append(f"- Validador #15: `{report['validator_contract_version']}` @ `{report['validator_git_sha']}`.")
     L.append(f"- Git SHA: `{report['git_sha']}`; Python {report['python']}; wall {report['wall_time_s']} s.")
     L.append(f"- Comando: `{report['command']}`")
     L.append("- Instâncias: 11 fixtures da #15 (5 feasible, 6 impossible) + suíte sintética semeada " + json.dumps(report["suite"]) + ".")

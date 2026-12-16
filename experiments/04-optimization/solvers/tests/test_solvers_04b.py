@@ -342,6 +342,8 @@ class TestBenchmark(unittest.TestCase):
         rep = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(rep["schema_version"], "engmath.04b.benchmark/1")
         self.assertEqual(rep["methods"], list(METHODS))
+        self.assertEqual(rep["validator_contract_version"], "0.2.0-provisional")
+        self.assertTrue(rep["validator_git_sha"])
         ids = {i["instance_id"] for i in rep["instances"]}
         for f in FIXTURES.glob("*.json"):
             if f.name.startswith(("feasible_", "impossible_")):
