@@ -19,6 +19,11 @@ from .config import GPTConfig, count_params
 from .data_utils import IGNORE_INDEX
 
 
+def _loss_dtype(logits: torch.Tensor) -> torch.dtype:
+    """Loss in float32 for half/bfloat16 logits, otherwise in the logits' own dtype."""
+    return logits.dtype if logits.dtype in (torch.float32, torch.float64) else torch.float32
+
+
 class RMSNorm(nn.Module):
     def __init__(self, dim: int, eps: float):
         super().__init__()
@@ -145,7 +150,7 @@ class CausalLM(nn.Module):
         loss = None
         if targets is not None:
             loss = F.cross_entropy(
-                logits.reshape(-1, logits.size(-1)).float(),
+                logits.reshape(-1, logits.size(-1)).to(_loss_dtype(logits)),
                 targets.reshape(-1),
                 ignore_index=IGNORE_INDEX,
             )

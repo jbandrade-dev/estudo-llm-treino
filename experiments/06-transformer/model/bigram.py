@@ -8,6 +8,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .data_utils import IGNORE_INDEX
+from .gpt import _loss_dtype
 
 
 class BigramLM(nn.Module):
@@ -15,7 +16,7 @@ class BigramLM(nn.Module):
         super().__init__()
         self.vocab_size = vocab_size
         self.table = nn.Embedding(vocab_size, vocab_size)
-        nn.init.zeros_(self.table.weight)  # uniform prediction at init: loss = ln(V)
+        nn.init.normal_(self.table.weight, 0.0, 0.02)  # near-uniform at init: loss ~ ln(V)
 
     def num_params(self) -> int:
         return self.table.weight.numel()
@@ -25,6 +26,6 @@ class BigramLM(nn.Module):
         loss = None
         if targets is not None:
             loss = F.cross_entropy(
-                logits.reshape(-1, self.vocab_size).float(), targets.reshape(-1), ignore_index=IGNORE_INDEX
+                logits.reshape(-1, self.vocab_size).to(_loss_dtype(logits)), targets.reshape(-1), ignore_index=IGNORE_INDEX
             )
         return logits, loss

@@ -321,7 +321,7 @@ class TestTorchModel(unittest.TestCase):
         ids = torch.randint(0, TINY.vocab_size, (2, 9))
         logits, loss = bg(ids[:, :-1], ids[:, 1:])
         self.assertEqual(tuple(logits.shape), (2, 8, TINY.vocab_size))
-        self.assertAlmostEqual(loss.item(), math.log(TINY.vocab_size), places=5)
+        self.assertLess(abs(loss.item() - math.log(TINY.vocab_size)), 0.05)
         self.assertEqual(bg.num_params(), TINY.vocab_size ** 2)
 
     def test_rejects_too_long_and_generate_crops(self):
