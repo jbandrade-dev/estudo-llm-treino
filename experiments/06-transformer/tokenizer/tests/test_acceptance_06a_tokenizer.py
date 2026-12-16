@@ -22,12 +22,11 @@ for p in (str(ROOT), str(TOK_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from harness.data import access, contract  # noqa: E402
+from harness.data import contract, hashing  # noqa: E402
 
 DATA = ROOT / "experiments" / "06-transformer" / "data"
 MANIFESTS = {"general": DATA / "general" / "manifest.json", "technical": DATA / "technical" / "manifest.json"}
 REPORT = TOK_DIR / "reports" / "06a_tokenizer_report.json"
-PURPOSE = {"train": "train", "validation": "validate", "test": "evaluate"}
 
 SAMPLES = [
     "",
@@ -172,7 +171,14 @@ class TokenizerReport(unittest.TestCase):
                 self.assertAlmostEqual(reported["bytes_per_token"], reported["bytes"] / reported["tokens"], places=9)
                 if not (ROOT / split["path"]).is_file():
                     continue
-                rows = access.open_split(path, split["name"], purpose=PURPOSE[split["role"]])
+                # A auditoria completa do corpus é da suíte de dados; aqui basta ler os bytes
+                # exatos que o manifesto descreve (hash e tamanho) com parse estrito.
+                data = (ROOT / split["path"]).read_bytes()
+                self.assertEqual(hashlib.sha256(data).hexdigest(), split["sha256"])
+                self.assertEqual(len(data), split["bytes"])
+                records, problems = hashing.parse_jsonl(data)
+                self.assertEqual(problems, [])
+                rows = [obj for _, obj in records]
                 n_bytes = n_tokens = 0
                 for row in rows:
                     text = row

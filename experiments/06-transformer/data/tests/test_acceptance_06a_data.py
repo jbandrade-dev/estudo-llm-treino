@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[4]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from harness.data import access, audit, contract  # noqa: E402
+from harness.data import access, audit, contract, hashing  # noqa: E402
 
 DATA = ROOT / "experiments" / "06-transformer" / "data"
 MANIFESTS = {"general": DATA / "general" / "manifest.json", "technical": DATA / "technical" / "manifest.json"}
@@ -54,13 +54,36 @@ def _field(row, dotted):
 
 
 _ROWS_CACHE = {}
+_AUDIT_CACHE = {}
+
+
+def _audit(kind):
+    """Auditoria completa (hash, parse, vazamento, quase-duplicatas): uma vez por corpus."""
+    if kind not in _AUDIT_CACHE:
+        _AUDIT_CACHE[kind] = audit.audit(MANIFESTS[kind])
+    return _AUDIT_CACHE[kind]
 
 
 def _rows(kind, name, purpose):
-    """open_split audita o dataset inteiro a cada chamada; o resultado é reaproveitado entre testes."""
+    """Registros de um split, com a mesma guarda de finalidade do contrato D01.
+
+    access.open_split refaz a auditoria inteira a cada chamada; aqui a guarda de papel é
+    conferida pela própria regra do contrato, a auditoria roda uma vez por corpus e os bytes
+    são conferidos contra o manifesto antes do parse estrito.
+    """
     key = (kind, name, purpose)
     if key not in _ROWS_CACHE:
-        _ROWS_CACHE[key] = access.open_split(MANIFESTS[kind], name, purpose=purpose)
+        doc = _load(kind)
+        split = next(s for s in doc["splits"] if s["name"] == name)
+        allowed = {"train": ("train",), "validate": ("validation",), "evaluate": ("validation", "test")}[purpose]
+        assert split["role"] in allowed, (name, purpose)
+        assert _audit(kind)["status"] == audit.STATUS_OK, _audit(kind)["errors"][:3]
+        data = _split_path(split).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == split["sha256"] and len(data) == split["bytes"]
+        records, problems = hashing.parse_jsonl(data)
+        assert not problems, problems[:3]
+        assert len(records) == split["records"]
+        _ROWS_CACHE[key] = [obj for _, obj in records]
     return _ROWS_CACHE[key]
 
 
@@ -127,7 +150,7 @@ class CommittedData(unittest.TestCase):
             self.assertTrue(_tracked(_split_path(s)), s["path"])
             total += _split_path(s).stat().st_size
         self.assertLessEqual(total, MAX_GIT_BYTES["technical"])
-        report = audit.audit(MANIFESTS["technical"])
+        report = _audit("technical")
         self.assertEqual(report["errors"], [])
         self.assertEqual(report["status"], audit.STATUS_OK)
 
@@ -137,7 +160,7 @@ class CommittedData(unittest.TestCase):
             self.skipTest("corpus geral fora do Git: só o manifesto é verificado")
         total = sum(_split_path(s).stat().st_size for s in doc["splits"])
         self.assertLessEqual(total, MAX_GIT_BYTES["general"])
-        report = audit.audit(MANIFESTS["general"])
+        report = _audit("general")
         self.assertEqual(report["errors"], [])
         self.assertEqual(report["status"], audit.STATUS_OK)
 
@@ -161,9 +184,11 @@ class CommittedData(unittest.TestCase):
                 continue
             with self.subTest(corpus=kind):
                 with self.assertRaises(access.HoldoutAccessError):
-                    _rows(kind, "test", "train")
+                    access.open_split(MANIFESTS[kind], "test", purpose="train")
                 with self.assertRaises(access.DataContractError):
-                    _rows(kind, "val", "train")
+                    access.open_split(MANIFESTS[kind], "val", purpose="train")
+                with self.assertRaises(access.HoldoutAccessError):
+                    access.open_split(MANIFESTS[kind], "test", purpose="validate")
                 self.assertGreater(len(_rows(kind, "train", "train")), 0)
 
     def test_documents_do_not_cross_splits_and_text_is_deduplicated(self):
