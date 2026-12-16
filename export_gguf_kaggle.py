@@ -63,6 +63,22 @@ def git_rev(path):
         return None
 
 
+def llama_cpp_version(server):
+    """Commit do checkout git do llama.cpp ou, no binário pré-compilado do Unsloth (que não é checkout),
+    o conteúdo de UNSLOTH_PREBUILT_INFO.json ao lado dele."""
+    server = Path(server)
+    for d in (server.parent, server.parent.parent, server.parent.parent.parent):
+        info = d / "UNSLOTH_PREBUILT_INFO.json"
+        if info.is_file():
+            try:
+                return {"prebuilt_info": json.loads(info.read_text(encoding="utf-8"))}
+            except ValueError:
+                return {"prebuilt_info_raw": info.read_text(encoding="utf-8", errors="replace")[:2000]}
+        if (d / ".git").exists():
+            return {"commit": git_rev(d)}
+    return {}
+
+
 def cmd_export(a):
     import importlib.metadata
     import torch
@@ -77,6 +93,9 @@ def cmd_export(a):
                   if p.stat().st_mtime >= start - 1 and "llama.cpp" not in p.parts)
     q4 = pick_q4(made)
     llama = [{"path": str(d), "commit": git_rev(d)} for d in find_llama_cpp_dirs()]
+    server = find_server()
+    if server:
+        llama.append({"server": str(server), **llama_cpp_version(server)})
     report = {"schema_version": "engmath_01b_gguf_export/1", "adapter": a.adapter, "quantization": "Q4_K_M",
               "q4_k_m": {"path": str(q4), "name": q4.name, "size_bytes": q4.stat().st_size, "sha256": sha256(q4)},
               "all_gguf": [{"name": p.name, "size_bytes": p.stat().st_size} for p in made],
@@ -123,9 +142,11 @@ def http_json(url, payload=None, timeout=600):
         return json.loads(r.read().decode("utf-8"))
 
 
-def wait_health(base, seconds=600):
+def wait_health(base, seconds=600, proc=None):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
+        if proc is not None and proc.poll() is not None:
+            return False  # servidor morreu: não esperar o prazo inteiro
         try:
             if http_json(base + "/health", timeout=10).get("status") == "ok":
                 return True
@@ -198,11 +219,11 @@ def cmd_predict(a):
         threads = a.threads or os.cpu_count() or 2
         base = "http://127.0.0.1:%d" % a.port
         proc = subprocess.Popen([str(server), "-m", a.gguf, "--host", "127.0.0.1", "--port", str(a.port),
-                                 "-c", str(a.context), "-t", str(threads), "-ngl", "0"],
+                                 "-c", str(a.context), "-np", "1", "-t", str(threads), "-ngl", "0"],
                                 stdout=log, stderr=subprocess.STDOUT)
         try:
             t0 = time.monotonic()
-            if not wait_health(base):
+            if not wait_health(base, proc=proc):
                 raise RuntimeError("llama-server não ficou pronto (veja %s)" % log_path)
             load_s = time.monotonic() - t0
             recs = run_predictions(base, rows, prompts, a.max_new_tokens)
@@ -221,7 +242,8 @@ def cmd_predict(a):
     llama_dir = built_from or (server.parent.parent.parent if server.parent.name == "bin" else server.parent)
     summary = {"schema_version": "engmath_01b_gguf_runtime/1", "gguf": a.gguf, "gguf_sha256": sha256(a.gguf),
                "n": len(recs), "threads": threads, "context": a.context, "device": "Kaggle CPU (diagnóstico, não VPS)",
-               "server": str(server), "llama_cpp_commit": git_rev(llama_dir), "startup_seconds": round(load_s, 2),
+               "server": str(server), "llama_cpp_commit": git_rev(llama_dir),
+               "llama_cpp_version": llama_cpp_version(server), "startup_seconds": round(load_s, 2),
                "latency_seconds": {"p50": percentile(secs, 50), "p95": percentile(secs, 95), "max": max(secs) if secs else None},
                "generated_tokens_total": toks, "decode_tokens_per_second_overall": round(toks / sum(secs), 2) if secs and sum(secs) else None,
                "server_peak_rss_bytes": rss, "truncated": [r["id"] for r in recs if r["hit_max_new_tokens"]]}

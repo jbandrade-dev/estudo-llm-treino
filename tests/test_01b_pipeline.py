@@ -177,7 +177,26 @@ class NotebookTests(unittest.TestCase):
 
     def test_post_training_failures_downgrade_status(self):
         self.assertIn("state['status']='TRAINED_EVAL_INCOMPLETE'", self.code)
+        self.assertIn("eval_failures=[f for f in state.get('nonfatal_failures',[]) if not f.startswith('gguf')]", self.code)
         self.assertIn("after_train_fatal=RUN['mode']=='smoke'", self.code)
+
+
+class LlamaVersionAndHealthTests(unittest.TestCase):
+    def test_prebuilt_info_is_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            srv = Path(d) / "llama-server"
+            srv.write_text("")
+            (Path(d) / "UNSLOTH_PREBUILT_INFO.json").write_text('{"tag": "b9999"}')
+            self.assertEqual(gg.llama_cpp_version(srv), {"prebuilt_info": {"tag": "b9999"}})
+
+    def test_dead_server_does_not_wait_full_timeout(self):
+        import subprocess
+        import time
+        proc = subprocess.Popen([sys.executable, "-c", "pass"])
+        proc.wait()
+        start = time.monotonic()
+        self.assertFalse(gg.wait_health("http://127.0.0.1:9", seconds=30, proc=proc))
+        self.assertLess(time.monotonic() - start, 5)
 
 
 if __name__ == "__main__":

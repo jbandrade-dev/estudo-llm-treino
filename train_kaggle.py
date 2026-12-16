@@ -93,6 +93,9 @@ def main():
     trainer=SFTTrainer(**trainer_kwargs)
     torch.cuda.reset_peak_memory_stats(0)
     result=trainer.train()
+    Path(args.output).mkdir(parents=True,exist_ok=True)
+    model.save_pretrained(args.output)
+    tokenizer.save_pretrained(args.output)
     if args.history_out:
         hist={"schema_version":"engmath_01b_train_history/1","model":args.model,"max_steps":args.max_steps,
               "max_length":args.max_length,"lr":args.lr,"weight_dtype":str(weight_dtype),"fp16_amp":use_fp16,
@@ -101,9 +104,6 @@ def main():
               "train_rows":len(train_ds),"val_rows":len(val_ds),"log_history":trainer.state.log_history}
         Path(args.history_out).parent.mkdir(parents=True,exist_ok=True)
         Path(args.history_out).write_text(json.dumps(hist,ensure_ascii=False,indent=2,default=str),encoding="utf-8")
-    Path(args.output).mkdir(parents=True,exist_ok=True)
-    model.save_pretrained(args.output)
-    tokenizer.save_pretrained(args.output)
     print("Adapter LoRA salvo em:",args.output)
     print("PRÓXIMO PASSO: execute predict_kaggle.py no split test e compare com o modelo base.")
 
