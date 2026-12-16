@@ -16,6 +16,8 @@ def main():
     p.add_argument("--max-steps",type=int,default=600)
     p.add_argument("--max-length",type=int,default=1536)
     p.add_argument("--lr",type=float,default=0.0001)
+    p.add_argument("--history-out",help="JSON com log_history do Trainer (curvas de loss), runtime e pico de VRAM")
+    p.add_argument("--save-steps",type=int,default=200)
     args=p.parse_args()
 
     import torch
@@ -61,9 +63,9 @@ def main():
         "max_steps":args.max_steps,
         "learning_rate":args.lr,
         "warmup_ratio":0.03,
-        "logging_steps":20,
-        "save_steps":200,
-        "eval_steps":200,
+        "logging_steps":10,
+        "save_steps":args.save_steps,
+        "eval_steps":args.save_steps,
         "eval_strategy":"steps",
         "save_strategy":"steps",
         "save_total_limit":2,
@@ -89,7 +91,16 @@ def main():
     trainer_params=inspect.signature(SFTTrainer.__init__).parameters
     trainer_kwargs["processing_class" if "processing_class" in trainer_params else "tokenizer"]=tok
     trainer=SFTTrainer(**trainer_kwargs)
-    trainer.train()
+    torch.cuda.reset_peak_memory_stats(0)
+    result=trainer.train()
+    if args.history_out:
+        hist={"schema_version":"engmath_01b_train_history/1","model":args.model,"max_steps":args.max_steps,
+              "max_length":args.max_length,"lr":args.lr,"weight_dtype":str(weight_dtype),"fp16_amp":use_fp16,
+              "global_step":trainer.state.global_step,"train_metrics":result.metrics,
+              "peak_vram_bytes_gpu0":int(torch.cuda.max_memory_allocated(0)),
+              "train_rows":len(train_ds),"val_rows":len(val_ds),"log_history":trainer.state.log_history}
+        Path(args.history_out).parent.mkdir(parents=True,exist_ok=True)
+        Path(args.history_out).write_text(json.dumps(hist,ensure_ascii=False,indent=2,default=str),encoding="utf-8")
     Path(args.output).mkdir(parents=True,exist_ok=True)
     model.save_pretrained(args.output)
     tokenizer.save_pretrained(args.output)
