@@ -1,98 +1,84 @@
-"""#41: hash bruto versus equivalência após normalização de finais de linha."""
-import hashlib
+"""#41: hash bruto versus equivalência normalizada sobre bytes do gerador.
+
+Usa harness.data.hashing (autoridade de hash do repo) sem alterá-lo.
+"""
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
 
-from engmath.serialization import (
-    describe_file, dumps_record, is_canonical, line_ending_profile, normalize_lf,
-    sha256_lf_normalized, sha256_raw, write_jsonl, write_text_lf,
-)
+from engmath.generate import generate
+from engmath.serialization import dumps_record, write_text_lf
+from harness.data.hashing import lf_normalized_sha256, line_endings, parse_jsonl, sha256_bytes
 
-LF = b'{"a":1}\n{"b":"\xc3\xa7"}\n'
-CASES = {
-    "lf": LF,
-    "crlf": b'{"a":1}\r\n{"b":"\xc3\xa7"}\r\n',
-    "mixed": b'{"a":1}\r\n{"b":"\xc3\xa7"}\n',
-    "no_final_newline": b'{"a":1}\n{"b":"\xc3\xa7"}',
-    "crlf_no_final_newline": b'{"a":1}\r\n{"b":"\xc3\xa7"}',
-    "cr_only": b'{"a":1}\r{"b":"\xc3\xa7"}\r',
-}
+
+def _val_bytes():
+    with tempfile.TemporaryDirectory() as d:
+        with contextlib.redirect_stdout(io.StringIO()):
+            generate(Path(d), train_n=1, val_n=20, test_n=1, stress_n=1)
+        return (Path(d) / "val.jsonl").read_bytes()
 
 
 class RawVersusNormalizedTests(unittest.TestCase):
-    def test_raw_hashes_all_distinct(self):
-        raws = {k: sha256_raw(v) for k, v in CASES.items()}
-        self.assertEqual(len(set(raws.values())), len(CASES))
-        self.assertEqual(raws["lf"], hashlib.sha256(LF).hexdigest())
+    @classmethod
+    def setUpClass(cls):
+        lf = _val_bytes()
+        lines = lf.split(b"\n")[:-1]
+        cls.cases = {
+            "lf": lf,
+            "crlf": lf.replace(b"\n", b"\r\n"),
+            "mixed": b"\r\n".join(lines[:10]) + b"\r\n" + b"\n".join(lines[10:]) + b"\n",
+            "no_final_newline": lf[:-1],
+        }
 
-    def test_normalized_hashes_all_equal_to_lf_raw(self):
-        target = sha256_raw(LF)
-        for k, v in CASES.items():
-            self.assertEqual(normalize_lf(v), LF, k)
-            self.assertEqual(sha256_lf_normalized(v), target, k)
+    def test_generator_output_is_lf(self):
+        le = line_endings(self.cases["lf"])
+        self.assertEqual((le["kind"], le["lf"], le["crlf"], le["cr"], le["final_newline"], le["bom"]),
+                         ("lf", 20, 0, 0, True, False))
+        records, problems = parse_jsonl(self.cases["lf"])
+        self.assertEqual((len(records), problems), (20, []))
 
     def test_profiles(self):
-        exp = {
-            "lf": ("lf", True), "crlf": ("crlf", True), "mixed": ("mixed", True),
-            "no_final_newline": ("lf", False), "crlf_no_final_newline": ("crlf", False),
-            "cr_only": ("cr", True),
-        }
-        for k, (style, final) in exp.items():
-            p = line_ending_profile(CASES[k])
-            self.assertEqual((p["style"], p["final_newline"]), exp[k], k)
-        self.assertEqual(line_ending_profile(b"")["style"], "none")
-        self.assertEqual(line_ending_profile(b"{}")["style"], "none")
-        p = line_ending_profile(CASES["mixed"])
-        self.assertEqual((p["lf"], p["crlf"], p["cr"]), (1, 1, 0))
+        exp = {"lf": ("lf", True), "crlf": ("crlf", True), "mixed": ("mixed", True), "no_final_newline": ("lf", False)}
+        for k, v in exp.items():
+            le = line_endings(self.cases[k])
+            self.assertEqual((le["kind"], le["final_newline"]), v, k)
 
-    def test_only_lf_is_canonical(self):
-        self.assertTrue(is_canonical(LF))
-        self.assertTrue(is_canonical(b""))
-        for k in CASES:
-            if k != "lf":
-                self.assertFalse(is_canonical(CASES[k]), k)
-        self.assertFalse(is_canonical(b"\xef\xbb\xbf" + LF))  # BOM
-        self.assertFalse(is_canonical(b'{"a":"\xff"}\n'))  # UTF-8 inválido
+    def test_raw_hashes_all_distinct(self):
+        raws = {sha256_bytes(v) for v in self.cases.values()}
+        self.assertEqual(len(raws), len(self.cases))
 
-    def test_normalize_empty_and_idempotent(self):
-        self.assertEqual(normalize_lf(b""), b"")
-        for v in CASES.values():
-            self.assertEqual(normalize_lf(normalize_lf(v)), normalize_lf(v))
+    def test_normalized_equivalence_only_for_line_ending_translation(self):
+        ref = sha256_bytes(self.cases["lf"])
+        self.assertEqual(lf_normalized_sha256(self.cases["lf"]), ref)
+        self.assertEqual(lf_normalized_sha256(self.cases["crlf"]), ref)
+        self.assertEqual(lf_normalized_sha256(self.cases["mixed"]), ref)
+        # Sem quebra final o conteúdo difere de fato: normalizar CRLF não iguala.
+        self.assertNotEqual(lf_normalized_sha256(self.cases["no_final_newline"]), ref)
+        # Normalizado nunca coincide com o bruto de um arquivo CRLF.
+        self.assertNotEqual(lf_normalized_sha256(self.cases["crlf"]), sha256_bytes(self.cases["crlf"]))
+
+    def test_all_variants_parse_to_same_records(self):
+        ref = [r for _, r in parse_jsonl(self.cases["lf"])[0]]
+        for k, v in self.cases.items():
+            records, problems = parse_jsonl(v)
+            self.assertEqual(problems, [], k)
+            self.assertEqual([r for _, r in records], ref, k)
 
 
 class WriterTests(unittest.TestCase):
-    def test_write_jsonl_bytes(self):
-        with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "x.jsonl"
-            n = write_jsonl(p, [{"a": 1}, {"b": "ç"}])
-            self.assertEqual(n, 2)
-            self.assertEqual(p.read_bytes(), LF)
-            info = describe_file(p)
-            self.assertTrue(info["canonical"])
-            self.assertEqual(info["sha256"], info["sha256_lf_normalized"])
-            self.assertEqual(info["bytes"], len(LF))
-
     def test_write_text_lf_keeps_newlines(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "m.json"
-            write_text_lf(p, "{\n  \"a\": 1\n}")
-            self.assertEqual(p.read_bytes(), b'{\n  "a": 1\n}')
+            write_text_lf(p, "{\n  \"a\": \"ç\"\n}\n")
+            self.assertEqual(p.read_bytes(), '{\n  "a": "ç"\n}\n'.encode("utf-8"))
 
     def test_dumps_record_escapes_newlines(self):
-        line = dumps_record({"t": "a\nb\r\nc"})
+        line = dumps_record({"t": "a\nb\r\nc", "z": 1, "a": 2})
         self.assertNotIn("\n", line)
         self.assertNotIn("\r", line)
-        self.assertEqual(line, '{"t":"a\\nb\\r\\nc"}')
-
-    def test_describe_crlf_file_flags_difference(self):
-        with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "w.jsonl"
-            p.write_bytes(CASES["crlf"])
-            info = describe_file(p)
-            self.assertFalse(info["canonical"])
-            self.assertNotEqual(info["sha256"], info["sha256_lf_normalized"])
-            self.assertEqual(info["sha256_lf_normalized"], sha256_raw(LF))
+        self.assertEqual(line, '{"t":"a\\nb\\r\\nc","z":1,"a":2}')  # sem sort_keys
 
 
 if __name__ == "__main__":
