@@ -53,8 +53,15 @@ def _field(row, dotted):
     return row
 
 
+_ROWS_CACHE = {}
+
+
 def _rows(kind, name, purpose):
-    return access.open_split(MANIFESTS[kind], name, purpose=purpose)
+    """open_split audita o dataset inteiro a cada chamada; o resultado é reaproveitado entre testes."""
+    key = (kind, name, purpose)
+    if key not in _ROWS_CACHE:
+        _ROWS_CACHE[key] = access.open_split(MANIFESTS[kind], name, purpose=purpose)
+    return _ROWS_CACHE[key]
 
 
 class ManifestContract(unittest.TestCase):
