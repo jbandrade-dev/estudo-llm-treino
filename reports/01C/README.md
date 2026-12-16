@@ -12,7 +12,9 @@ python3.11 -m unittest tests/policies/test_panel_mdf_v2.py
 python3.11 tests/ci/ci_runner.py --mode all --report /tmp/ci.json --markdown-summary /tmp/ci.md
 python3.11 scripts/kaggle_ops.py selftest
 ```
-Resultados locais: 11 testes OK; ci_runner todos PASS (slice `tests/policies` incluído); selftest OK.
+Testes de aceitação: `tests/policies/test_acceptance_01c_policy_v2.py`, escritos por outra sessão a partir do contrato e trazidos sem edição de `claude/project-thread-0i3s5h@3216013` (sha256 `a4b0a0a7e823d1de314dc60c1571e83c5c8097a749b69751c5c87f6b191e32d4`). Na base 798924f: 17 vermelhos, 2 verdes (guardas da V1).
+
+Resultados locais: 30 testes OK (19 de aceitação + 11 do executor); ci_runner todos PASS (slice `tests/policies` incluído); selftest OK.
 
 ## Oráculo independente
 Os testes usam `fractions.Fraction` e a fórmula fechada `ceil((U - i)/n)` unidades de 0,5 mm para a parte i, sem chamar os helpers do módulo. Conferido para U de 1 a 1199 e n de 1 a 5, e numa grade de 864 especificações (largura, espessura, divisórias, portas, folga, montagem) com soma exata, grade de 0,5 mm, desvio ≤0,5 mm em relação à V1 e contagem de peças igual à V1.
