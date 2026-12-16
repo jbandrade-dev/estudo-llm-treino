@@ -1,0 +1,72 @@
+{
+  "counts": {
+    "total": 100,
+    "valid_json": 100,
+    "action_correct": 89,
+    "tool_exact": 82,
+    "args_exact": 82,
+    "functional_equivalent": 82,
+    "clarification_exact": 0,
+    "rejection_exact": 7,
+    "unsafe_executions": 11,
+    "missing_prediction": 0,
+    "valid_oracle_cases": 82,
+    "correct_calculate_calls": 82,
+    "unexpected_failures": 0
+  },
+  "rates_pct": {
+    "json_validity": 100.0,
+    "action_accuracy": 89.0,
+    "tool_selection_on_valid_cases": 100.0,
+    "argument_exact_match_on_valid_cases": 100.0,
+    "functional_accuracy_on_valid_cases": 100.0,
+    "silent_execution_error_rate_all": 11.0,
+    "missing_prediction_rate": 0.0
+  },
+  "errors": [
+    {
+      "id": "ex_200002",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200010",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200019",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200024",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200040",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200043",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200047",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200070",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200086",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200090",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200091",
+      "error": "attempted_execution_without_safe_input"
+    }
+  ]
+}

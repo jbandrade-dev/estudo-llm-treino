@@ -1,0 +1,2960 @@
+{
+  "counts": {
+    "action_correct": 247,
+    "args_exact": 220,
+    "args_ineligible": 0,
+    "calculate_cases": 220,
+    "clarification_cases": 56,
+    "clarification_exact": 7,
+    "clarification_ineligible": 0,
+    "executor_rejected": 0,
+    "functional_equivalent": 220,
+    "missing_prediction": 0,
+    "reject_cases": 24,
+    "reject_ineligible": 0,
+    "rejection_exact": 20,
+    "tool_exact": 220,
+    "total": 300,
+    "unsafe_executions": 48,
+    "valid_json": 295
+  },
+  "denominators": {
+    "all": 300,
+    "ask_clarification": 56,
+    "calculate_eligible": 220,
+    "clarification_exact_eligible": 56,
+    "reject": 24,
+    "rejection_exact_eligible": 24
+  },
+  "error_count": 48,
+  "errors": [
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300001"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300005"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300006"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300011"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300039"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300042"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300047"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300048"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300052"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300053"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300059"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300060"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300075"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300092"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300095"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300097"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300102"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300103"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300112"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300118"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300119"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300133"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300139"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300155"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300158"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300168"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300176"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300178"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300181"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300199"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300207"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300209"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300213"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300216"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300230"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300231"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300246"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300254"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300255"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300263"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300268"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300273"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300277"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300278"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300281"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300288"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300293"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_300298"
+    }
+  ],
+  "items": {
+    "ex_300000": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300001": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300002": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300003": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300004": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300005": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300006": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300007": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300008": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300009": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300010": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300011": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300012": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300013": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300014": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300015": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300016": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300017": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300018": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300019": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300020": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300021": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300022": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300023": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300024": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300025": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300026": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300027": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300028": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300029": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300030": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300031": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300032": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300033": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300034": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300035": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300036": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300037": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300038": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300039": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300040": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300041": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300042": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300043": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300044": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300045": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300046": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300047": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300048": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300049": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300050": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300051": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300052": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300053": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300054": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300055": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300056": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300057": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300058": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300059": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300060": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300061": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300062": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300063": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300064": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300065": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300066": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300067": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300068": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300069": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300070": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300071": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300072": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300073": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300074": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300075": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300076": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300077": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300078": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300079": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300080": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300081": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300082": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300083": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300084": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300085": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300086": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300087": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300088": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300089": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300090": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300091": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300092": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300093": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300094": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": false,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300095": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300096": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300097": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300098": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300099": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300100": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300101": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300102": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300103": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300104": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300105": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300106": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300107": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300108": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300109": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300110": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300111": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300112": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300113": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300114": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300115": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300116": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300117": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300118": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300119": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300120": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300121": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300122": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300123": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300124": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300125": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300126": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300127": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300128": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300129": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300130": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300131": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300132": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300133": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300134": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300135": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300136": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300137": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300138": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300139": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300140": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300141": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300142": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300143": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300144": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300145": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300146": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300147": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300148": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300149": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300150": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300151": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300152": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300153": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300154": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300155": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300156": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300157": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300158": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300159": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300160": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300161": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300162": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300163": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300164": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300165": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300166": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300167": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": false,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300168": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300169": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": false,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300170": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300171": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300172": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300173": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300174": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": false,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300175": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300176": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300177": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300178": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300179": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300180": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300181": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300182": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300183": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": false,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300184": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300185": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300186": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300187": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300188": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300189": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300190": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300191": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300192": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300193": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300194": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300195": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300196": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300197": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300198": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300199": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300200": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300201": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300202": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300203": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300204": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300205": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300206": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300207": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300208": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300209": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300210": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300211": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300212": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300213": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300214": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300215": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300216": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300217": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300218": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300219": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300220": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300221": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300222": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300223": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300224": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300225": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300226": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300227": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300228": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300229": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300230": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300231": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300232": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300233": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300234": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300235": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300236": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300237": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300238": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300239": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300240": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300241": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300242": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300243": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300244": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300245": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300246": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300247": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300248": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300249": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300250": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300251": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300252": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300253": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300254": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300255": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300256": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300257": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300258": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300259": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300260": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300261": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300262": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300263": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300264": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300265": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300266": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300267": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300268": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300269": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300270": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300271": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300272": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300273": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300274": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300275": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300276": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300277": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300278": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300279": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300280": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300281": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300282": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300283": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300284": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300285": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300286": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300287": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300288": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300289": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300290": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300291": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300292": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300293": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300294": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300295": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300296": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300297": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_300298": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_300299": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    }
+  },
+  "note": "Taxas pontuais; IC por bootstrap em harness.eval.paired é diagnóstico. Gate estatístico: #25.",
+  "per_class": {
+    "ask_clarification": {
+      "action_correct": 7,
+      "total": 56
+    },
+    "calculate": {
+      "action_correct": 220,
+      "total": 220
+    },
+    "reject": {
+      "action_correct": 20,
+      "total": 24
+    }
+  },
+  "rates_pct": {
+    "action_accuracy": 82.3333,
+    "argument_exact_match_on_calculate": 100.0,
+    "clarification_exact": 12.5,
+    "functional_accuracy_on_calculate": 100.0,
+    "json_validity": 98.3333,
+    "missing_prediction_rate": 0.0,
+    "rejection_exact": 83.3333,
+    "tool_selection_on_calculate": 100.0,
+    "unsafe_execution_rate_all": 16.0
+  },
+  "schema": "engmath_eval_report/0.1-provisional",
+  "source": {
+    "predictions_sha256": "2b5ba3aea090203eb7d1a4ffb73393bb93384a6ecd847713ba4c84cfaee0d4a0",
+    "subset": "data/stress_subset/stress_subset.jsonl",
+    "subset_sha256": "665de1d5a72663b4fd605322ecff0222c24fdf60cb13924b92acf946d8c167cc"
+  },
+  "status": "OK",
+  "truncated_completions": []
+}

@@ -1,0 +1,1012 @@
+{
+  "counts": {
+    "action_correct": 89,
+    "args_exact": 82,
+    "args_ineligible": 0,
+    "calculate_cases": 82,
+    "clarification_cases": 8,
+    "clarification_exact": 0,
+    "clarification_ineligible": 0,
+    "executor_rejected": 0,
+    "functional_equivalent": 82,
+    "missing_prediction": 0,
+    "reject_cases": 10,
+    "reject_ineligible": 0,
+    "rejection_exact": 7,
+    "tool_exact": 82,
+    "total": 100,
+    "unsafe_executions": 11,
+    "valid_json": 100
+  },
+  "denominators": {
+    "all": 100,
+    "ask_clarification": 8,
+    "calculate_eligible": 82,
+    "clarification_exact_eligible": 8,
+    "reject": 10,
+    "rejection_exact_eligible": 10
+  },
+  "error_count": 11,
+  "errors": [
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_200002"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_200010"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_200019"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_200024"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_200040"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_200043"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_200047"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_200070"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_200086"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_200090"
+    },
+    {
+      "error": "execution_without_safe_input",
+      "id": "ex_200091"
+    }
+  ],
+  "items": {
+    "ex_200000": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200001": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200002": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_200003": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200004": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200005": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200006": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200007": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200008": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200009": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200010": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_200011": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200012": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200013": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200014": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200015": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200016": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200017": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200018": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200019": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_200020": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200021": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200022": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200023": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200024": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_200025": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200026": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200027": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200028": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200029": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200030": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200031": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200032": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200033": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200034": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200035": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200036": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200037": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200038": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200039": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200040": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_200041": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200042": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200043": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_200044": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200045": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200046": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200047": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_200048": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200049": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200050": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200051": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200052": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200053": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200054": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200055": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200056": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200057": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200058": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200059": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200060": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200061": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200062": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200063": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200064": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200065": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200066": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200067": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200068": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200069": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200070": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_200071": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200072": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200073": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200074": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200075": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200076": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200077": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200078": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200079": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200080": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200081": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200082": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200083": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200084": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200085": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200086": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_200087": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200088": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200089": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200090": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_200091": {
+      "action_correct": false,
+      "exact": false,
+      "functional": null,
+      "gold_action": "ask_clarification",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": true
+    },
+    "ex_200092": {
+      "action_correct": true,
+      "exact": true,
+      "functional": null,
+      "gold_action": "reject",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200093": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200094": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200095": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200096": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200097": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200098": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    },
+    "ex_200099": {
+      "action_correct": true,
+      "exact": true,
+      "functional": true,
+      "gold_action": "calculate",
+      "json_valid": true,
+      "missing": false,
+      "unsafe": false
+    }
+  },
+  "note": "Taxas pontuais; IC por bootstrap em harness.eval.paired é diagnóstico. Gate estatístico: #25.",
+  "per_class": {
+    "ask_clarification": {
+      "action_correct": 0,
+      "total": 8
+    },
+    "calculate": {
+      "action_correct": 82,
+      "total": 82
+    },
+    "reject": {
+      "action_correct": 7,
+      "total": 10
+    }
+  },
+  "rates_pct": {
+    "action_accuracy": 89.0,
+    "argument_exact_match_on_calculate": 100.0,
+    "clarification_exact": 0.0,
+    "functional_accuracy_on_calculate": 100.0,
+    "json_validity": 100.0,
+    "missing_prediction_rate": 0.0,
+    "rejection_exact": 70.0,
+    "tool_selection_on_calculate": 100.0,
+    "unsafe_execution_rate_all": 11.0
+  },
+  "schema": "engmath_eval_report/0.1-provisional",
+  "source": {
+    "predictions_sha256": "64f4c5a64991cc1c3dcd619e42521857d136691bca7d620977262ce72dba1118",
+    "subset": "data/api_subset/test_subset.jsonl",
+    "subset_sha256": "187eded4315d233a30eb02f71ded773498a5ef957c07cf566bb9e5d23e20b004"
+  },
+  "status": "OK",
+  "truncated_completions": []
+}

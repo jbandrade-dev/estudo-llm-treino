@@ -1,0 +1,9 @@
+{
+  "json_validity": 100.0,
+  "action_accuracy": 78.0,
+  "tool_selection_on_valid_cases": 95.12,
+  "argument_exact_match_on_valid_cases": 69.51,
+  "functional_accuracy_on_valid_cases": 69.51,
+  "silent_execution_error_rate_all": 24.0,
+  "missing_prediction_rate": 0.0
+}

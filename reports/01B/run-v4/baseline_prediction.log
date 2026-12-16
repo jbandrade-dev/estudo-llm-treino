@@ -1,0 +1,30 @@
+W1216 11:01:13.529000 1850 torch/utils/_pytree.py:630] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+W1216 11:01:13.564000 1850 torch/utils/_pytree.py:630] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+/usr/local/lib/python3.13/dist-packages/unsloth/_gpu_init.py:652: UserWarning: torchcodec 0.11.0+cu130 is incompatible with torch 2.12.1+cu130; install a matching build with `pip install --index-url https://download.pytorch.org/whl/cu130 'torchcodec>=0.12.0'`.
+  disable_torchcodec_if_broken()
+🦥 Unsloth: Will patch your computer to enable 2x faster free finetuning.
+Unsloth: xformers does not load with torch 2.12.1+cu130, using PyTorch attention (UNSLOTH_ENABLE_LOGGING=1 for the fix).
+🦥 Unsloth Zoo will now patch everything to make training faster!
+==((====))==  Unsloth 2026.12.9: Fast Qwen3_5 patching. Transformers: 5.18.0.
+   \\   /|    Tesla T4. Num GPUs = 2. Max memory: 14.562 GB. Platform: Linux.
+O^O/ \_/ \    Torch: 2.12.1+cu130. CUDA: 7.5. CUDA Toolkit: 13.0. Triton: 3.7.1
+\        /    Bfloat16 = FALSE. FA [Xformers = None. FA2 = False]
+ "-____-"     Free license: http://github.com/unslothai/unsloth
+Unsloth: Fast downloading is enabled - ignore downloading bars which are red colored!
+Unsloth: Using float16 precision for qwen3_5 won't work! Using float32.
+Unsloth: Not splitting across GPUs; the model fits on cuda:0 with room to train. Pass device_map = "unsloth_balanced" to split it anyway.
+/usr/local/lib/python3.13/dist-packages/huggingface_hub/constants.py:302: FutureWarning: The `HF_HUB_ENABLE_HF_TRANSFER` environment variable is deprecated as 'hf_transfer' is not used anymore. Please use `HF_XET_HIGH_PERFORMANCE` instead to enable high performance transfer with Xet. Visit https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables#hfxethighperformance for more details.
+  warnings.warn(
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/617 [00:00<?, ?it/s]Loading weights:   0%|          | 1/617 [00:00<01:40,  6.13it/s]Loading weights:   7%|▋         | 45/617 [00:00<00:02, 206.93it/s]Loading weights:  15%|█▌        | 93/617 [00:00<00:01, 308.57it/s]Loading weights:  22%|██▏       | 134/617 [00:00<00:01, 339.49it/s]Loading weights:  29%|██▊       | 177/617 [00:00<00:01, 366.33it/s]Loading weights:  36%|███▋      | 224/617 [00:00<00:00, 396.61it/s]Loading weights:  43%|████▎     | 265/617 [00:00<00:00, 394.16it/s]Loading weights:  50%|█████     | 310/617 [00:00<00:00, 407.99it/s]Loading weights:  68%|██████▊   | 419/617 [00:00<00:00, 612.68it/s]Loading weights:  89%|████████▉ | 549/617 [00:01<00:00, 818.17it/s]Loading weights: 100%|██████████| 617/617 [00:01<00:00, 537.42it/s]
+/usr/local/lib/python3.13/dist-packages/transformers/models/qwen2_vl/image_processing_qwen2_vl.py:129: FutureWarning: Passing `min_pixels` and `max_pixels` to a processor call is deprecated and will be removed in v5.23. Pass in `size={'longest_edge': xxx, 'shortest_edge': xxx} to override the target size.`
+  warnings.warn(
+`causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+`causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+Unsloth: the model has bfloat16 layers on GPU 0 (Tesla T4), which has no native bfloat16, so they run slowly. Load with dtype = torch.float16, or keep the model on bfloat16 GPUs with CUDA_VISIBLE_DEVICES.
+Tokenizer: Qwen3VLProcessor -> texto: Qwen3_5Tokenizer | dtype: torch.float16 | batch: 8
+Predições 26 / 100
+Predições 54 / 100
+Predições 77 / 100
+Predições 100 / 100
+Salvo: /kaggle/working/output/baseline100.jsonl | lotes: 24

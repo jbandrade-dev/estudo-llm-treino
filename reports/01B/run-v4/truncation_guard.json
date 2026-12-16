@@ -1,0 +1,26 @@
+{
+  "max_length": 1024,
+  "model": "unsloth/Qwen3.5-2B",
+  "schema_version": "engmath_01a_truncation/1",
+  "splits": {
+    "train": {
+      "details": {
+        "examples": 4500,
+        "longest": 535,
+        "max_length": 1024
+      },
+      "n": 4500,
+      "status": "PASS"
+    },
+    "val": {
+      "details": {
+        "examples": 500,
+        "longest": 535,
+        "max_length": 1024
+      },
+      "n": 500,
+      "status": "PASS"
+    }
+  },
+  "status": "PASS"
+}
