@@ -1,0 +1,108 @@
+{
+  "authorization": {
+    "contains_personal_data": false,
+    "source": "Issue #9 (CLAIM 756521060744); dados sintéticos do gerador engmath.generate seed 3407, uso em treino/avaliação do EngMath-01",
+    "training_on_holdout": false
+  },
+  "class_key": "label.action",
+  "coverage": {
+    "min_per_class": {
+      "ask_clarification": 1,
+      "calculate": 1,
+      "reject": 1
+    }
+  },
+  "dataset_id": "engmath-01-synthetic-seed3407",
+  "dedup": {
+    "near_threshold": 0.8
+  },
+  "excluded": {
+    "count": 0,
+    "reasons": {}
+  },
+  "group_note": "O gerador seed 3407 usa templates de superfície disjuntos entre train/val e test/stress, mas não grava id de grupo; unidade de split é o registro.",
+  "id_key": "id",
+  "license": {
+    "justification": "Dados sintéticos gerados por código do próprio repositório (engmath/generate.py); sem fonte externa nem dados pessoais.",
+    "status": "not_applicable_synthetic"
+  },
+  "provenance": {
+    "collection_date": "2026-12-05",
+    "command": "python -m engmath.generate --out data --seed 3407",
+    "kind": "synthetic",
+    "note": "Regenerado na base a34f827e; hashes iguais a docs/data_audit_local.json (auditoria anterior).",
+    "origin": "engmath/generate.py",
+    "origin_revision": "a34f827e",
+    "origin_verified": true,
+    "seed": 3407,
+    "transform_version": "none"
+  },
+  "revision": "v1",
+  "schema_version": "dataset_manifest/1",
+  "serialization": {
+    "bom": false,
+    "encoding": "utf-8",
+    "format": "jsonl",
+    "line_ending": "lf"
+  },
+  "split_unit": "record",
+  "splits": [
+    {
+      "bytes": 3462702,
+      "classes": {
+        "ask_clarification": 526,
+        "calculate": 3533,
+        "reject": 441
+      },
+      "line_ending": "lf",
+      "name": "train",
+      "path": "data/train.jsonl",
+      "records": 4500,
+      "role": "train",
+      "sha256": "920a8e36e7829c51cc0ad4eda88f5dc039485d4506932643cc3c1a1fcf45c23a"
+    },
+    {
+      "bytes": 387954,
+      "classes": {
+        "ask_clarification": 54,
+        "calculate": 409,
+        "reject": 37
+      },
+      "line_ending": "lf",
+      "name": "val",
+      "path": "data/val.jsonl",
+      "records": 500,
+      "role": "validation",
+      "sha256": "f8f38c614559330246173f372d42986bb0bb15ad77fdd6fafc6f9aa1c8ea0009"
+    },
+    {
+      "bytes": 970177,
+      "classes": {
+        "ask_clarification": 117,
+        "calculate": 951,
+        "reject": 132
+      },
+      "line_ending": "lf",
+      "name": "test",
+      "path": "data/test.jsonl",
+      "records": 1200,
+      "role": "test",
+      "sha256": "e66c8889d9244ebed8c4b6c5535262e5aa559d306ef649690bb145b9f40accf2"
+    },
+    {
+      "bytes": 249049,
+      "classes": {
+        "ask_clarification": 56,
+        "calculate": 220,
+        "reject": 24
+      },
+      "line_ending": "lf",
+      "name": "stress",
+      "path": "data/stress.jsonl",
+      "records": 300,
+      "role": "stress",
+      "sha256": "8c56f39862985ac9681c5ee1ab25c1ad42538c6d527758aea48b8a04f346630a"
+    }
+  ],
+  "text_key": "prompt"
+}

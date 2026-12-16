@@ -1,0 +1,103 @@
+{
+  "auditor": "engmath-data-audit/1",
+  "errors": [],
+  "leakage": {
+    "exact_id": 0,
+    "exact_text": 0,
+    "group": 0,
+    "near_duplicate_pairs": 0,
+    "normalized_text": 0
+  },
+  "limitations": [
+    "Aus\u00eancia de duplicata exata, ou de pares acima do limiar, n\u00e3o prova aus\u00eancia de quase-duplicatas; a busca \u00e9 probabil\u00edstica e depende do limiar.",
+    "Selagem do holdout \u00e9 por conven\u00e7\u00e3o (acesso via harness.data.access); n\u00e3o h\u00e1 controle de acesso do sistema de arquivos."
+  ],
+  "manifest": "dataset_manifest.json",
+  "near_duplicate_search": {
+    "complete": true,
+    "method": "minhash-lsh/word-3-shingle",
+    "pairs_verified": 22594,
+    "probabilistic": true,
+    "threshold": 0.8
+  },
+  "splits": {
+    "stress": {
+      "bytes": 249049,
+      "classes": {
+        "ask_clarification": 56,
+        "calculate": 220,
+        "reject": 24
+      },
+      "line_endings": {
+        "bom": false,
+        "cr": 0,
+        "crlf": 0,
+        "final_newline": true,
+        "kind": "lf",
+        "lf": 300
+      },
+      "records": 300,
+      "role": "stress",
+      "sha256": "8c56f39862985ac9681c5ee1ab25c1ad42538c6d527758aea48b8a04f346630a"
+    },
+    "test": {
+      "bytes": 970177,
+      "classes": {
+        "ask_clarification": 117,
+        "calculate": 951,
+        "reject": 132
+      },
+      "line_endings": {
+        "bom": false,
+        "cr": 0,
+        "crlf": 0,
+        "final_newline": true,
+        "kind": "lf",
+        "lf": 1200
+      },
+      "records": 1200,
+      "role": "test",
+      "sha256": "e66c8889d9244ebed8c4b6c5535262e5aa559d306ef649690bb145b9f40accf2"
+    },
+    "train": {
+      "bytes": 3462702,
+      "classes": {
+        "ask_clarification": 526,
+        "calculate": 3533,
+        "reject": 441
+      },
+      "line_endings": {
+        "bom": false,
+        "cr": 0,
+        "crlf": 0,
+        "final_newline": true,
+        "kind": "lf",
+        "lf": 4500
+      },
+      "records": 4500,
+      "role": "train",
+      "sha256": "920a8e36e7829c51cc0ad4eda88f5dc039485d4506932643cc3c1a1fcf45c23a"
+    },
+    "val": {
+      "bytes": 387954,
+      "classes": {
+        "ask_clarification": 54,
+        "calculate": 409,
+        "reject": 37
+      },
+      "line_endings": {
+        "bom": false,
+        "cr": 0,
+        "crlf": 0,
+        "final_newline": true,
+        "kind": "lf",
+        "lf": 500
+      },
+      "records": 500,
+      "role": "validation",
+      "sha256": "f8f38c614559330246173f372d42986bb0bb15ad77fdd6fafc6f9aa1c8ea0009"
+    }
+  },
+  "status": "OK",
+  "warnings": []
+}

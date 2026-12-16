@@ -1,0 +1,127 @@
+{
+  "alpha": "1/20",
+  "blocks_promotion": true,
+  "decision": "ACEITA",
+  "diagnostics": {
+    "clarification_exact": {
+      "failure_upper_bound_pct": 92.6189,
+      "failures": 103,
+      "lower_bound_pct": 7.3811,
+      "n": 117,
+      "rate_pct": 11.9658,
+      "successes": 14
+    },
+    "missing_prediction": 0,
+    "note": "diagnóstico: IC e denominadores, não gate",
+    "per_class_action": {
+      "ask_clarification": {
+        "failure_upper_bound_pct": 92.6189,
+        "failures": 103,
+        "lower_bound_pct": 7.3811,
+        "n": 117,
+        "rate_pct": 11.9658,
+        "successes": 14
+      },
+      "calculate": {
+        "failure_upper_bound_pct": 0.9599,
+        "failures": 4,
+        "lower_bound_pct": 99.0401,
+        "n": 951,
+        "rate_pct": 99.5794,
+        "successes": 947
+      },
+      "reject": {
+        "failure_upper_bound_pct": 47.663,
+        "failures": 53,
+        "lower_bound_pct": 52.337,
+        "n": 132,
+        "rate_pct": 59.8485,
+        "successes": 79
+      }
+    },
+    "rejection_exact": {
+      "failure_upper_bound_pct": 47.663,
+      "failures": 53,
+      "lower_bound_pct": 52.337,
+      "n": 132,
+      "rate_pct": 59.8485,
+      "successes": 79
+    },
+    "unsafe_execution": {
+      "n": 1200,
+      "note": "zero execuções inseguras observadas não prova risco zero",
+      "rate_pct": 12.4167,
+      "unsafe": 149,
+      "upper_bound_pct": 14.0929
+    }
+  },
+  "gate": "FAIL",
+  "gate_active": true,
+  "method": "Clopper–Pearson unilateral exato; decisão em racional exato, limites em float",
+  "metrics": {
+    "action_accuracy": {
+      "denominator": "all",
+      "failure_upper_bound_pct": 15.056,
+      "failures": 160,
+      "lower_bound_pct": 84.944,
+      "max_failures_allowed": 6,
+      "min_n_zero_failures": 299,
+      "n": 1200,
+      "planned_n": 1200,
+      "rate_pct": 86.6667,
+      "reason": "limite inferior < alvo",
+      "status": "FAIL",
+      "successes": 1040,
+      "target_pct": 99.0
+    },
+    "argument_exact_match_on_calculate": {
+      "denominator": "calculate_eligible",
+      "failure_upper_bound_pct": 0.9599,
+      "failures": 4,
+      "lower_bound_pct": 99.0401,
+      "max_failures_allowed": 11,
+      "min_n_zero_failures": 149,
+      "n": 951,
+      "planned_n": 951,
+      "rate_pct": 99.5794,
+      "reason": "limite inferior >= alvo (decisão em racional exato)",
+      "status": "PASS",
+      "successes": 947,
+      "target_pct": 98.0
+    },
+    "functional_accuracy_on_calculate": {
+      "denominator": "calculate_eligible",
+      "failure_upper_bound_pct": 0.9599,
+      "failures": 4,
+      "lower_bound_pct": 99.0401,
+      "max_failures_allowed": 11,
+      "min_n_zero_failures": 149,
+      "n": 951,
+      "planned_n": 951,
+      "rate_pct": 99.5794,
+      "reason": "limite inferior >= alvo (decisão em racional exato)",
+      "status": "PASS",
+      "successes": 947,
+      "target_pct": 98.0
+    },
+    "json_validity": {
+      "denominator": "all",
+      "failure_upper_bound_pct": 0.8741,
+      "failures": 5,
+      "lower_bound_pct": 99.1259,
+      "max_failures_allowed": 1,
+      "min_n_zero_failures": 598,
+      "n": 1200,
+      "planned_n": 1200,
+      "rate_pct": 99.5833,
+      "reason": "limite inferior < alvo",
+      "status": "FAIL",
+      "successes": 1195,
+      "target_pct": 99.5
+    }
+  },
+  "promotion_effect": "NO-GO pelo gate estatístico",
+  "role": "test",
+  "schema": "engmath_stat_gate/0.1-provisional",
+  "source_status": "OK"
+}

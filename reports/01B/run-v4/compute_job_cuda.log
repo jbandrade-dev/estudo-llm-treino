@@ -1,0 +1,15 @@
+{
+  "checkpoint_bytes": 209715200,
+  "checkpoints_kept": 2,
+  "device": "cuda",
+  "dtype": "fp16",
+  "estimated_vram_bytes": 12884901888,
+  "mode": "train",
+  "retries": 0,
+  "schema_version": "compute_job/1",
+  "seconds": 21600,
+  "steps": 600,
+  "tokens": 2457600,
+  "x-max-length": 1024,
+  "x-tokens-rule": "steps*4*max_length (teto, não medido)"
+}

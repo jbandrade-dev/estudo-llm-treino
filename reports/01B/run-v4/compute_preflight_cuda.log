@@ -1,0 +1,58 @@
+{
+  "blocked": [],
+  "budget": "ALLOW",
+  "device": "cuda",
+  "dry_run": true,
+  "errors": [],
+  "facts": {
+    "bf16_supported": true,
+    "cuda": "13.0",
+    "device": "cuda",
+    "device_count": 2,
+    "disk_free_bytes": 20930695168,
+    "gpu_index": 0,
+    "gpu_name": "Tesla T4",
+    "platform": "Linux-6.18.55+-x86_64-with-glibc2.39",
+    "python": "3.13.16",
+    "torch": "2.12.1+cu130",
+    "vram_free_bytes": 15414919168,
+    "vram_measured": true,
+    "vram_total_bytes": 15636037632
+  },
+  "refused": [],
+  "run_manifest_fragments": {
+    "authorization": {
+      "gpu_authorized": true,
+      "max_cost": 0,
+      "max_retries": 1,
+      "max_seconds": 21600,
+      "max_steps": 600,
+      "max_tokens": 2457600,
+      "source": "Jota (dono, jbandrade-dev) no projeto: 2026-12-05T14:12Z \"usa o quanto for preciso sem gastar a toa temos 30h semanais\"; 2026-12-16T06:39Z no thread \"Fazer merge do 48 e treinar a #10\": \"sim\" para o merge do #48 e o in\u00edcio da #10, com o m\u00e1ximo de autonomia"
+    },
+    "environment": {
+      "packages": {
+        "torch": "2.12.1+cu130"
+      },
+      "platform": "Linux-6.18.55+-x86_64-with-glibc2.39",
+      "python": "3.13.16"
+    },
+    "hardware": {
+      "description": "Tesla T4",
+      "device": "cuda"
+    }
+  },
+  "schema_version": "compute_preflight/1",
+  "status": "PASS",
+  "warnings": [
+    {
+      "code": "W_MULTI_GPU",
+      "message": "mais de uma GPU vis\u00edvel; s\u00f3 GPU0 \u00e9 medida e usada at\u00e9 benchmark"
+    },
+    {
+      "code": "W_NO_THROUGHPUT",
+      "field": "measured_tokens_per_second",
+      "message": "sem throughput medido; parada garantida s\u00f3 pelo limite de tempo"
+    }
+  ]
+}

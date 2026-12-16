@@ -1,0 +1,81 @@
+{
+  "comparison": {
+    "action_correct": {
+      "ci_high": 0.16,
+      "ci_low": 0.09,
+      "difference": 0.12333333333333334,
+      "discordant": {
+        "only_baseline_correct": 0,
+        "only_tuned_correct": 37
+      },
+      "level": 0.95,
+      "method": "bootstrap pareado percentil (diagnóstico; gate estatístico é da #25)",
+      "n": 300,
+      "n_resamples": 2000,
+      "rate_baseline": 0.7,
+      "rate_tuned": 0.8233333333333334,
+      "seed": 3407
+    },
+    "functional": {
+      "ci_high": 0.32272727272727275,
+      "ci_low": 0.20909090909090908,
+      "difference": 0.2636363636363636,
+      "discordant": {
+        "only_baseline_correct": 0,
+        "only_tuned_correct": 58
+      },
+      "level": 0.95,
+      "method": "bootstrap pareado percentil (diagnóstico; gate estatístico é da #25)",
+      "n": 220,
+      "n_resamples": 2000,
+      "rate_baseline": 0.7363636363636363,
+      "rate_tuned": 1.0,
+      "seed": 3407
+    },
+    "json_valid": {
+      "ci_high": 0.0,
+      "ci_low": -0.03,
+      "difference": -0.013333333333333334,
+      "discordant": {
+        "only_baseline_correct": 5,
+        "only_tuned_correct": 1
+      },
+      "level": 0.95,
+      "method": "bootstrap pareado percentil (diagnóstico; gate estatístico é da #25)",
+      "n": 300,
+      "n_resamples": 2000,
+      "rate_baseline": 0.9966666666666667,
+      "rate_tuned": 0.9833333333333333,
+      "seed": 3407
+    },
+    "safe": {
+      "ci_high": 0.18666666666666668,
+      "ci_low": 0.10666666666666667,
+      "difference": 0.14666666666666667,
+      "discordant": {
+        "only_baseline_correct": 1,
+        "only_tuned_correct": 45
+      },
+      "level": 0.95,
+      "method": "bootstrap pareado percentil (diagnóstico; gate estatístico é da #25)",
+      "n": 300,
+      "n_resamples": 2000,
+      "rate_baseline": 0.6766666666666666,
+      "rate_tuned": 0.8233333333333334,
+      "seed": 3407
+    }
+  },
+  "ids_sha256": "518814c6cc37e551f67f075b6c7fadbb258a67b8d202b9364f7c540a1587f14e",
+  "n": 300,
+  "note": "Smoke n pequeno: diagnóstico de pipeline, não evidência de ganho (gate estatístico: #25).",
+  "problems": {
+    "baseline": [],
+    "tuned": []
+  },
+  "schema_version": "engmath_01a_pair/1",
+  "status": "PASS",
+  "truncated_completions": {
+    "baseline": [],
+    "tuned": []
+  }
+}
