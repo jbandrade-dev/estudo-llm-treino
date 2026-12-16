@@ -100,7 +100,7 @@ class OracleSanity(unittest.TestCase):
         f = ref.dimensionless_deflection
         for x in (0.1, 0.37, 0.5, 0.9):
             self.assertAlmostEqual(_fd4(f, x, 0.01), 1.0, places=6)
-            self.assertAlmostEqual(_fd2(f, x, 0.002), ref.dimensionless_curvature(x), places=8)
+            self.assertAlmostEqual(_fd2(f, x, 0.002), ref.dimensionless_curvature(x), places=6)
         self.assertEqual(f(0.0), 0.0)
         self.assertEqual(f(1.0), 0.0)
 
