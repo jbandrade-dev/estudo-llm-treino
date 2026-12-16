@@ -88,7 +88,9 @@ Gate PASS não é GO: critérios originais do README, stress e E2E continuam. Re
 - Artefatos fora do Git (no download do dono, `kaggle_job/downloads/v4_20261216T172246Z`): `adapter.tar.gz` 44.190.115 bytes,
   sha256 5020a8e35e5691cb6f394be188b484936633a161c24d7cc6d63b71f0faa9a67d; `Qwen3.5-2B.Q4_K_M.gguf` 1.322.976.192 bytes, sha256
   7beddaf2190912756490b219aaa35d81ab35ea3a74b1da103821da4f81b41091 (export 224 s; llama.cpp pré-compilado do Unsloth
-  `b13171-mix-b01aa90`). Demais outputs (62 arquivos, sem pesos) em [`run-v4/`](run-v4/).
+  `b13171-mix-b01aa90`). Demais outputs (61 arquivos, sem pesos) em [`run-v4/`](run-v4/). O `dataset_manifest.json` preenchido do kernel fica de
+  fora: a auditoria de manifestos do CI reprova manifesto versionado com `data/*.jsonl` fora do Git (mesmo motivo da #9).
+  O sha256 dele está em `run-v4/evidence.json`, e `smoke_01a.py materialize` o reconstrói.
 
 ### Avaliador da #6, em %
 
