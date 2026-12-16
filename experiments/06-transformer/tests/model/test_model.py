@@ -337,6 +337,38 @@ class TestTorchModel(unittest.TestCase):
         self.assertEqual(out2.shape[1], 6)
         self.assertTrue(m.training)
 
+    def test_loss_dtype_follows_logits(self):
+        torch = self.torch
+        ids = torch.randint(3, TINY.vocab_size, (2, 9))
+        _, l64 = self.CausalLM(TINY).double()(ids[:, :-1], ids[:, 1:])
+        self.assertEqual(l64.dtype, torch.float64)
+        _, lbf = self.CausalLM(TINY).to(torch.bfloat16)(ids[:, :-1], ids[:, 1:])
+        self.assertEqual(lbf.dtype, torch.float32)  # half precision is upcast for the loss
+
+    def test_top_k_1_equals_greedy(self):
+        torch = self.torch
+        m = self.CausalLM(TINY).eval()
+        ctx = torch.tensor([[3, 4]])
+        g = torch.Generator().manual_seed(0)
+        greedy = m.generate(ctx, 6, temperature=0.0)
+        self.assertTrue(torch.equal(greedy, m.generate(ctx, 6, temperature=5.0, top_k=1, generator=g)))
+
+    def test_shift_targets_torch_tensor(self):
+        torch = self.torch
+        ids = torch.tensor([[5, 6, 7, 0]])
+        idx, tgt = shift_targets(ids, pad_id=0)
+        self.assertIsInstance(tgt, torch.Tensor)
+        self.assertEqual((idx.tolist(), tgt.tolist()), ([[5, 6, 7]], [[6, 7, IGNORE_INDEX]]))
+        self.assertEqual(ids.tolist(), [[5, 6, 7, 0]])
+
+    def test_bigram_depends_on_current_token(self):
+        torch = self.torch
+        bg = self.BigramLM(TINY.vocab_size)
+        a, _ = bg(torch.tensor([[5, 6, 7]]))
+        b, _ = bg(torch.tensor([[5, 9, 7]]))
+        self.assertFalse(torch.equal(a[:, 1], b[:, 1]))
+        torch.testing.assert_close(a[:, [0, 2]], b[:, [0, 2]])
+
     def test_dropout_only_in_training(self):
         torch = self.torch
         cfg = TINY.replace(dropout=0.2)
