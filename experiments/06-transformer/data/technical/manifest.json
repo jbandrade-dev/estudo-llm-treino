@@ -1,0 +1,103 @@
+{
+  "authorization": {
+    "contains_personal_data": false,
+    "source": "Escopo da issue #17 (CLAIM b335338d6396); corpus técnico sintético da trilha 06; test só com purpose=evaluate",
+    "training_on_holdout": false
+  },
+  "class_key": "family",
+  "dataset_id": "technical-synth-ptbr",
+  "dedup": {
+    "near_threshold": 0.8
+  },
+  "excluded": {
+    "count": 0,
+    "reasons": {}
+  },
+  "group_key": "family",
+  "group_note": "Grupo = família de modelo de texto; famílias inteiras por split (ordem por sha256(transform_version:família)), como os templates disjuntos do gerador seed 3407.",
+  "id_key": "id",
+  "license": {
+    "justification": "Texto gerado por build_technical.py deste repositório a partir de modelos escritos para a issue #17; nenhuma fonte externa nem dado de terceiros. Independente de engmath.generate.",
+    "status": "not_applicable_synthetic"
+  },
+  "provenance": {
+    "collection_date": "2026-12-16",
+    "command": "python experiments/06-transformer/data/build_technical.py",
+    "kind": "synthetic",
+    "note": "24 famílias × 60 registros; números calculados pelo gerador; seed 20261216.",
+    "origin": "experiments/06-transformer/data/build_technical.py",
+    "origin_revision": "issue/17 technical-synth/1",
+    "origin_verified": true,
+    "seed": 20261216,
+    "transform_version": "technical-synth/1"
+  },
+  "revision": "v1",
+  "schema_version": "dataset_manifest/1",
+  "serialization": {
+    "bom": false,
+    "encoding": "utf-8",
+    "format": "jsonl",
+    "line_ending": "lf"
+  },
+  "split_unit": "group",
+  "splits": [
+    {
+      "bytes": 634707,
+      "classes": {
+        "area_circulo": 60,
+        "codigo": 60,
+        "conversao": 60,
+        "densidade_lista": 60,
+        "desigualdade": 60,
+        "dilatacao": 60,
+        "energia": 60,
+        "kerf": 60,
+        "massa": 60,
+        "ohm": 60,
+        "pitagoras": 60,
+        "pressao": 60,
+        "regra3": 60,
+        "temperatura": 60,
+        "tensao": 60,
+        "tolerancia": 60,
+        "vazao": 60,
+        "viga": 60
+      },
+      "line_ending": "lf",
+      "name": "train",
+      "path": "experiments/06-transformer/data/technical/train.jsonl",
+      "records": 1080,
+      "role": "train",
+      "sha256": "148fe6be7560551699332996798171cb17b99b73ea188392f7cd1a2eb13aa1d4"
+    },
+    {
+      "bytes": 75919,
+      "classes": {
+        "porcentagem": 60,
+        "torque": 60,
+        "velocidade": 60
+      },
+      "line_ending": "lf",
+      "name": "val",
+      "path": "experiments/06-transformer/data/technical/val.jsonl",
+      "records": 180,
+      "role": "validation",
+      "sha256": "4d253796168e4df0898ae1d0a9f28b4b7ef2c888e7681b85f52fcfe40148c64d"
+    },
+    {
+      "bytes": 121737,
+      "classes": {
+        "capacitor": 60,
+        "escala": 60,
+        "json": 60
+      },
+      "line_ending": "lf",
+      "name": "test",
+      "path": "experiments/06-transformer/data/technical/test.jsonl",
+      "records": 180,
+      "role": "test",
+      "sha256": "a3c21e09b3fb7ce95a00ca706684e0abdec565feb09fec6b33c33b32ca8e4c15"
+    }
+  ],
+  "text_key": "text"
+}

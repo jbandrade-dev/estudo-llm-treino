@@ -1,0 +1,1346 @@
+{
+ "categories": [
+  "romance",
+  "contos"
+ ],
+ "chunk_chars": 2000,
+ "dedup": {
+  "min_normalized_chars": 80,
+  "paragraphs_removed": 17
+ },
+ "doc_table": [
+  {
+   "category": "contos",
+   "chars": 322478,
+   "doc": "contos/macn001",
+   "records": 172,
+   "source_sha256": "e862066d4019dcf63c20ada04b88149fe7b464a07c8d1198ffed08e63acd3fa1",
+   "split": "train",
+   "title": "Contos Fluminenses"
+  },
+  {
+   "category": "contos",
+   "chars": 239223,
+   "doc": "contos/macn002",
+   "records": 134,
+   "source_sha256": "15708824822904acc5a926d52a47ab673872d27bdda9769b6d5b4300385e2bde",
+   "split": "train",
+   "title": "Histórias da Meia-Noite"
+  },
+  {
+   "category": "contos",
+   "chars": 317954,
+   "doc": "contos/macn003",
+   "records": 193,
+   "source_sha256": "59a472130762735093e4dce1f919d66de1d35bbc5277725a10e6faf81b48c5b9",
+   "split": "test",
+   "title": "Papéis Avulsos"
+  },
+  {
+   "category": "contos",
+   "chars": 293303,
+   "doc": "contos/macn004",
+   "records": 177,
+   "source_sha256": "12f003e983b96737b44d56427fbb47bc6b2c2e109168359cbacea59325ef2975",
+   "split": "train",
+   "title": "Histórias Sem Data"
+  },
+  {
+   "category": "contos",
+   "chars": 252264,
+   "doc": "contos/macn005",
+   "records": 148,
+   "source_sha256": "0970b95f25ad3f34af4a2fa9bcf053fffd2db93be921f99eeb5c72ac45942a7f",
+   "split": "train",
+   "title": "Várias Histórias"
+  },
+  {
+   "category": "contos",
+   "chars": 129838,
+   "doc": "contos/macn006",
+   "records": 76,
+   "source_sha256": "cbec0e52ebcb9fd4827cdf5a42169eaf819a26bb3e77efdf4e96fc4bef4e99b5",
+   "split": "test",
+   "title": "Páginas Recolhidas"
+  },
+  {
+   "category": "contos",
+   "chars": 168923,
+   "doc": "contos/macn007",
+   "records": 100,
+   "source_sha256": "4e4ec80eaf240c581c51316a7826ded7365bf8074c908f9b204b9d4006eb7c15",
+   "split": "train",
+   "title": "Relíquias de Casa Velha"
+  },
+  {
+   "category": "contos",
+   "chars": 3686,
+   "doc": "contos/macn008",
+   "records": 2,
+   "source_sha256": "c19efbcb8d6714eb6ab20dcfd421b5ce7f526184be1139652107c4bb08328e65",
+   "split": "train",
+   "title": "Três tesouros perdidos"
+  },
+  {
+   "category": "contos",
+   "chars": 29724,
+   "doc": "contos/macn009",
+   "records": 18,
+   "source_sha256": "e3067a967bc3d90e05d2602906089964b0d8815d90628761d672c65c6464216a",
+   "split": "train",
+   "title": "O País das quimeras"
+  },
+  {
+   "category": "contos",
+   "chars": 28496,
+   "doc": "contos/macn010",
+   "records": 16,
+   "source_sha256": "0e8aa4f93f1521b076c8c2ab66c51acf13380de68b5cf01f5d51f9ee0ef994b2",
+   "split": "train",
+   "title": "Virginius"
+  },
+  {
+   "category": "contos",
+   "chars": 28210,
+   "doc": "contos/macn011",
+   "records": 16,
+   "source_sha256": "a80dba187288fbb427e89da2992778b2f039d918b375d26492b06158ae858af1",
+   "split": "val",
+   "title": "Casada e viúva"
+  },
+  {
+   "category": "contos",
+   "chars": 34939,
+   "doc": "contos/macn012",
+   "records": 19,
+   "source_sha256": "1231abc0f276ed680a1d9ef3d556ef2bebb9b9bd50b20dd919789fdd516fdca7",
+   "split": "train",
+   "title": "O anjo das donzelas"
+  },
+  {
+   "category": "contos",
+   "chars": 86889,
+   "doc": "contos/macn013",
+   "records": 47,
+   "source_sha256": "3c27fa9f719a3510d55b53db147c6bba020e243a6f31732977faebb06efbe19e",
+   "split": "train",
+   "title": "Questão de vaidade"
+  },
+  {
+   "category": "contos",
+   "chars": 32095,
+   "doc": "contos/macn014",
+   "records": 17,
+   "source_sha256": "a1c6602c4d0cec501888e3897ff8401e3b3c7cc229a01a00dbd9ddf52f2ec350",
+   "split": "train",
+   "title": "Cinco mulheres"
+  },
+  {
+   "category": "contos",
+   "chars": 32654,
+   "doc": "contos/macn015",
+   "records": 19,
+   "source_sha256": "450455fa0ebd336f7c1d089c6907a3c0cd5fef1e64847626bfabb16d3636b729",
+   "split": "train",
+   "title": "Uma excursão milagrosa"
+  },
+  {
+   "category": "contos",
+   "chars": 21296,
+   "doc": "contos/macn016",
+   "records": 11,
+   "source_sha256": "a5b008da1d15373a0b8231337daa155a89f535cffb4ce7e6e22ff11c1284bcbc",
+   "split": "train",
+   "title": "Diana"
+  },
+  {
+   "category": "contos",
+   "chars": 45757,
+   "doc": "contos/macn017",
+   "records": 25,
+   "source_sha256": "897d3a956a466cf7adbf629cab4a218169c72513ebfc87dce61c1473a43aebd2",
+   "split": "train",
+   "title": "Felicidade pelo casamento"
+  },
+  {
+   "category": "contos",
+   "chars": 33793,
+   "doc": "contos/macn018",
+   "records": 18,
+   "source_sha256": "9a39cbc04ca062395b021a46ced4a0ea2ea6496802a171ed6241975244c496d4",
+   "split": "train",
+   "title": "Fernando e Fernanda"
+  },
+  {
+   "category": "contos",
+   "chars": 11938,
+   "doc": "contos/macn019",
+   "records": 7,
+   "source_sha256": "86cff9c44a7e1916e04c04983fe871fa45ddfcb8301fca013d5856cad4769d1d",
+   "split": "train",
+   "title": "O oráculo"
+  },
+  {
+   "category": "contos",
+   "chars": 55334,
+   "doc": "contos/macn020",
+   "records": 29,
+   "source_sha256": "bc75da415e76f890b8ed5a3598cc3f67479fea709a5c0d0b9234d76989c34277",
+   "split": "train",
+   "title": "O pai"
+  },
+  {
+   "category": "contos",
+   "chars": 49862,
+   "doc": "contos/macn021",
+   "records": 28,
+   "source_sha256": "a75cf0657d33f0c7004cb149e2dcae74af30d51b165529af36600de5eedf6c6c",
+   "split": "train",
+   "title": "A pianista"
+  },
+  {
+   "category": "contos",
+   "chars": 32040,
+   "doc": "contos/macn022",
+   "records": 17,
+   "source_sha256": "f3219e4f1fb2ceae72f7db8f334776e3da57b0e3f95d791fc6cfa6110353edb7",
+   "split": "train",
+   "title": "O que são as moças"
+  },
+  {
+   "category": "contos",
+   "chars": 28716,
+   "doc": "contos/macn023",
+   "records": 16,
+   "source_sha256": "0dcffaf9553b2626b233f028fe28c791c1fa98916a4105c91b7faa479c7371ee",
+   "split": "train",
+   "title": "Francisca"
+  },
+  {
+   "category": "contos",
+   "chars": 23695,
+   "doc": "contos/macn024",
+   "records": 13,
+   "source_sha256": "1379eafa2efbe73cbafd28f7102ae202bd160e6c012a0b4d7bbb4a9e6c84ff19",
+   "split": "train",
+   "title": "História de uma lágrima"
+  },
+  {
+   "category": "contos",
+   "chars": 32402,
+   "doc": "contos/macn025",
+   "records": 18,
+   "source_sha256": "4563fef9f085bf494e7f875a5b7e76bf00209e856cad10a85ee481bda42d1a49",
+   "split": "test",
+   "title": "Onda"
+  },
+  {
+   "category": "contos",
+   "chars": 38625,
+   "doc": "contos/macn026",
+   "records": 21,
+   "source_sha256": "6d40067639c18a6080d3230657f2c6aec4ec606cc6169a680535e1e911e3b040",
+   "split": "train",
+   "title": "Possível e impossível"
+  },
+  {
+   "category": "contos",
+   "chars": 47753,
+   "doc": "contos/macn027",
+   "records": 26,
+   "source_sha256": "6da13ba73f7fd47de4a5c845263d8cc244e2493cdae0224f55bdc76e7d4dab6d",
+   "split": "test",
+   "title": "O último dia de um poeta"
+  },
+  {
+   "category": "contos",
+   "chars": 26704,
+   "doc": "contos/macn028",
+   "records": 15,
+   "source_sha256": "c736c69253f8dd8d7d3b8fd21e91471fe94ccf7bd5f51e2e89adc5c72a14bf2d",
+   "split": "train",
+   "title": "O carro nº 13"
+  },
+  {
+   "category": "contos",
+   "chars": 34736,
+   "doc": "contos/macn029",
+   "records": 19,
+   "source_sha256": "97200ba9add003de2df189e0d6279df1f781d2e971779071f3cbef7f9513a3e5",
+   "split": "test",
+   "title": "Não é mel para boca de asno"
+  },
+  {
+   "category": "contos",
+   "chars": 71663,
+   "doc": "contos/macn030",
+   "records": 38,
+   "source_sha256": "dec22145362fe95b507f8f9b7935ad7a28fb63bb5389dbbbda104daf4c0d0178",
+   "split": "train",
+   "title": "O anjo Rafael"
+  },
+  {
+   "category": "contos",
+   "chars": 44960,
+   "doc": "contos/macn031",
+   "records": 25,
+   "source_sha256": "72f2cd7c3a249892d19858d30b81292ce38fefae0d4d7392e197940a7f9bce60",
+   "split": "train",
+   "title": "O capitão Mendonça"
+  },
+  {
+   "category": "contos",
+   "chars": 28399,
+   "doc": "contos/macn032",
+   "records": 16,
+   "source_sha256": "cddb9c1738f138c97c8b8ab095a0ecb7d82027ed15a555bfde3792bd91c1ddd2",
+   "split": "train",
+   "title": "O rei dos caiporas"
+  },
+  {
+   "category": "contos",
+   "chars": 27820,
+   "doc": "contos/macn033",
+   "records": 15,
+   "source_sha256": "4076915569faf520aa490232031db1716ec82bf61545919d467bbf2de090636d",
+   "split": "train",
+   "title": "A vida eterna"
+  },
+  {
+   "category": "contos",
+   "chars": 39261,
+   "doc": "contos/macn034",
+   "records": 22,
+   "source_sha256": "27e7f86360dbc374d86e7c67780698cb16dfa70438f0c87670cac166cf73b07e",
+   "split": "val",
+   "title": "Almas agradecidas"
+  },
+  {
+   "category": "contos",
+   "chars": 19030,
+   "doc": "contos/macn035",
+   "records": 11,
+   "source_sha256": "dedac0a70085c782bccf2d32969a804d31732c913875095fcbe8924466d0ff78",
+   "split": "train",
+   "title": "Ayres e Vergueiro"
+  },
+  {
+   "category": "contos",
+   "chars": 65599,
+   "doc": "contos/macn036",
+   "records": 36,
+   "source_sha256": "a5934b5b4ec30f29d5833e5106ae1e26b22bb4bf14dcc4075b4f0994985d1d1c",
+   "split": "train",
+   "title": "O caminho de Damasco"
+  },
+  {
+   "category": "contos",
+   "chars": 33204,
+   "doc": "contos/macn037",
+   "records": 19,
+   "source_sha256": "80dccec3736eeaead44fc249d2db741e24e1f65cb787a0d0efd5bf40dfe16eb6",
+   "split": "train",
+   "title": "Mariana"
+  },
+  {
+   "category": "contos",
+   "chars": 25536,
+   "doc": "contos/macn038",
+   "records": 14,
+   "source_sha256": "d85487822c3390706acea10ed2be213f75f6ecc2899b7687e51c5ac274ecc2bf",
+   "split": "train",
+   "title": "Uma águia sem asas"
+  },
+  {
+   "category": "contos",
+   "chars": 37117,
+   "doc": "contos/macn039",
+   "records": 20,
+   "source_sha256": "6d0ab644a1fbea8f2264e4e51390c7e9eac7dc90206c3155908ebda8e2c74be3",
+   "split": "train",
+   "title": "Uma loureira"
+  },
+  {
+   "category": "contos",
+   "chars": 92167,
+   "doc": "contos/macn040",
+   "records": 50,
+   "source_sha256": "e3b1575bd9b8877fee1facc7dd12b2ac087d5da2b11cb61753e606ec629f62f1",
+   "split": "train",
+   "title": "Qual dos dois"
+  },
+  {
+   "category": "contos",
+   "chars": 43020,
+   "doc": "contos/macn041",
+   "records": 23,
+   "source_sha256": "a9ecf6616c485ae1cd048971253ed621e2fdf13e2eac1ef7adcdb0cda704c223",
+   "split": "train",
+   "title": "Quem não quer ser lobo..."
+  },
+  {
+   "category": "contos",
+   "chars": 50959,
+   "doc": "contos/macn042",
+   "records": 28,
+   "source_sha256": "1403282196465b250ac411cadcc4eb72d7e92d2e1c58b01874ae98972af53bca",
+   "split": "train",
+   "title": "Rui de Leão"
+  },
+  {
+   "category": "contos",
+   "chars": 25723,
+   "doc": "contos/macn043",
+   "records": 15,
+   "source_sha256": "9f57417b8f2e00875c74b865e958d21b9a1d8f460a5df1251158a107694474f3",
+   "split": "train",
+   "title": "Decadência de dois grandes homens"
+  },
+  {
+   "category": "contos",
+   "chars": 27039,
+   "doc": "contos/macn044",
+   "records": 14,
+   "source_sha256": "c9e170a94f0d527912afaed77587e591b158812435a665eed2fa38e0d7420324",
+   "split": "train",
+   "title": "Um Homem superior"
+  },
+  {
+   "category": "contos",
+   "chars": 75298,
+   "doc": "contos/macn045",
+   "records": 39,
+   "source_sha256": "d33841babb10c7c6b1cc273ed53528b08ba812067aa916841130abdb0d967d1f",
+   "split": "train",
+   "title": "Nem uma nem outra"
+  },
+  {
+   "category": "contos",
+   "chars": 25518,
+   "doc": "contos/macn046",
+   "records": 14,
+   "source_sha256": "9f96300071ccaf9fddf13097d01c06134867d03cfa942dc21e021b745bbbcdd5",
+   "split": "train",
+   "title": "Quem conta um conto..."
+  },
+  {
+   "category": "contos",
+   "chars": 21120,
+   "doc": "contos/macn047",
+   "records": 12,
+   "source_sha256": "54727c4617b745ae6beec217cb1a3d628090928d4c7f2ec52fdd78e88c35f826",
+   "split": "test",
+   "title": "Tempo de crise"
+  },
+  {
+   "category": "contos",
+   "chars": 42749,
+   "doc": "contos/macn048",
+   "records": 24,
+   "source_sha256": "9798976facd91716dcfa4d3baeedfa4eea140f2e8bdb766315d1ebe01ca910cb",
+   "split": "val",
+   "title": "Miloca"
+  },
+  {
+   "category": "contos",
+   "chars": 34383,
+   "doc": "contos/macn049",
+   "records": 19,
+   "source_sha256": "bc8ea912a2d12a19d45216f4917d8dfca900756974cc66f9c1d69b95f786206f",
+   "split": "train",
+   "title": "Um dia de entrudo"
+  },
+  {
+   "category": "contos",
+   "chars": 37589,
+   "doc": "contos/macn050",
+   "records": 21,
+   "source_sha256": "366b73b89ac46accbfb812cd43d05faa22142cbe36a920c83ebf676ef3ad76e2",
+   "split": "train",
+   "title": "Muitos Anos Depois"
+  },
+  {
+   "category": "contos",
+   "chars": 34054,
+   "doc": "contos/macn051",
+   "records": 20,
+   "source_sha256": "f59dc4bbdf2040e207a092a1389f16d789dce1d602c1eab40374f6d77657f8b9",
+   "split": "test",
+   "title": "Os óculos de Pedro Antão"
+  },
+  {
+   "category": "contos",
+   "chars": 48524,
+   "doc": "contos/macn052",
+   "records": 27,
+   "source_sha256": "5ef52dbefde16bcfd8ed0327c687806404679758e879b4158bcf362e50f57b5b",
+   "split": "train",
+   "title": "Valério"
+  },
+  {
+   "category": "contos",
+   "chars": 44575,
+   "doc": "contos/macn053",
+   "records": 24,
+   "source_sha256": "5bb977602b0426b8c9347e3ac840af405df2b46c8617bb0bb8dd2282c65349a3",
+   "split": "train",
+   "title": "Antes que cases..."
+  },
+  {
+   "category": "contos",
+   "chars": 17082,
+   "doc": "contos/macn054",
+   "records": 9,
+   "source_sha256": "531cad34d90c4fff81967ad3e4115c5f2dfc05dfe497b7ef315aaf0cf6b36ede",
+   "split": "train",
+   "title": "Brincar com fogo"
+  },
+  {
+   "category": "contos",
+   "chars": 22316,
+   "doc": "contos/macn055",
+   "records": 13,
+   "source_sha256": "1086df75c8b49a991feb1d00e05579fbbec4054b2053342fb4bd001149c6d078",
+   "split": "train",
+   "title": "A Mágoa do infeliz Cosme"
+  },
+  {
+   "category": "contos",
+   "chars": 30768,
+   "doc": "contos/macn056",
+   "records": 17,
+   "source_sha256": "41d858a1eed2dcbdd69df268fae827946c4e91bdcb0317abb9c356e6f9292872",
+   "split": "train",
+   "title": "Onze anos depois"
+  },
+  {
+   "category": "contos",
+   "chars": 11199,
+   "doc": "contos/macn057",
+   "records": 6,
+   "source_sha256": "cfa18c42169d201db8aca1706c807311316ab335d12f6bb0b62947f1296cf80a",
+   "split": "train",
+   "title": "A última receita"
+  },
+  {
+   "category": "contos",
+   "chars": 29991,
+   "doc": "contos/macn058",
+   "records": 16,
+   "source_sha256": "fd04af961b29afd083e5e412de8f09f6b69190584979e04b7afc0f43292dd35a",
+   "split": "val",
+   "title": "Um esqueleto"
+  },
+  {
+   "category": "contos",
+   "chars": 16513,
+   "doc": "contos/macn059",
+   "records": 10,
+   "source_sha256": "647c804f3b66f822721639e5bd6cfd3992f19c8c19324958b4aa2a5068ae42a8",
+   "split": "train",
+   "title": "O sainete"
+  },
+  {
+   "category": "contos",
+   "chars": 25253,
+   "doc": "contos/macn060",
+   "records": 14,
+   "source_sha256": "100335953cbae0353093695b3bce8d06f48ca5bb95d73ed82ce0ce6bfbf268a6",
+   "split": "train",
+   "title": "Casa, não casa"
+  },
+  {
+   "category": "contos",
+   "chars": 28292,
+   "doc": "contos/macn061",
+   "records": 15,
+   "source_sha256": "a00325cd424ee3c8fab3ac3e83ae45712239b32ea7ccd42fa016b4c50855496c",
+   "split": "train",
+   "title": "Longe dos Olhos"
+  },
+  {
+   "category": "contos",
+   "chars": 18841,
+   "doc": "contos/macn062",
+   "records": 11,
+   "source_sha256": "6340a859c131f026a0f32ae818c3f42ca6400f2db1cef4166f1ff6821b3b57d5",
+   "split": "train",
+   "title": "O Astrólogo"
+  },
+  {
+   "category": "contos",
+   "chars": 45093,
+   "doc": "contos/macn063",
+   "records": 24,
+   "source_sha256": "c5256be4968f4ea743e2a421d48ae7e3f2dab6b2042045d1368ff6f83127199b",
+   "split": "test",
+   "title": "D. Mônica"
+  },
+  {
+   "category": "contos",
+   "chars": 63499,
+   "doc": "contos/macn064",
+   "records": 35,
+   "source_sha256": "03f8bce19df5bfe62978dc7ba4af400615c7bc93c4919454f58c6ba196dc0a3c",
+   "split": "train",
+   "title": "Encher tempo"
+  },
+  {
+   "category": "contos",
+   "chars": 19595,
+   "doc": "contos/macn065",
+   "records": 11,
+   "source_sha256": "e2c5c531153127da4bac78348f8681acfe516252c63d7bb7d10db2ad501c7e4a",
+   "split": "train",
+   "title": "O Passado, o passado"
+  },
+  {
+   "category": "contos",
+   "chars": 36011,
+   "doc": "contos/macn066",
+   "records": 22,
+   "source_sha256": "b9e52424160021d01a35ad99fdcab958a33979168fcdf68094fc93908582774c",
+   "split": "test",
+   "title": "Sem olhos"
+  },
+  {
+   "category": "contos",
+   "chars": 29165,
+   "doc": "contos/macn067",
+   "records": 16,
+   "source_sha256": "997ba415b37022f48b1301d5083383b65c6335d043b88b5c0db8d84debca5ede",
+   "split": "train",
+   "title": "To be or not to be"
+  },
+  {
+   "category": "contos",
+   "chars": 29636,
+   "doc": "contos/macn068",
+   "records": 16,
+   "source_sha256": "9fee3cb09ee84b8010768e243973677b83f43de44d273b32f8b734a5aa759755",
+   "split": "train",
+   "title": "História de uma fita azul"
+  },
+  {
+   "category": "contos",
+   "chars": 30752,
+   "doc": "contos/macn069",
+   "records": 17,
+   "source_sha256": "670b8385b2df35c1272d9714daf6f63c83b9d3c967009ceb0994467275d046bb",
+   "split": "train",
+   "title": "Um almoço"
+  },
+  {
+   "category": "contos",
+   "chars": 37936,
+   "doc": "contos/macn070",
+   "records": 21,
+   "source_sha256": "ce61f4b4c907edd5004f2473f11fae2cd239401e21e936ab2f82d5c00cefd800",
+   "split": "test",
+   "title": "Um ambicioso"
+  },
+  {
+   "category": "contos",
+   "chars": 33503,
+   "doc": "contos/macn071",
+   "records": 19,
+   "source_sha256": "881a371b59860a2915b2ac1440aa9bc21f338c9344d8687a5fa8ca81166c7834",
+   "split": "val",
+   "title": "A melhor das noivas"
+  },
+  {
+   "category": "contos",
+   "chars": 44148,
+   "doc": "contos/macn072",
+   "records": 26,
+   "source_sha256": "9b5b7ac22299cae55c2c2dd655330c49ad3c90040e8c597e2efa2279ed5d2835",
+   "split": "train",
+   "title": "Silvestre"
+  },
+  {
+   "category": "contos",
+   "chars": 8128,
+   "doc": "contos/macn073",
+   "records": 5,
+   "source_sha256": "71198ce7536b054b6834e5e509af959a96dcf597ed356b3276f585e7ed84b534",
+   "split": "train",
+   "title": "Antes da missa"
+  },
+  {
+   "category": "contos",
+   "chars": 12412,
+   "doc": "contos/macn074",
+   "records": 7,
+   "source_sha256": "2c9a76106d98c7c00ca2175277b3a828b36e164a2a35b6d17567c3a47f11378b",
+   "split": "train",
+   "title": "O califa de platina"
+  },
+  {
+   "category": "contos",
+   "chars": 12859,
+   "doc": "contos/macn075",
+   "records": 8,
+   "source_sha256": "31049eeaa1641dc5ea18e696a7f8842b22a1dbf338e01c1e6bb00bf16c360e43",
+   "split": "train",
+   "title": "Um cão de lata ao rabo"
+  },
+  {
+   "category": "contos",
+   "chars": 32994,
+   "doc": "contos/macn076",
+   "records": 19,
+   "source_sha256": "fd129b4d22061b9c01b1ff809d3e9a5ac4728c316951d34b30d9f8d2644ddf72",
+   "split": "train",
+   "title": "Conversão de um avaro"
+  },
+  {
+   "category": "contos",
+   "chars": 43898,
+   "doc": "contos/macn077",
+   "records": 24,
+   "source_sha256": "ebb16089b4ca123b471f46b80cf4d091bb8d74bd1d791066b8ebb484b2186612",
+   "split": "train",
+   "title": "Dívida extinta"
+  },
+  {
+   "category": "contos",
+   "chars": 12047,
+   "doc": "contos/macn078",
+   "records": 8,
+   "source_sha256": "add66e49b0bd37bd63362f761a5d1566ebd6af482042e283653b1b6ba0083c40",
+   "split": "test",
+   "title": "Elogio da vaidade"
+  },
+  {
+   "category": "contos",
+   "chars": 11673,
+   "doc": "contos/macn079",
+   "records": 7,
+   "source_sha256": "becff0837873fe413015615f36f60eb52e5d14f92bed96649d88a6be46b68ceb",
+   "split": "train",
+   "title": "Filosofia de um par de botas"
+  },
+  {
+   "category": "contos",
+   "chars": 16018,
+   "doc": "contos/macn080",
+   "records": 10,
+   "source_sha256": "0dc31b588d96f15dc8c520f61180d4b81673f681a76715260b2b09ed33f0529c",
+   "split": "val",
+   "title": "A Herança"
+  },
+  {
+   "category": "contos",
+   "chars": 22145,
+   "doc": "contos/macn081",
+   "records": 13,
+   "source_sha256": "b5aeb2eb62d9da770fd0dc935611f8509d536a57ec111aeef29eba9a1e7239b9",
+   "split": "train",
+   "title": "O machete"
+  },
+  {
+   "category": "contos",
+   "chars": 14778,
+   "doc": "contos/macn082",
+   "records": 9,
+   "source_sha256": "bad1a0f9c90b152559f3942287b922cb01a567e31575040f589eea11c3f6f8ae",
+   "split": "train",
+   "title": "Folha rota"
+  },
+  {
+   "category": "contos",
+   "chars": 37205,
+   "doc": "contos/macn083",
+   "records": 21,
+   "source_sha256": "5f46fbadb4d38c1bd8fcc874732387b6bc381f5045406b9b15ec7a62943a7d17",
+   "split": "train",
+   "title": "A chave"
+  },
+  {
+   "category": "contos",
+   "chars": 36377,
+   "doc": "contos/macn084",
+   "records": 21,
+   "source_sha256": "76d74148b40cccffc9a7b52090061ad3bc819a58baf40370eebb9ed2acd79495",
+   "split": "test",
+   "title": "O Caso da Viúva"
+  },
+  {
+   "category": "contos",
+   "chars": 26507,
+   "doc": "contos/macn085",
+   "records": 16,
+   "source_sha256": "696c762ce72fc2963281f9f94f21418ae33e24cc43e90acf024771ea78b013a7",
+   "split": "train",
+   "title": "A mulher pálida"
+  },
+  {
+   "category": "contos",
+   "chars": 43057,
+   "doc": "contos/macn086",
+   "records": 26,
+   "source_sha256": "23d3695b0001de7bfbe882e6ccac9903d2d968ddc9c6562805610c055ae91d1c",
+   "split": "train",
+   "title": "O imortal"
+  },
+  {
+   "category": "contos",
+   "chars": 21336,
+   "doc": "contos/macn087",
+   "records": 13,
+   "source_sha256": "59dbe53a2feb0c296fec4ee0aa10cc829385fd74a9e7a099b45c6388563f6a7e",
+   "split": "train",
+   "title": "Letra vencida"
+  },
+  {
+   "category": "contos",
+   "chars": 42815,
+   "doc": "contos/macn088",
+   "records": 28,
+   "source_sha256": "d8207bba5ee83d67bb8a190d86a1cb69617e9047983357642bd7e6545eb9b3c6",
+   "split": "train",
+   "title": "O programa"
+  },
+  {
+   "category": "contos",
+   "chars": 16100,
+   "doc": "contos/macn089",
+   "records": 11,
+   "source_sha256": "c9c04ff0cf00af4e1fb47a545d2972a99a56a9ff811f0692ccf39244e75f4be7",
+   "split": "train",
+   "title": "A idéia do Ezequiel Maia"
+  },
+  {
+   "category": "contos",
+   "chars": 11548,
+   "doc": "contos/macn090",
+   "records": 7,
+   "source_sha256": "1915c7ed481cab1ea19d4a22be8ce01c4956d42090e4768c2f7238bd95b9b44a",
+   "split": "val",
+   "title": "Médico é remédio"
+  },
+  {
+   "category": "contos",
+   "chars": 5817,
+   "doc": "contos/macn091",
+   "records": 4,
+   "source_sha256": "4af4d4b6e977e8c457eed7d6b8c7ffa12cf8e7dfad2e3c5d99361c44face39a4",
+   "split": "train",
+   "title": "História comum"
+  },
+  {
+   "category": "contos",
+   "chars": 7436,
+   "doc": "contos/macn092",
+   "records": 5,
+   "source_sha256": "2cb30242c23d7d3a6c7f7ee337c4fa6253a1066017a50a77c51b65588f1c3281",
+   "split": "train",
+   "title": "O destinado"
+  },
+  {
+   "category": "contos",
+   "chars": 22802,
+   "doc": "contos/macn093",
+   "records": 14,
+   "source_sha256": "fb065f32c4c60ab464180ac7366a3a504fe3b664ac994aabe5943dd1f8e53671",
+   "split": "val",
+   "title": "Troca de datas"
+  },
+  {
+   "category": "contos",
+   "chars": 8968,
+   "doc": "contos/macn094",
+   "records": 5,
+   "source_sha256": "cfec66acf1dfe23a018b1a32a07f6d95d7742a5294e5e1fd73a2908a8d05cf2d",
+   "split": "train",
+   "title": "Questões de maridos"
+  },
+  {
+   "category": "contos",
+   "chars": 7717,
+   "doc": "contos/macn095",
+   "records": 5,
+   "source_sha256": "009d86e850890844327ffefe824b524f21e2aa24b1fcdf5e1b6a651e6a15617f",
+   "split": "train",
+   "title": "Três conseqüências"
+  },
+  {
+   "category": "contos",
+   "chars": 9221,
+   "doc": "contos/macn096",
+   "records": 6,
+   "source_sha256": "579d4cef2d742a7e86573dda84b7cc9ca7266eee62c18279f2de3fe1b7730f7b",
+   "split": "train",
+   "title": "Vidros quebrados"
+  },
+  {
+   "category": "contos",
+   "chars": 18043,
+   "doc": "contos/macn097",
+   "records": 10,
+   "source_sha256": "fb666ebce3b49952f5859c825bdcab94772c02896ca531664e9167be02a65dbf",
+   "split": "train",
+   "title": "Cantiga velha"
+  },
+  {
+   "category": "contos",
+   "chars": 5792,
+   "doc": "contos/macn098",
+   "records": 4,
+   "source_sha256": "4cc1ac97d24473c4f63405c52dc6f84fb780c338978e25367234d1fb8f0fbe86",
+   "split": "train",
+   "title": "Metafísica das rosas"
+  },
+  {
+   "category": "contos",
+   "chars": 20407,
+   "doc": "contos/macn099",
+   "records": 12,
+   "source_sha256": "d501ea8666375a30a69e10ba4c876ede21aa69004a4f75dcf46db33347c6003e",
+   "split": "train",
+   "title": "Trina e una"
+  },
+  {
+   "category": "contos",
+   "chars": 6990,
+   "doc": "contos/macn100",
+   "records": 4,
+   "source_sha256": "6ea89db080785152a2427e8cfcbd925ca088325384315b406412b997ccea1691",
+   "split": "train",
+   "title": "O contrato"
+  },
+  {
+   "category": "contos",
+   "chars": 7308,
+   "doc": "contos/macn101",
+   "records": 5,
+   "source_sha256": "71eca9c72bfd082d492a8a70e8872ad7c1c22932356a6002716ba4cfb79c001e",
+   "split": "train",
+   "title": "A Carteira"
+  },
+  {
+   "category": "contos",
+   "chars": 5812,
+   "doc": "contos/macn102",
+   "records": 4,
+   "source_sha256": "c65be88cd7c89bef251d260873a84e3e3eca645d3a2e8fca5a4f382061738cb5",
+   "split": "train",
+   "title": "O Melhor Remédio"
+  },
+  {
+   "category": "contos",
+   "chars": 15984,
+   "doc": "contos/macn103",
+   "records": 9,
+   "source_sha256": "bea9ac3d835bfaa7212400bab3b1670d6a5c495e5fec2f22d74c0d257c7679f3",
+   "split": "val",
+   "title": "A Viúva Sobral"
+  },
+  {
+   "category": "contos",
+   "chars": 18515,
+   "doc": "contos/macn104",
+   "records": 11,
+   "source_sha256": "9ed5b58913428ef0c3669c47aab3b9cf6d5333d9252d86f2f924c24ebf4a97dc",
+   "split": "train",
+   "title": "Entre duas datas"
+  },
+  {
+   "category": "contos",
+   "chars": 8582,
+   "doc": "contos/macn105",
+   "records": 5,
+   "source_sha256": "cb6dcbb8b9a3c37ea00f6a4a1ff3a1d061959347ddabbdff3fc5eac7d785bdda",
+   "split": "train",
+   "title": "Vinte Anos! Vinte Anos!"
+  },
+  {
+   "category": "contos",
+   "chars": 34122,
+   "doc": "contos/macn106",
+   "records": 20,
+   "source_sha256": "f8de57fb9584b28e3687c2e94b205b4a9b1b5b7d986ffeb6cd867a835c536834",
+   "split": "train",
+   "title": "O Caso do Romualdo"
+  },
+  {
+   "category": "contos",
+   "chars": 9823,
+   "doc": "contos/macn107",
+   "records": 6,
+   "source_sha256": "263c98faba029e31f92b6647a405207fcfc914caba276d7a1b91af8eccf86a0a",
+   "split": "train",
+   "title": "Uma Carta"
+  },
+  {
+   "category": "contos",
+   "chars": 16448,
+   "doc": "contos/macn108",
+   "records": 10,
+   "source_sha256": "3d28c5ff129310d753bee6e2681adf4ea105b660934787db2e9cdf4228f17bb2",
+   "split": "train",
+   "title": "Só"
+  },
+  {
+   "category": "contos",
+   "chars": 12223,
+   "doc": "contos/macn109",
+   "records": 8,
+   "source_sha256": "8233269848ef4e1e9effaab3c019085e0953b854ffaf808aa28d57420d43d32b",
+   "split": "test",
+   "title": "Habilidoso"
+  },
+  {
+   "category": "contos",
+   "chars": 19086,
+   "doc": "contos/macn110",
+   "records": 11,
+   "source_sha256": "405b00418b81dc0863ef3697c4f715c69a2bb6dcf6055101eb47c27907794748",
+   "split": "train",
+   "title": "Viagem à roda de mim mesmo"
+  },
+  {
+   "category": "contos",
+   "chars": 5424,
+   "doc": "contos/macn111",
+   "records": 4,
+   "source_sha256": "9e5594097f82f39b950a88c7328d021eb85bcd6ded2206d5f22234faf56b7234",
+   "split": "train",
+   "title": "Curta história"
+  },
+  {
+   "category": "contos",
+   "chars": 5036,
+   "doc": "contos/macn112",
+   "records": 3,
+   "source_sha256": "bc6203f5a242a89c30a030cecf0d57bc683d9e3df9c83bbe3ba84d35c1490ebc",
+   "split": "train",
+   "title": "Um dístico"
+  },
+  {
+   "category": "contos",
+   "chars": 34156,
+   "doc": "contos/macn113",
+   "records": 19,
+   "source_sha256": "1fe2380cf532344199ff1e36b8483f6bdc4de4dc88bd5a60656490b0012d0a25",
+   "split": "val",
+   "title": "Astúcias de marido"
+  },
+  {
+   "category": "contos",
+   "chars": 15623,
+   "doc": "contos/macn114",
+   "records": 9,
+   "source_sha256": "0d6d236ac712adf92dda5af74295ae0ec9d1b249f7c8d26cab44cba7d31c5715",
+   "split": "train",
+   "title": "Pobre Cardeal!"
+  },
+  {
+   "category": "contos",
+   "chars": 16756,
+   "doc": "contos/macn115",
+   "records": 10,
+   "source_sha256": "43290058887c1a2ae2a4939f48977dd610a431af794c8fd63550239d6ea23e13",
+   "split": "val",
+   "title": "Terpsícore"
+  },
+  {
+   "category": "contos",
+   "chars": 6905,
+   "doc": "contos/macn116",
+   "records": 5,
+   "source_sha256": "7014b3cf22d95f7011ee7717eb4703efa9f2ee3ea759d893a01e7604f376aeec",
+   "split": "val",
+   "title": "Antes a rocha Tarpéia"
+  },
+  {
+   "category": "contos",
+   "chars": 20901,
+   "doc": "contos/macn117",
+   "records": 12,
+   "source_sha256": "f045a99279426d21bc8d48bd2c253770e8dff2e11f28d9f420c80c643113e5bb",
+   "split": "val",
+   "title": "Identidade"
+  },
+  {
+   "category": "contos",
+   "chars": 15922,
+   "doc": "contos/macn118",
+   "records": 10,
+   "source_sha256": "0f2a6c3b42032d5ef932b6ccac324e574cfa15c306890b388a51ceb3869f01d4",
+   "split": "val",
+   "title": "Sales"
+  },
+  {
+   "category": "contos",
+   "chars": 20830,
+   "doc": "contos/macn119",
+   "records": 12,
+   "source_sha256": "ab3df6e72df0a1b4e8e65b1d44e2fcd2254fb32d3e270fc6b4fa2ecc9b973fd6",
+   "split": "train",
+   "title": "D. Jucunda"
+  },
+  {
+   "category": "contos",
+   "chars": 8103,
+   "doc": "contos/macn120",
+   "records": 5,
+   "source_sha256": "81b8321b7478523b20319ed9cafe0786271d1dde0189b0d55d138fe4d3ca1cad",
+   "split": "train",
+   "title": "Como se inventaram os almanaques"
+  },
+  {
+   "category": "contos",
+   "chars": 22250,
+   "doc": "contos/macn121",
+   "records": 13,
+   "source_sha256": "a64d24c8378eb4869266014bae5c5c2d85d7702b1b4b10d32fefe1c5ebd18e6b",
+   "split": "train",
+   "title": "Pobre Finoca!"
+  },
+  {
+   "category": "contos",
+   "chars": 21166,
+   "doc": "contos/macn122",
+   "records": 13,
+   "source_sha256": "0aa23c3f857c765ce91f94b80f67cbb749318ad4dbb9c1ff933765d520d0260d",
+   "split": "train",
+   "title": "O caso Barreto"
+  },
+  {
+   "category": "contos",
+   "chars": 29419,
+   "doc": "contos/macn123",
+   "records": 18,
+   "source_sha256": "946ec90b330a6ae1addc42cbb2a7f037d399f1359d5f935442e4599d4ef50748",
+   "split": "train",
+   "title": "Uma partida"
+  },
+  {
+   "category": "contos",
+   "chars": 25115,
+   "doc": "contos/macn124",
+   "records": 16,
+   "source_sha256": "ba9cdbc0c206f03034a5d861c35c98712b75773a34a6cf8ce9932e1412f754de",
+   "split": "train",
+   "title": "Um sonho e outro sonho"
+  },
+  {
+   "category": "contos",
+   "chars": 29625,
+   "doc": "contos/macn125",
+   "records": 18,
+   "source_sha256": "95c80ef427dec5e5903af81881f7d513b9285a5b455463331a54def49a68950c",
+   "split": "train",
+   "title": "Um quarto de século"
+  },
+  {
+   "category": "contos",
+   "chars": 19401,
+   "doc": "contos/macn126",
+   "records": 11,
+   "source_sha256": "be9c279e95f92a451379f57fb4965579b28a131942704dd4717a9a751f8276b2",
+   "split": "train",
+   "title": "Vênus! Divina Vênus!"
+  },
+  {
+   "category": "contos",
+   "chars": 23536,
+   "doc": "contos/macn127",
+   "records": 14,
+   "source_sha256": "730a43464f5887561cb68bc356c3ef7cbcff6ff3323a9cb5d68d90619b106b57",
+   "split": "train",
+   "title": "A inglesinha Barcelos"
+  },
+  {
+   "category": "contos",
+   "chars": 8696,
+   "doc": "contos/macn128",
+   "records": 6,
+   "source_sha256": "1a605054f7f002cba1791ec786d31bd9c9320f1a648d38f3341f98524fc48005",
+   "split": "train",
+   "title": "João Fernandes"
+  },
+  {
+   "category": "contos",
+   "chars": 26699,
+   "doc": "contos/macn129",
+   "records": 18,
+   "source_sha256": "c58bcfda835319fde30d74d06ddc00df46f52c7eeae923c5196242729e5fa80b",
+   "split": "train",
+   "title": "Uma noite"
+  },
+  {
+   "category": "contos",
+   "chars": 4909,
+   "doc": "contos/macn130",
+   "records": 3,
+   "source_sha256": "c0bd77832c3bebd057e3ff241f02a190ffe4f2ec85bdb56675904e35febd3af0",
+   "split": "train",
+   "title": "Orai por ele!"
+  },
+  {
+   "category": "contos",
+   "chars": 8428,
+   "doc": "contos/macn131",
+   "records": 5,
+   "source_sha256": "b14f2f0b526bed91c9f3e698c2b74f0cd92055106f55fb8298270d23d8597920",
+   "split": "train",
+   "title": "Um incêndio"
+  },
+  {
+   "category": "contos",
+   "chars": 45896,
+   "doc": "contos/macn132",
+   "records": 27,
+   "source_sha256": "c7738128940dcea9a53b357bee74006d100f89cd9f83ce7f60fc53ff5b29d6c0",
+   "split": "train",
+   "title": "Uma por outra"
+  },
+  {
+   "category": "contos",
+   "chars": 9450,
+   "doc": "contos/macn133",
+   "records": 6,
+   "source_sha256": "5bf7405d2d19cf090743d34bcd150309cd61d843e5f7b2ba43115995fcc63edb",
+   "split": "train",
+   "title": "Flor anônima"
+  },
+  {
+   "category": "contos",
+   "chars": 16940,
+   "doc": "contos/macn134",
+   "records": 10,
+   "source_sha256": "027ba4cbc6e7f2f6efafd51bf0396c4e2bd080044655d829d846309010bf1447",
+   "split": "train",
+   "title": "Jogo do bicho"
+  },
+  {
+   "category": "contos",
+   "chars": 21784,
+   "doc": "contos/macn135",
+   "records": 13,
+   "source_sha256": "ff26d9ace40c8bd52ecf76a50a46e48a42e07bee88e776a618e8208d40ff0add",
+   "split": "train",
+   "title": "O escrivão Coimbra"
+  },
+  {
+   "category": "contos",
+   "chars": 30315,
+   "doc": "contos/macn136",
+   "records": 18,
+   "source_sha256": "995dbffadc2af2affe013b07fb534ab92afe2a62ddb2c41e6d9926bd9118e574",
+   "split": "test",
+   "title": "Bagatela"
+  },
+  {
+   "category": "contos",
+   "chars": 38990,
+   "doc": "contos/macn137",
+   "records": 22,
+   "source_sha256": "2a591e32669983941d6e7cb6a1106fab7ac073ce380c5a31e8594d313c3d02d5",
+   "split": "train",
+   "title": "Um para o outro"
+  },
+  {
+   "category": "romance",
+   "chars": 213523,
+   "doc": "romance/marm01",
+   "records": 117,
+   "source_sha256": "707fe51226901709656a0694f350a7bd68f4b91e8f7b2e39aa2ea6a835b2dab8",
+   "split": "train",
+   "title": "Ressurreição"
+  },
+  {
+   "category": "romance",
+   "chars": 200404,
+   "doc": "romance/marm02",
+   "records": 116,
+   "source_sha256": "4caffb4414465dacd860a7347ee8df36908915299256ea9f559662dd11d9b1f0",
+   "split": "test",
+   "title": "A Mão e a Luva"
+  },
+  {
+   "category": "romance",
+   "chars": 327934,
+   "doc": "romance/marm03",
+   "records": 185,
+   "source_sha256": "505ae60e1925be607f1ab3f57adeb32b50fabe0ce4af707cf3f6e62f50aab55f",
+   "split": "train",
+   "title": "Helena"
+  },
+  {
+   "category": "romance",
+   "chars": 326213,
+   "doc": "romance/marm04",
+   "records": 190,
+   "source_sha256": "66edf58ca14f3e348ed43b2f13f9b29a4d5334f6967368e5d544ad7c09e0a25a",
+   "split": "train",
+   "title": "Iaiá Garcia"
+  },
+  {
+   "category": "romance",
+   "chars": 353986,
+   "doc": "romance/marm05",
+   "records": 213,
+   "source_sha256": "f9b9cdd255164efd95154f0ab4aaf2af8d15ae4d2628c23c63ea29c6f934311a",
+   "split": "train",
+   "title": "Memórias Póstumas de Brás Cubas"
+  },
+  {
+   "category": "romance",
+   "chars": 126624,
+   "doc": "romance/marm06",
+   "records": 76,
+   "source_sha256": "65d609ac63da9f6fb947ad1fc3e7b15a87ec1285d9118ae5f2a421e8743d83a0",
+   "split": "train",
+   "title": "Casa Velha"
+  },
+  {
+   "category": "romance",
+   "chars": 444001,
+   "doc": "romance/marm07",
+   "records": 255,
+   "source_sha256": "954a7335be60f093158d1001ad23d285d2ee2f0924f4f157119357f9ab325782",
+   "split": "train",
+   "title": "Quincas Borba"
+  },
+  {
+   "category": "romance",
+   "chars": 371331,
+   "doc": "romance/marm08",
+   "records": 218,
+   "source_sha256": "1e3fd53b6f15c444d503993f38ad21675c2769e0e30fcbc985660168cbd5a27f",
+   "split": "train",
+   "title": "Dom Casmurro"
+  },
+  {
+   "category": "romance",
+   "chars": 409874,
+   "doc": "romance/marm09",
+   "records": 237,
+   "source_sha256": "c5a3ba3af340dd810ee79cd118ba8fa8a1c382b0f37aad7cd55f41f46b2a3d0f",
+   "split": "val",
+   "title": "Esaú e Jacó"
+  },
+  {
+   "category": "romance",
+   "chars": 280841,
+   "doc": "romance/marm10",
+   "records": 159,
+   "source_sha256": "21ba9023b6cca334956370a352182b0475bf87e162aa5f05b3e4b1ac5c74f350",
+   "split": "train",
+   "title": "Memorial de Aires"
+  }
+ ],
+ "documents": 147,
+ "documents_empty_after_dedup": [],
+ "header_end_not_found": [],
+ "source": {
+  "index_url": "https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/index.xml",
+  "license_in_index": "Public Domain",
+  "sha256": "772463b1553c1b0ff1fc0360768b31f59b488f7a52d44cc92c3e31ca289acce9",
+  "url": "https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/machado.zip"
+ },
+ "transform_version": "machado-ptbr/1"
+}
