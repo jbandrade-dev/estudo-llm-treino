@@ -1,0 +1,53 @@
+{
+ "cross_corpus": {
+  "exact_text_shared": 0
+ },
+ "engmath01_seed3407": {
+  "n": 8,
+  "splits": {
+   "stress": {
+    "grams": 24567,
+    "sha256": "8c56f39862985ac9681c5ee1ab25c1ad42538c6d527758aea48b8a04f346630a",
+    "shared_with_06_corpora": 0
+   },
+   "test": {
+    "grams": 81599,
+    "sha256": "e66c8889d9244ebed8c4b6c5535262e5aa559d306ef649690bb145b9f40accf2",
+    "shared_with_06_corpora": 0
+   },
+   "train": {
+    "grams": 232307,
+    "sha256": "920a8e36e7829c51cc0ad4eda88f5dc039485d4506932643cc3c1a1fcf45c23a",
+    "shared_with_06_corpora": 0
+   },
+   "val": {
+    "grams": 38928,
+    "sha256": "f8f38c614559330246173f372d42986bb0bb15ad77fdd6fafc6f9aa1c8ea0009",
+    "shared_with_06_corpora": 0
+   }
+  }
+ },
+ "method": "sobreposição exata de n-gramas de palavras (\\w+, minúsculas)",
+ "within_corpus": {
+  "general/test_vs_train": {
+   "grams": 173803,
+   "n": 13,
+   "shared_with_train": 16
+  },
+  "general/val_vs_train": {
+   "grams": 125817,
+   "n": 13,
+   "shared_with_train": 11
+  },
+  "technical/test_vs_train": {
+   "grams": 11328,
+   "n": 13,
+   "shared_with_train": 0
+  },
+  "technical/val_vs_train": {
+   "grams": 12345,
+   "n": 13,
+   "shared_with_train": 0
+  }
+ }
+}

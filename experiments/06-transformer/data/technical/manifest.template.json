@@ -1,0 +1,61 @@
+{
+  "authorization": {
+    "contains_personal_data": false,
+    "source": "Escopo da issue #17 (CLAIM b335338d6396); corpus técnico sintético da trilha 06; test só com purpose=evaluate",
+    "training_on_holdout": false
+  },
+  "class_key": "family",
+  "dataset_id": "technical-synth-ptbr",
+  "dedup": {
+    "near_threshold": 0.8
+  },
+  "excluded": {
+    "count": 0,
+    "reasons": {}
+  },
+  "group_key": "family",
+  "group_note": "Grupo = família de modelo de texto; famílias inteiras por split (ordem por sha256(transform_version:família)), como os templates disjuntos do gerador seed 3407.",
+  "id_key": "id",
+  "license": {
+    "justification": "Texto gerado por build_technical.py deste repositório a partir de modelos escritos para a issue #17; nenhuma fonte externa nem dado de terceiros. Independente de engmath.generate.",
+    "status": "not_applicable_synthetic"
+  },
+  "provenance": {
+    "collection_date": "2026-12-16",
+    "command": "python experiments/06-transformer/data/build_technical.py",
+    "kind": "synthetic",
+    "note": "24 famílias × 60 registros; números calculados pelo gerador; seed 20261216.",
+    "origin": "experiments/06-transformer/data/build_technical.py",
+    "origin_revision": "issue/17 technical-synth/1",
+    "origin_verified": true,
+    "seed": 20261216,
+    "transform_version": "technical-synth/1"
+  },
+  "revision": "v1",
+  "schema_version": "dataset_manifest/1",
+  "serialization": {
+    "bom": false,
+    "encoding": "utf-8",
+    "format": "jsonl",
+    "line_ending": "lf"
+  },
+  "split_unit": "group",
+  "splits": [
+    {
+      "name": "train",
+      "path": "experiments/06-transformer/data/technical/train.jsonl",
+      "role": "train"
+    },
+    {
+      "name": "val",
+      "path": "experiments/06-transformer/data/technical/val.jsonl",
+      "role": "validation"
+    },
+    {
+      "name": "test",
+      "path": "experiments/06-transformer/data/technical/test.jsonl",
+      "role": "test"
+    }
+  ],
+  "text_key": "text"
+}
