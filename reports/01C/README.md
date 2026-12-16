@@ -1,6 +1,6 @@
 # 01C (#23) — PANEL_MDF_V2: relatório do executor
 
-Status do executor: pronto para revisão independente (não é PASS). ADR-0007 em PROPOSTO.
+Status do executor: pronto para revisão independente (não é PASS). ADR-0007 ACEITO por jbandrade-dev em 2026-12-16 (0,5 mm e sobras à esquerda).
 
 - Base: `798924f13b09f976e51ab01ffecf5d51fbc54ecf` (main após PR #48). Branch: `claude/project-thread-u7hc4k`. CLAIM `4e2ec1b5a6a5`.
 - Política: `engmath/policies/panel_mdf_v2.py`; decisão em `docs/adr/0007-panel-mdf-v2.md`. `engmath/engine.py` (V1) não foi alterado.

@@ -1,5 +1,5 @@
 # ADR-0007 — Política dimensional PANEL_MDF_V2
-Status: PROPOSTO — aguarda decisão do proprietário humano (jbandrade-dev) após revisão independente e revisão de especialista. Número tomado como o próximo livre no CLAIM da #23; o proprietário pode renumerar.
+Status: ACEITO — decisão de jbandrade-dev em 2026-12-16 (cartão de decisão no projeto: "Aceitar 0,5 mm e fazer merge"), após revisão independente R2 PASS no PR #49. Resolução de 0,5 mm e sobras à esquerda aceitas. VALIDADO ainda exige revisão de especialista e #21. Número 0007 tomado como o próximo livre no CLAIM da #23.
 
 Contexto: PANEL_MDF_V1 (`engmath/engine.py`) devolve cotas decimais exatas (ex.: 1000 mm, MDF 18, 2 divisórias dá vão de 309,333… mm), sem resolução, arredondamento, tolerância nem regra de sobras. Uma lista de corte precisa de cotas representáveis na serra e de somas que fechem com a medida externa. A V1 é contrato de #9/#10 e não pode mudar (ADR-0002, AGENTS.md).
 
