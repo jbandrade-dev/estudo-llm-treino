@@ -157,6 +157,19 @@ class TrainingTest(unittest.TestCase):
         tok = train_bpe(["abab", "abab"], 260, min_frequency=1)
         self.assertEqual(tok.merges[0], (3 + ord("a"), 3 + ord("b")))
 
+    def test_tie_break_smallest_pair(self):
+        # Todos os pares com contagem 1: vence o menor par (" ", "c") = (35, 102).
+        self.assertEqual(train_bpe(["ab cd"], 260, min_frequency=1).merges, [(35, 102)])
+
+    def test_from_dict_rejects_special_in_merge(self):
+        doc = json.loads(ARTIFACT.read_text(encoding="utf-8"))
+        for bad_merge in ([1, 5], [5, 2], [0, 0]):
+            bad = json.loads(json.dumps(doc))
+            bad["merges"].append(bad_merge)
+            bad["vocab_size"] += 1
+            with self.assertRaisesRegex(ValueError, "token especial"):
+                bpe.ByteBPETokenizer.from_dict(bad)
+
     def test_min_vocab(self):
         with self.assertRaises(ValueError):
             train_bpe(["x"], 100)

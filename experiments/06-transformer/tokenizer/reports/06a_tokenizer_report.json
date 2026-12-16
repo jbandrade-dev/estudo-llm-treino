@@ -1,6 +1,6 @@
 {
  "artifact_path": "experiments/06-transformer/tokenizer/artifacts/bpe8k.json",
- "artifact_sha256": "66c028e0a47586260effc5ba66bc99cc4981d67a4fb3ff2396b04616a63bcae1",
+ "artifact_sha256": "b74057eda252dddb7cd33c9777a0313cd5a8f24578c0cba927ec8715f2075fef",
  "coverage": {
   "byte_tokens_used_in_train": 105,
   "merged_tokens_total": 7933,
@@ -326,7 +326,7 @@
    "tokens": 40
   }
  ],
- "train_seconds": 16.5,
+ "train_seconds": 14.8,
  "trained_on": [
   {
    "dataset_id": "ptbr-machado",

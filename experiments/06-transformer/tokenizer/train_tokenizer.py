@@ -49,6 +49,14 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _rel(path: Path) -> str:
+    p = path.resolve()
+    try:
+        return p.relative_to(REPO).as_posix()
+    except ValueError:  # --out fora do repositório
+        return str(p)
+
+
 def load(manifest_rel: str, split: str, purpose: str) -> list[str]:
     return [r["text"] for r in access.open_split(REPO / manifest_rel, split, purpose=purpose)]
 
@@ -117,7 +125,7 @@ def main(argv=None):
             "bytes": v["bytes"], "tokens": v["tokens"], "bytes_per_token": v["bytes_per_token"]}
     merged_used = sum(1 for i in range(FIRST_MERGE_ID, tok.vocab_size) if used[i] > 0)
     report = {
-        "artifact_path": args.out.resolve().relative_to(REPO).as_posix(),
+        "artifact_path": _rel(args.out),
         "trained_on": trained_on,
         "metrics": metrics,
         "artifact_sha256": art_sha,
