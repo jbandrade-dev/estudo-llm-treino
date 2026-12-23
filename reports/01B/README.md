@@ -142,3 +142,11 @@ Latência do Q4 no `llama-server` em CPU do Kaggle: p50 9,9 s, p95 10,2 s (diagn
    número do brief). Não é escopo da #10.
 
 Uma nova corrida com outra config (passos ou dados) exige nova autorização do dono (o teto atual é 600 passos).
+
+## Rodada 2 (aprovada pelo dono em 23/12/2026)
+
+Mudança única de dados de treino, sem tocar val/test/stress nem o avaliador: `train_kaggle.py --oversample-non-calculate 2`
+repete 2× as linhas de treino com rótulo `ask_clarification`/`reject` (4500 → 5467 linhas; non-calculate 21,5% → 35,4%).
+1125 passos (4500 linhas vistas, ~0,82 da época rebalanceada), demais hiperparâmetros iguais. Mesma avaliação da rodada 1.
+Autorização: `authorization_train_r2.json` (1125 passos, 6 h, 1 retry, custo 0). CLAIM renovado `15c7cdb39cc9`.
+Resultados: pendentes.

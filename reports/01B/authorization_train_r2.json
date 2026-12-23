@@ -1,0 +1,17 @@
+{
+  "gpu_authorized": true,
+  "max_cost": 0,
+  "max_retries": 1,
+  "max_seconds": 21600,
+  "max_steps": 1125,
+  "max_tokens": 4608000,
+  "source": "Jota (dono, jbandrade-dev): 2026-12-05T14:12Z \"usa o quanto for preciso sem gastar a toa temos 30h semanais\"; 2026-12-23T17:42Z no thread \"Fazer merge do 48 e treinar a #10\", cartão \"Faço a 2ª rodada da #10 com reforço em esclarecer/recusar e 1 época?\" -> \"Sim, rodar a 2ª rodada\" (consequência mostrada: 1125 passos, ~2 h de GPU, 1 retry, custo zero)",
+  "x-history": [
+    "2026-12-16: rodada 1, 600 passos (authorization_train.json), kernel v4, 1,31 h de GPU, NO-GO",
+    "2026-12-23: rodada 2, 1125 passos com reforço non-calculate x2 + 1 retry após diagnóstico"
+  ],
+  "x-rationale": "Rodada 1 levou 1198 s para 600 passos e ~76 min no total. 1125 passos ~ 38 min de treino; com as mesmas avaliações, ~1,7 h. Teto 6 h por corrida; pior caso 12 h das 30 h semanais.",
+  "x-scope": "Somente a rodada 2 do treino 01B da issue #10, conta Kaggle jbandrade, NvidiaTeslaT4, GPU0.",
+  "x-tokens-rule": "1125 passos x 4 linhas por passo x max_length 1024",
+  "x-weekly_quota_hours": 30
+}

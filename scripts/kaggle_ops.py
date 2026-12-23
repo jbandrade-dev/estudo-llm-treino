@@ -109,7 +109,7 @@ def prepared(stage=STAGE):
 
 
 IDS_FILES = {'smoke': 'reports/01A/ids_test10.json', 'train': 'reports/01A/ids_test100.json'}
-AUTHORIZATION_FILES = {'smoke': 'reports/01A/authorization_smoke.json', 'train': 'reports/01B/authorization_train.json'}
+AUTHORIZATION_FILES = {'smoke': 'reports/01A/authorization_smoke.json', 'train': 'reports/01B/authorization_train_r2.json'}
 
 
 def gpu_gate(cfg: dict, quota_seconds: float) -> dict:
@@ -142,7 +142,9 @@ def build_run_config(mode: str, steps: int | None, max_length: int | None,
     ids_doc = json.loads((ROOT / IDS_FILES[mode]).read_text(encoding='utf-8'))
     cfg = {
         'mode': mode,
-        'steps': steps if steps is not None else (20 if mode == 'smoke' else 600),
+        # 01B rodada 2: 1125 passos (= 4500 linhas, o tamanho do train original) com reforço non-calculate x2.
+        'steps': steps if steps is not None else (20 if mode == 'smoke' else 1125),
+        'oversample_non_calculate': 1 if mode == 'smoke' else 2,
         'baseline_n': ids_doc['n'],
         'test_n': ids_doc['n'],
         'ids_file': IDS_FILES[mode],
@@ -254,7 +256,7 @@ def main():
     push.add_argument('--authorization', required=True, help='bloco authorization (ex.: reports/01A/authorization_smoke.json)')
     push.add_argument('--quota-seconds', type=float, required=True, help='quota GPU restante, lida de `kaggle quota`')
     push.add_argument('--mode', choices=('smoke','train'), required=True, help='smoke pré-voo ou train real')
-    push.add_argument('--steps', type=int, help='default: 20 smoke / 600 train')
+    push.add_argument('--steps', type=int, help='default: 20 smoke / 1125 train')
     push.add_argument('--max-length', type=int, help='default: 1024 (smoke e train)')
     subs.add_parser('status', help='consultar o kernel')
     subs.add_parser('logs', help='exibir logs do kernel')

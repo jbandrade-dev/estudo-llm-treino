@@ -7,6 +7,15 @@ from pathlib import Path
 
 os.environ.setdefault("TOKENIZERS_PARALLELISM","false")
 
+def oversample(rows,factor):
+    """01B rodada 2: repete `factor` vezes as linhas cujo rótulo NÃO é calculate (ask_clarification, reject).
+    Só para o split de treino; ordem estável (o Trainer embaralha com a seed). factor 1 = igual à entrada."""
+    if not isinstance(factor,int) or factor<1:raise ValueError("factor >= 1")
+    out=[]
+    for r in rows:
+        out.extend([r]*(factor if r["label"]["action"]!="calculate" else 1))
+    return out
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--train",default="data/train.jsonl")
@@ -18,6 +27,8 @@ def main():
     p.add_argument("--lr",type=float,default=0.0001)
     p.add_argument("--history-out",help="JSON com log_history do Trainer (curvas de loss), runtime e pico de VRAM")
     p.add_argument("--save-steps",type=int,default=200)
+    p.add_argument("--oversample-non-calculate",type=int,default=1,
+                   help="repete N vezes as linhas de TREINO com rótulo ask_clarification/reject (1 = sem reforço)")
     args=p.parse_args()
 
     import torch
@@ -44,18 +55,19 @@ def main():
         target_modules=["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"],
         use_gradient_checkpointing="unsloth",random_state=3407,
     )
-    def data(path):
+    def data(path,factor=1):
         rows=[]
         with open(path,encoding="utf-8") as f:
-            for line in f:
-                r=json.loads(line)
+            source=oversample([json.loads(line) for line in f if line.strip()],factor)
+            for r in source:
                 msgs=[{"role":"system","content":SYSTEM},{"role":"user","content":r["prompt"]}]
                 prompt=tok.apply_chat_template(msgs,tokenize=False,add_generation_prompt=True,enable_thinking=False)
                 completion=json.dumps(r["label"],ensure_ascii=False,separators=(",",":"))+tok.eos_token
                 rows.append({"prompt":prompt,"completion":completion})
         return Dataset.from_list(rows)
-    train_ds=data(args.train)
-    val_ds=data(args.val)
+    train_ds=data(args.train,args.oversample_non_calculate)
+    val_ds=data(args.val)  # validação nunca é sobreamostrada
+    print("Linhas de treino:",len(train_ds),"| fator non-calculate:",args.oversample_non_calculate)
     config={
         "output_dir":str(Path(args.output).parent/"train_logs"),
         "per_device_train_batch_size":1,
@@ -101,7 +113,7 @@ def main():
               "max_length":args.max_length,"lr":args.lr,"weight_dtype":str(weight_dtype),"fp16_amp":use_fp16,
               "global_step":trainer.state.global_step,"train_metrics":result.metrics,
               "peak_vram_bytes_gpu0":int(torch.cuda.max_memory_allocated(0)),
-              "train_rows":len(train_ds),"val_rows":len(val_ds),"log_history":trainer.state.log_history}
+              "train_rows":len(train_ds),"oversample_non_calculate":args.oversample_non_calculate,"val_rows":len(val_ds),"log_history":trainer.state.log_history}
         Path(args.history_out).parent.mkdir(parents=True,exist_ok=True)
         Path(args.history_out).write_text(json.dumps(hist,ensure_ascii=False,indent=2,default=str),encoding="utf-8")
     print("Adapter LoRA salvo em:",args.output)

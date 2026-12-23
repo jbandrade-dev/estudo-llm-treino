@@ -136,12 +136,14 @@ class RunConfigTests(unittest.TestCase):
         cfg = kaggle_ops.build_run_config("train", None, None, 21600)
         self.assertEqual((cfg["steps"], cfg["max_length"], cfg["stress_n"], cfg["test_full_n"], cfg["batch_size"],
                           cfg["authorization"], cfg["export_gguf"]),
-                         (600, 1024, 300, 1200, 8, "reports/01B/authorization_train.json", True))
+                         (1125, 1024, 300, 1200, 8, "reports/01B/authorization_train_r2.json", True))
+        self.assertEqual(cfg["oversample_non_calculate"], 2)
 
     def test_smoke_unchanged(self):
         cfg = kaggle_ops.build_run_config("smoke", None, None)
         self.assertEqual((cfg["steps"], cfg["stress_n"], cfg["test_full_n"], cfg["batch_size"], cfg["export_gguf"],
-                          cfg["authorization"]), (20, 0, 0, 1, False, "reports/01A/authorization_smoke.json"))
+                          cfg["authorization"], cfg["oversample_non_calculate"]),
+                         (20, 0, 0, 1, False, "reports/01A/authorization_smoke.json", 1))
 
     def test_train_gate_passes_with_versioned_authorization_and_refuses_overrun(self):
         with mock.patch.dict(os.environ, {"KAGGLE_API_TOKEN": "presente-no-teste"}, clear=True), \
@@ -149,17 +151,19 @@ class RunConfigTests(unittest.TestCase):
             cfg = kaggle_ops.build_run_config("train", None, None, 21600)
             self.assertEqual(kaggle_ops.gpu_gate(cfg, quota_seconds=29 * 3600)["status"], "PASS")
             with self.assertRaisesRegex(ValueError, "E_OVER_BUDGET"):
-                kaggle_ops.gpu_gate(kaggle_ops.build_run_config("train", 601, None, 21600), quota_seconds=29 * 3600)
+                kaggle_ops.gpu_gate(kaggle_ops.build_run_config("train", 1126, None, 21600), quota_seconds=29 * 3600)
             with self.assertRaisesRegex(ValueError, "E_OVER_BUDGET"):
                 kaggle_ops.gpu_gate(kaggle_ops.build_run_config("train", None, None, 21601), quota_seconds=29 * 3600)
             with self.assertRaisesRegex(ValueError, "E_QUOTA_EXCEEDED"):
                 kaggle_ops.gpu_gate(cfg, quota_seconds=3600)
 
-    def test_authorization_is_valid_and_has_no_paid_cost(self):
-        auth, errors = budget.extract_authorization(load_json_strict(str(ROOT / "reports/01B/authorization_train.json")))
-        self.assertEqual(errors, [])
-        self.assertEqual(budget.validate_authorization(auth), [])
-        self.assertEqual((auth["max_cost"], auth["max_retries"]), (0, 1))
+    def test_authorizations_are_valid_and_have_no_paid_cost(self):
+        for name, steps in (("authorization_train.json", 600), ("authorization_train_r2.json", 1125)):
+            auth, errors = budget.extract_authorization(load_json_strict(str(ROOT / "reports/01B" / name)))
+            self.assertEqual(errors, [])
+            self.assertEqual(budget.validate_authorization(auth), [])
+            self.assertEqual((auth["max_cost"], auth["max_retries"], auth["max_steps"]), (0, 1, steps))
+            self.assertEqual(auth["max_tokens"], steps * 4 * 1024)
 
 
 class NotebookTests(unittest.TestCase):
@@ -172,6 +176,7 @@ class NotebookTests(unittest.TestCase):
                       "stress_paired_check", "gguf_export", "gguf_prediction", "gguf_paired_check"):
             self.assertIn("'%s'" % stage, self.code)
         self.assertIn("'--history-out'", self.code)
+        self.assertIn("'--oversample-non-calculate',str(RUN.get('oversample_non_calculate',1))", self.code)
 
     def test_adapter_archived_before_post_training_evaluation(self):
         self.assertLess(self.code.index("make_archive(str(out/'adapter')"), self.code.index("'tuned_prediction'"))
@@ -202,6 +207,38 @@ class LlamaVersionAndHealthTests(unittest.TestCase):
         start = time.monotonic()
         self.assertFalse(gg.wait_health("http://127.0.0.1:9", seconds=30, proc=proc))
         self.assertLess(time.monotonic() - start, 5)
+
+
+
+class OversampleTests(unittest.TestCase):
+    @staticmethod
+    def _rows():
+        return [{"id": "c", "label": {"action": "calculate"}}, {"id": "a", "label": {"action": "ask_clarification"}},
+                {"id": "r", "label": {"action": "reject"}}]
+
+    def test_repeats_only_non_calculate(self):
+        import train_kaggle
+        got = [r["id"] for r in train_kaggle.oversample(self._rows(), 2)]
+        self.assertEqual(got, ["c", "a", "a", "r", "r"])
+        self.assertEqual([r["id"] for r in train_kaggle.oversample(self._rows(), 1)], ["c", "a", "r"])
+        with self.assertRaises(ValueError):
+            train_kaggle.oversample(self._rows(), 0)
+
+    def test_validation_is_never_oversampled(self):
+        src = (ROOT / "train_kaggle.py").read_text(encoding="utf-8")
+        self.assertIn("val_ds=data(args.val)  #", src)
+        self.assertIn("train_ds=data(args.train,args.oversample_non_calculate)", src)
+
+    def test_real_train_split_ratio(self):
+        path = ROOT / "data" / "train.jsonl"
+        if not path.exists():
+            self.skipTest("data/ não gerado")
+        import train_kaggle
+        rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+        out = train_kaggle.oversample(rows, 2)
+        non_calc = sum(r["label"]["action"] != "calculate" for r in out)
+        self.assertEqual(len(out), len(rows) + sum(r["label"]["action"] != "calculate" for r in rows))
+        self.assertGreater(non_calc / len(out), 0.3)
 
 
 if __name__ == "__main__":
