@@ -197,6 +197,21 @@ class EvalTest(unittest.TestCase):
         # doc de 150 tokens em janelas de 64: perde contexto entre janelas, mas o total é finito e positivo
         self.assertTrue(math.isfinite(a[2]) and a[2] > 0)
 
+    def test_multi_window_doc_total_is_sum_of_windows(self):
+        # R1 B1 (PR #56): 166 tokens em janelas de 64 -> 64, 64, 38; o total soma todas as janelas
+        ids = self.tok.encode("x" * 70 + "viga de aço " * 8)
+        seq = [self.tok.bos_id] + ids
+        T, expected = 64, 0.0
+        with torch.no_grad():
+            for s in range(0, len(ids), T):
+                tgt = seq[s + 1:s + T + 1]
+                inp = seq[s:s + len(tgt)]
+                logits, _ = self.model(torch.tensor([inp]))
+                expected += F.cross_entropy(logits.double()[0], torch.tensor(tgt), reduction="sum").item()
+        for bs in (1, 3):
+            got = model_doc_nll(self.model, [ids, self.tok.encode("curto")], bos_id=1, pad_id=0, seq_len=T,
+                                batch_size=bs)[0]
+            self.assertLess(abs(got - expected), 1e-6 * max(1.0, expected), bs)
 
 if __name__ == "__main__":
     unittest.main()

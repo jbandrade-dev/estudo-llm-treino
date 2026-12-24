@@ -211,6 +211,8 @@ class MemoryTest(unittest.TestCase):
             r = static_train_bytes(PRESETS[name])
             self.assertEqual(r["params"], count_params(PRESETS[name]))
             self.assertEqual(r["total_bytes"], 16 * r["params"])
+            self.assertEqual(r["adamw_bytes"], 8 * r["params"])  # dois estados (m, v) em fp32
+            self.assertEqual(r["total_bytes"], r["weights_bytes"] + r["grads_bytes"] + r["adamw_bytes"])
 
 
 class DataTest(unittest.TestCase):

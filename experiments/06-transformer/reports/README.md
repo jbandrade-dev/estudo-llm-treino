@@ -81,6 +81,10 @@ final e não participou de nenhuma escolha.
   só são comparáveis no mesmo texto, e nenhum modelo externo foi avaliado aqui.
 - Avaliação em janelas não sobrepostas de 256 tokens (sem contexto entre janelas): BPB do modelo um pouco
   pessimista em documentos longos; os baselines não usam contexto além de 1 token.
+- O BOS nunca aparece no fluxo de treino (`ids + [eos]`), mas a avaliação começa cada documento com `[bos]`.
+  A revisão R1 mediu o efeito trocando o contexto inicial por EOS: general val/test 1,733/1,763 → 1,727/1,757,
+  técnico praticamente igual (4,933 → 4,933; 5,340 → 5,345); as conclusões não mudam. Na próxima rodada, pôr
+  BOS no fluxo ou avaliar a partir de EOS.
 - IC por bootstrap são diagnósticos, não gate estatístico.
 - Tempo de CPU medido num container compartilhado; tokens/s pode variar entre execuções.
 - Sem GPU: VRAM, tokens/s em T4 e um treino maior ficam para uma rodada com autorização própria.
