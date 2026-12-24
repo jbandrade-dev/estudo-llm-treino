@@ -273,8 +273,9 @@ class CommittedReportsTest(unittest.TestCase):
         r = json.loads(path.read_text(encoding="utf-8"))
         for row in r["presets"]:
             self.assertEqual(row["params"], count_params(PRESETS[row["preset"]]))
-            self.assertAlmostEqual(row["tokens_per_second_median"],
-                                   row["tokens_per_step"] / row["step_seconds_median"], delta=0.1)
+            # step_seconds_median é arredondado a 4 casas no relatório
+            expected = row["tokens_per_step"] / row["step_seconds_median"]
+            self.assertLess(abs(row["tokens_per_second_median"] - expected) / expected, 1e-3)
 
 
 if __name__ == "__main__":

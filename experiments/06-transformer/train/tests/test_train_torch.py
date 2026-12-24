@@ -45,6 +45,20 @@ TEXT = ("A tensão admissível do aço é 250 MPa. Um furo de Ø40 mm remove ár
         "Era conveniente ao romance que o leitor ficasse muito tempo sem saber quem era Miss Dollar. ") * 6
 
 
+class FixtureTest(unittest.TestCase):
+    """Sem torch: a fixture de texto dos testes de resume cabe na configuração usada (roda também no CI)."""
+
+    def test_fixture_fits_resume_config(self):
+        from model.config import PRESETS as P
+        from model.data_utils import ByteTokenizer as BT
+        from train.batching import build_stream as bs
+        tok = BT()
+        stream = bs([tok.encode(TEXT)], tok.eos_id)
+        self.assertGreater(len(stream), 4 * (32 + 2))
+        self.assertGreaterEqual(P["tiny"].max_seq_len, 32)
+        self.assertEqual(P["tiny"].vocab_size, tok.vocab_size)
+
+
 @unittest.skipUnless(HAS_TORCH, "torch ausente (CI); rodar localmente")
 class ResumeTest(unittest.TestCase):
     STEPS, CUT = 8, 4
