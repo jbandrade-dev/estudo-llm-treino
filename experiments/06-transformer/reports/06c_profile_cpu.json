@@ -1,0 +1,84 @@
+{
+  "schema_version": "06c_profile/1",
+  "issue": 19,
+  "device": "cpu",
+  "command": "python experiments/06-transformer/train/throughput.py --presets s5m m15m l30m --out /tmp/prof.json",
+  "environment": {
+    "python": "3.11.18",
+    "torch": "2.16.0+cu132",
+    "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+    "cpu_count": 4
+  },
+  "note": "Entrada aleat\u00f3ria; mede s\u00f3 custo de computa\u00e7\u00e3o do passo (sem dados, sem checkpoint). VRAM n\u00e3o medida: sem GPU nesta rodada.",
+  "presets": [
+    {
+      "preset": "s5m",
+      "params": 6950144,
+      "batch_size": 8,
+      "seq_len": 256,
+      "tokens_per_step": 2048,
+      "timed_steps": 5,
+      "warmup_steps": 2,
+      "step_seconds_median": 0.2489,
+      "step_seconds_min": 0.2467,
+      "tokens_per_second_median": 8227.4,
+      "peak_rss_bytes": 1500598272,
+      "rss_before_training_bytes": 722415616,
+      "static_train_memory": {
+        "params": 6950144,
+        "weights_bytes": 27800576,
+        "grads_bytes": 27800576,
+        "adamw_bytes": 55601152,
+        "total_bytes": 111202304
+      },
+      "torch_threads": 4,
+      "vram_peak_bytes": null
+    },
+    {
+      "preset": "m15m",
+      "params": 17504640,
+      "batch_size": 8,
+      "seq_len": 256,
+      "tokens_per_step": 2048,
+      "timed_steps": 5,
+      "warmup_steps": 2,
+      "step_seconds_median": 0.5412,
+      "step_seconds_min": 0.504,
+      "tokens_per_second_median": 3784.2,
+      "peak_rss_bytes": 2024955904,
+      "rss_before_training_bytes": 767094784,
+      "static_train_memory": {
+        "params": 17504640,
+        "weights_bytes": 70018560,
+        "grads_bytes": 70018560,
+        "adamw_bytes": 140037120,
+        "total_bytes": 280074240
+      },
+      "torch_threads": 4,
+      "vram_peak_bytes": null
+    },
+    {
+      "preset": "l30m",
+      "params": 27533824,
+      "batch_size": 8,
+      "seq_len": 256,
+      "tokens_per_step": 2048,
+      "timed_steps": 5,
+      "warmup_steps": 2,
+      "step_seconds_median": 0.8216,
+      "step_seconds_min": 0.8048,
+      "tokens_per_second_median": 2492.6,
+      "peak_rss_bytes": 2528485376,
+      "rss_before_training_bytes": 807329792,
+      "static_train_memory": {
+        "params": 27533824,
+        "weights_bytes": 110135296,
+        "grads_bytes": 110135296,
+        "adamw_bytes": 220270592,
+        "total_bytes": 440541184
+      },
+      "torch_threads": 4,
+      "vram_peak_bytes": null
+    }
+  ]
+}

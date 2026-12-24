@@ -1,0 +1,560 @@
+{
+  "schema_version": "06c_pretrain_report/1",
+  "issue": 19,
+  "run_id": "cpu-s5m-a",
+  "git_head": "1127180b137f36e5dd06ee991bfeccfb5d277e4a",
+  "command": "python experiments/06-transformer/train/pretrain.py --preset s5m --seq-len 256 --batch-size 16 --total-steps 2000 --stop-at 1000 --warmup 100 --lr 1e-3 --seconds 7200 --authorization experiments/06-transformer/reports/authorization_cpu.json --ckpt-dir /tmp/06c-ckpt --run-id cpu-s5m-a --checkpoint-every 250 --eval-every 250 --eval-docs 40 --out-dir /tmp/06c-out",
+  "environment": {
+    "python": "3.11.18",
+    "torch": "2.16.0+cu132",
+    "numpy": "2.2.6",
+    "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cpu_count": 4,
+    "torch_threads": 4,
+    "device": "cpu",
+    "cuda_available": false
+  },
+  "model": {
+    "preset": "s5m",
+    "config": {
+      "vocab_size": 8192,
+      "d_model": 256,
+      "n_layer": 6,
+      "n_head": 4,
+      "max_seq_len": 512,
+      "n_kv_head": null,
+      "d_ff": null,
+      "dropout": 0.0,
+      "pos": "learned",
+      "rope_base": 10000.0,
+      "tie_embeddings": true,
+      "norm_eps": 1e-05
+    },
+    "params": 6950144,
+    "params_non_embedding": 4721920,
+    "static_train_memory": {
+      "params": 6950144,
+      "weights_bytes": 27800576,
+      "grads_bytes": 27800576,
+      "adamw_bytes": 55601152,
+      "total_bytes": 111202304
+    }
+  },
+  "training": {
+    "seq_len": 256,
+    "batch_size": 16,
+    "tokens_per_step": 4096,
+    "total_steps": 2000,
+    "stop_at": 1000,
+    "lr": 0.001,
+    "warmup": 100,
+    "min_lr_ratio": 0.1,
+    "weight_decay": 0.1,
+    "seed": 0,
+    "optimizer": "AdamW(0.9, 0.95), clip 1.0, sem decay em normas",
+    "final_step": 1000,
+    "run_state": "COMPLETED"
+  },
+  "budget": {
+    "job": {
+      "schema_version": "compute_job/1",
+      "device": "cpu",
+      "mode": "train",
+      "steps": 2000,
+      "tokens": 8192000,
+      "seconds": 7200.0,
+      "retries": 0,
+      "dtype": "fp32",
+      "run_id": "cpu-s5m-a"
+    },
+    "authorization_source": "Issue #19 (CLAIM ed1faf7733e1), pedido do proprietário no chat do projeto em 24/12/2026 para abrir a #19; escopo da rodada: código, testes e medição em CPU do container de nuvem, custo zero, sem GPU",
+    "gpu_authorized": false,
+    "limits": {
+      "max_steps": 2000,
+      "max_tokens": 8192000,
+      "max_seconds": 7200.0,
+      "max_retries": 0
+    },
+    "cost": 0
+  },
+  "runs_this_invocation": [
+    {
+      "run_state": "COMPLETED",
+      "step": 250,
+      "target_steps": 250,
+      "resumed_from": null,
+      "budget_exceeded": false,
+      "observed": {
+        "steps": 250,
+        "tokens": 1024000,
+        "seconds": 155.400951,
+        "retries": 0,
+        "cost": 0
+      },
+      "cumulative": {
+        "steps": 250,
+        "tokens": 1024000,
+        "seconds": 155.400951,
+        "retries": 0,
+        "cost": 0
+      },
+      "events": [
+        {
+          "event": "checkpoint",
+          "step": 250
+        }
+      ],
+      "state_sha256": "87cf4505928a814af91447def96f62cddd6839468fad79448b2b932d667104a7",
+      "last_checkpoint_step": 250,
+      "peak_rss_bytes_so_far": 2021576704
+    },
+    {
+      "run_state": "COMPLETED",
+      "step": 500,
+      "target_steps": 500,
+      "resumed_from": 250,
+      "budget_exceeded": false,
+      "observed": {
+        "steps": 250,
+        "tokens": 1024000,
+        "seconds": 121.973871,
+        "retries": 0,
+        "cost": 0
+      },
+      "cumulative": {
+        "steps": 500,
+        "tokens": 2048000,
+        "seconds": 277.180426,
+        "retries": 0,
+        "cost": 0
+      },
+      "events": [
+        {
+          "event": "resume",
+          "step": 250,
+          "consumed_before": {
+            "steps": 250,
+            "tokens": 1024000,
+            "seconds": 155.206555,
+            "retries": 0
+          }
+        },
+        {
+          "event": "checkpoint",
+          "step": 500
+        }
+      ],
+      "state_sha256": "1921d0a06989acdf983f7625f9fdb9115bac29f21bb1fdd9f7f7636ff76e4666",
+      "last_checkpoint_step": 500,
+      "peak_rss_bytes_so_far": 2083254272
+    },
+    {
+      "run_state": "COMPLETED",
+      "step": 750,
+      "target_steps": 750,
+      "resumed_from": 500,
+      "budget_exceeded": false,
+      "observed": {
+        "steps": 250,
+        "tokens": 1024000,
+        "seconds": 125.254428,
+        "retries": 0,
+        "cost": 0
+      },
+      "cumulative": {
+        "steps": 750,
+        "tokens": 3072000,
+        "seconds": 402.219676,
+        "retries": 0,
+        "cost": 0
+      },
+      "events": [
+        {
+          "event": "resume",
+          "step": 500,
+          "consumed_before": {
+            "steps": 500,
+            "tokens": 2048000,
+            "seconds": 276.965248,
+            "retries": 0
+          }
+        },
+        {
+          "event": "checkpoint",
+          "step": 750
+        }
+      ],
+      "state_sha256": "71a116d18a303a783d9460676055cd9e4c5724a64f8ce5e73d8476fad6154ea8",
+      "last_checkpoint_step": 750,
+      "peak_rss_bytes_so_far": 2104045568
+    },
+    {
+      "run_state": "COMPLETED",
+      "step": 1000,
+      "target_steps": 1000,
+      "resumed_from": 750,
+      "budget_exceeded": false,
+      "observed": {
+        "steps": 250,
+        "tokens": 1024000,
+        "seconds": 122.351528,
+        "retries": 0,
+        "cost": 0
+      },
+      "cumulative": {
+        "steps": 1000,
+        "tokens": 4096000,
+        "seconds": 524.368245,
+        "retries": 0,
+        "cost": 0
+      },
+      "events": [
+        {
+          "event": "resume",
+          "step": 750,
+          "consumed_before": {
+            "steps": 750,
+            "tokens": 3072000,
+            "seconds": 402.016717,
+            "retries": 0
+          }
+        },
+        {
+          "event": "checkpoint",
+          "step": 1000
+        }
+      ],
+      "state_sha256": "98b578ab2ab9395ba33c5139db9c50f671f63a3689216c72a562fe360244071e",
+      "last_checkpoint_step": 1000,
+      "peak_rss_bytes_so_far": 2107817984
+    }
+  ],
+  "throughput": {
+    "steps": 1000,
+    "tokens": 4096000,
+    "seconds": 524.981,
+    "tokens_per_second": 7802.2,
+    "note": "inclui gravação de checkpoint; avaliação fica fora"
+  },
+  "peak_rss_bytes": 2107817984,
+  "data": {
+    "train": {
+      "general": {
+        "documents": 3746,
+        "tokens": 1686590,
+        "bytes": 6752798,
+        "text_sha256": "3573ab6c7ea8eb9da81f0e3e3c0815fd801436be17904dcde712a10af73b3cfe"
+      },
+      "technical": {
+        "documents": 1080,
+        "tokens": 247325,
+        "bytes": 566953,
+        "text_sha256": "bdaac4ab5a2eeeb3b6dc0fe2ed063c686ddabc023a74b99f590da2b7dd0ee0b5"
+      }
+    },
+    "stream_tokens": 1938741,
+    "vocab_ids_seen_in_train": 7900,
+    "vocab_coverage_train": 0.96435546875,
+    "val_tokens_unseen_in_train": {
+      "general/val": 6.132711885195633e-05,
+      "technical/val": 0.0573159747809711
+    },
+    "load_and_tokenize_seconds": 20.21,
+    "planned_tokens": 8192000,
+    "planned_epochs": 4.225422580942993
+  },
+  "intermediate_evals": [
+    {
+      "step": 250,
+      "val_subset": {
+        "general/val": {
+          "docs": 40,
+          "mean_loss_nats": 5.533468347063425,
+          "bpb": 1.9614602130598269
+        },
+        "technical/val": {
+          "docs": 40,
+          "mean_loss_nats": 4.829094010772218,
+          "bpb": 3.6743200841360517
+        }
+      }
+    },
+    {
+      "step": 500,
+      "val_subset": {
+        "general/val": {
+          "docs": 40,
+          "mean_loss_nats": 5.226080330518665,
+          "bpb": 1.8524997335544382
+        },
+        "technical/val": {
+          "docs": 40,
+          "mean_loss_nats": 5.259886929411763,
+          "bpb": 4.002098145513605
+        }
+      }
+    },
+    {
+      "step": 750,
+      "val_subset": {
+        "general/val": {
+          "docs": 40,
+          "mean_loss_nats": 5.077525900044071,
+          "bpb": 1.799841330799805
+        },
+        "technical/val": {
+          "docs": 40,
+          "mean_loss_nats": 5.4512656682844804,
+          "bpb": 4.147712776818786
+        }
+      }
+    }
+  ],
+  "bigram_k_selection_on_val": {
+    "grid_bpb": {
+      "1.0": 2.317180714801795,
+      "3.0": 2.2545903465395227,
+      "10.0": 2.1919764090047438,
+      "30.0": 2.1473897478507222,
+      "100.0": 2.1240347823745145
+    },
+    "chosen_k": 100.0
+  },
+  "evaluation": {
+    "general/val": {
+      "documents": 430,
+      "tokens": 195672,
+      "bytes": 768848,
+      "text_sha256": "34fb0bd2280f70de2b78422db915a037cff72a1abd0f41dbeb182c8efc51b298",
+      "bytes_per_token": 3.929269389590744,
+      "model_eval_seconds": 8.85,
+      "model_mean_loss_nats": 5.025120375529692,
+      "bpb": {
+        "model": {
+          "documents": 430,
+          "bpb": 1.8450545195125632,
+          "ci_low": 1.8337633528905677,
+          "ci_high": 1.8563969787069399,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 983275.3541206459,
+          "bytes": 768848
+        },
+        "uniform": {
+          "documents": 430,
+          "bpb": 3.3085031111481067,
+          "ci_low": 3.2943325973075024,
+          "ci_high": 3.323131733409988,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 1763183.4364888328,
+          "bytes": 768848
+        },
+        "unigram": {
+          "documents": 430,
+          "bpb": 2.5540359127804697,
+          "ci_low": 2.542853755387051,
+          "ci_high": 2.5654921280303586,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 1361109.1379779489,
+          "bytes": 768848
+        },
+        "bigram": {
+          "documents": 430,
+          "bpb": 1.898390001092491,
+          "ci_low": 1.8866188704739266,
+          "ci_high": 1.9099745833055672,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 1011699.1562268046,
+          "bytes": 768848
+        }
+      },
+      "paired_vs_model": {
+        "uniform": {
+          "documents": 430,
+          "bytes": 768848,
+          "bpb_uniform": 3.3085031111481067,
+          "bpb_model": 1.8450545195125632,
+          "difference": -1.4634485916355435,
+          "ci_low": -1.473971446499191,
+          "ci_high": -1.4525427993718891,
+          "docs_where_model_better": 430,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        },
+        "unigram": {
+          "documents": 430,
+          "bytes": 768848,
+          "bpb_unigram": 2.5540359127804697,
+          "bpb_model": 1.8450545195125632,
+          "difference": -0.7089813932679065,
+          "ci_low": -0.7153947065247273,
+          "ci_high": -0.7023429176462478,
+          "docs_where_model_better": 430,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        },
+        "bigram": {
+          "documents": 430,
+          "bytes": 768848,
+          "bpb_bigram": 1.898390001092491,
+          "bpb_model": 1.8450545195125632,
+          "difference": -0.053335481579927846,
+          "ci_low": -0.056110306570254724,
+          "ci_high": -0.050410258338154684,
+          "docs_where_model_better": 408,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        }
+      }
+    },
+    "technical/val": {
+      "documents": 180,
+      "tokens": 36639,
+      "bytes": 64697,
+      "text_sha256": "a1cb281844ee84ea35e3e959e20caff89e5d4cd146b4866029ab4b1e107aa71a",
+      "bytes_per_token": 1.7657960097164225,
+      "model_eval_seconds": 1.65,
+      "model_mean_loss_nats": 5.862940039959495,
+      "bpb": {
+        "model": {
+          "documents": 180,
+          "bpb": 4.790153830983731,
+          "ci_low": 4.712523798463718,
+          "ci_high": 4.8678769077250355,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 214812.26012407595,
+          "bytes": 64697
+        },
+        "uniform": {
+          "documents": 180,
+          "bpb": 7.362118799944356,
+          "ci_low": 7.267057414823964,
+          "ci_high": 7.464197153570217,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 330150.85413096583,
+          "bytes": 64697
+        },
+        "unigram": {
+          "documents": 180,
+          "bpb": 5.446271665292102,
+          "ci_low": 5.364400592038267,
+          "ci_high": 5.530638970181319,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 244235.5646500917,
+          "bytes": 64697
+        },
+        "bigram": {
+          "documents": 180,
+          "bpb": 4.805558482068763,
+          "ci_low": 4.682255250941049,
+          "ci_high": 4.928985393728312,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 215503.07466422592,
+          "bytes": 64697
+        }
+      },
+      "paired_vs_model": {
+        "uniform": {
+          "documents": 180,
+          "bytes": 64697,
+          "bpb_uniform": 7.362118799944356,
+          "bpb_model": 4.790153830983731,
+          "difference": -2.571964968960625,
+          "ci_low": -2.644590274014213,
+          "ci_high": -2.4998251247020735,
+          "docs_where_model_better": 180,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        },
+        "unigram": {
+          "documents": 180,
+          "bytes": 64697,
+          "bpb_unigram": 5.446271665292102,
+          "bpb_model": 4.790153830983731,
+          "difference": -0.6561178343083709,
+          "ci_low": -0.7074805323693277,
+          "ci_high": -0.6032528023586566,
+          "docs_where_model_better": 180,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        },
+        "bigram": {
+          "documents": 180,
+          "bytes": 64697,
+          "bpb_bigram": 4.805558482068763,
+          "bpb_model": 4.790153830983731,
+          "difference": -0.015404651085032306,
+          "ci_low": -0.06640522570334677,
+          "ci_high": 0.034562781314242876,
+          "docs_where_model_better": 69,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        }
+      }
+    }
+  },
+  "checkpoints": [
+    {
+      "dir": "step-000000750",
+      "step": 750,
+      "state_sha256": "0c9f44ab0b3fbf8a8f96dba43ecfec715b0585692ac9748c3cafa4f9d0ab4c5d",
+      "model_blob_sha256": "ac22e4457ca6df9d79fc0e582634f09ea950c0bc86dc823052ec11fce6905165",
+      "x-runner": {
+        "retries": 0,
+        "seconds": 402.016717,
+        "steps": 750,
+        "tokens": 3072000
+      }
+    },
+    {
+      "dir": "step-000001000",
+      "step": 1000,
+      "state_sha256": "295f45bbc0fdafe5f74dcb535e03a29cd10c777e085c10d3f65a2c01702755b2",
+      "model_blob_sha256": "2fb2364b1ba56ef4667a21daae9bd363cddb34017467108dc2f685df08dab825",
+      "x-runner": {
+        "retries": 0,
+        "seconds": 524.150749,
+        "steps": 1000,
+        "tokens": 4096000
+      }
+    }
+  ],
+  "blobs_garbage_collected": 4,
+  "wall_seconds_this_invocation": 563.7
+}

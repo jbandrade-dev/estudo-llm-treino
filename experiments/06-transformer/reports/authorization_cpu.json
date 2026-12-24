@@ -1,0 +1,9 @@
+{
+  "source": "Issue #19 (CLAIM ed1faf7733e1), pedido do proprietário no chat do projeto em 24/12/2026 para abrir a #19; escopo da rodada: código, testes e medição em CPU do container de nuvem, custo zero, sem GPU",
+  "gpu_authorized": false,
+  "max_steps": 5000,
+  "max_tokens": 25000000,
+  "max_seconds": 10800,
+  "max_retries": 0,
+  "max_cost": 0
+}

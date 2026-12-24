@@ -1,0 +1,572 @@
+{
+  "schema_version": "06c_pretrain_report/1",
+  "issue": 19,
+  "run_id": "cpu-s5m-final-eval",
+  "git_head": "18a802563a97fa19e313155cd40a42d57750531b",
+  "command": "python experiments/06-transformer/train/pretrain.py --preset s5m --seq-len 256 --batch-size 16 --total-steps 2000 --warmup 100 --lr 1e-3 --seconds 7200 --authorization experiments/06-transformer/reports/authorization_cpu.json --ckpt-dir /tmp/06c-ckpt --run-id cpu-s5m-final-eval --with-test --out-dir experiments/06-transformer/reports",
+  "environment": {
+    "python": "3.11.18",
+    "torch": "2.16.0+cu132",
+    "numpy": "2.2.6",
+    "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cpu_count": 4,
+    "torch_threads": 4,
+    "device": "cpu",
+    "cuda_available": false
+  },
+  "model": {
+    "preset": "s5m",
+    "config": {
+      "vocab_size": 8192,
+      "d_model": 256,
+      "n_layer": 6,
+      "n_head": 4,
+      "max_seq_len": 512,
+      "n_kv_head": null,
+      "d_ff": null,
+      "dropout": 0.0,
+      "pos": "learned",
+      "rope_base": 10000.0,
+      "tie_embeddings": true,
+      "norm_eps": 1e-05
+    },
+    "params": 6950144,
+    "params_non_embedding": 4721920,
+    "static_train_memory": {
+      "params": 6950144,
+      "weights_bytes": 27800576,
+      "grads_bytes": 27800576,
+      "adamw_bytes": 55601152,
+      "total_bytes": 111202304
+    }
+  },
+  "training": {
+    "seq_len": 256,
+    "batch_size": 16,
+    "tokens_per_step": 4096,
+    "total_steps": 2000,
+    "stop_at": 2000,
+    "lr": 0.001,
+    "warmup": 100,
+    "min_lr_ratio": 0.1,
+    "weight_decay": 0.1,
+    "seed": 0,
+    "optimizer": "AdamW(0.9, 0.95), clip 1.0, sem decay em normas",
+    "final_step": 2000,
+    "run_state": "COMPLETED"
+  },
+  "budget": {
+    "job": {
+      "schema_version": "compute_job/1",
+      "device": "cpu",
+      "mode": "train",
+      "steps": 2000,
+      "tokens": 8192000,
+      "seconds": 7200.0,
+      "retries": 0,
+      "dtype": "fp32",
+      "run_id": "cpu-s5m-final-eval"
+    },
+    "authorization_source": "Issue #19 (CLAIM ed1faf7733e1), pedido do proprietário no chat do projeto em 24/12/2026 para abrir a #19; escopo da rodada: código, testes e medição em CPU do container de nuvem, custo zero, sem GPU",
+    "gpu_authorized": false,
+    "limits": {
+      "max_steps": 2000,
+      "max_tokens": 8192000,
+      "max_seconds": 7200.0,
+      "max_retries": 0
+    },
+    "cost": 0
+  },
+  "runs_this_invocation": [],
+  "throughput": {
+    "steps": 0,
+    "tokens": 0,
+    "seconds": 0,
+    "tokens_per_second": null,
+    "note": "inclui gravação de checkpoint; avaliação fica fora"
+  },
+  "peak_rss_bytes": 1430880256,
+  "data": {
+    "train": {
+      "general": {
+        "documents": 3746,
+        "tokens": 1686590,
+        "bytes": 6752798,
+        "text_sha256": "3573ab6c7ea8eb9da81f0e3e3c0815fd801436be17904dcde712a10af73b3cfe"
+      },
+      "technical": {
+        "documents": 1080,
+        "tokens": 247325,
+        "bytes": 566953,
+        "text_sha256": "bdaac4ab5a2eeeb3b6dc0fe2ed063c686ddabc023a74b99f590da2b7dd0ee0b5"
+      }
+    },
+    "stream_tokens": 1938741,
+    "vocab_ids_seen_in_train": 7900,
+    "vocab_coverage_train": 0.96435546875,
+    "val_tokens_unseen_in_train": {
+      "general/val": 6.132711885195633e-05,
+      "technical/val": 0.0573159747809711
+    },
+    "load_and_tokenize_seconds": 19.62,
+    "planned_tokens": 8192000,
+    "planned_epochs": 4.225422580942993
+  },
+  "intermediate_evals": [],
+  "bigram_k_selection_on_val": {
+    "grid_bpb": {
+      "1.0": 2.317180714801795,
+      "3.0": 2.2545903465395227,
+      "10.0": 2.1919764090047438,
+      "30.0": 2.1473897478507222,
+      "100.0": 2.1240347823745145,
+      "300.0": 2.134271942002745,
+      "1000.0": 2.181551463809424,
+      "3000.0": 2.252833894149742
+    },
+    "chosen_k": 100.0
+  },
+  "evaluation": {
+    "general/val": {
+      "documents": 430,
+      "tokens": 195672,
+      "bytes": 768848,
+      "text_sha256": "34fb0bd2280f70de2b78422db915a037cff72a1abd0f41dbeb182c8efc51b298",
+      "bytes_per_token": 3.929269389590744,
+      "model_eval_seconds": 10.19,
+      "model_mean_loss_nats": 4.719661362444331,
+      "bpb": {
+        "model": {
+          "documents": 430,
+          "bpb": 1.732900284289972,
+          "ci_low": 1.7219536521973382,
+          "ci_high": 1.7435563647900951,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 923505.5781122071,
+          "bytes": 768848
+        },
+        "uniform": {
+          "documents": 430,
+          "bpb": 3.3085031111481067,
+          "ci_low": 3.2943325973075024,
+          "ci_high": 3.323131733409988,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 1763183.4364888328,
+          "bytes": 768848
+        },
+        "unigram": {
+          "documents": 430,
+          "bpb": 2.5540359127804697,
+          "ci_low": 2.542853755387051,
+          "ci_high": 2.5654921280303586,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 1361109.1379779489,
+          "bytes": 768848
+        },
+        "bigram": {
+          "documents": 430,
+          "bpb": 1.898390001092491,
+          "ci_low": 1.8866188704739266,
+          "ci_high": 1.9099745833055672,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 1011699.1562268046,
+          "bytes": 768848
+        }
+      },
+      "paired_vs_model": {
+        "uniform": {
+          "documents": 430,
+          "bytes": 768848,
+          "bpb_uniform": 3.3085031111481067,
+          "bpb_model": 1.732900284289972,
+          "difference": -1.5756028268581348,
+          "ci_low": -1.5868036801909804,
+          "ci_high": -1.5643264605061307,
+          "docs_where_model_better": 430,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        },
+        "unigram": {
+          "documents": 430,
+          "bytes": 768848,
+          "bpb_unigram": 2.5540359127804697,
+          "bpb_model": 1.732900284289972,
+          "difference": -0.8211356284904978,
+          "ci_low": -0.8284161977649952,
+          "ci_high": -0.8138217832419479,
+          "docs_where_model_better": 430,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        },
+        "bigram": {
+          "documents": 430,
+          "bytes": 768848,
+          "bpb_bigram": 1.898390001092491,
+          "bpb_model": 1.732900284289972,
+          "difference": -0.16548971680251912,
+          "ci_low": -0.1683847348431831,
+          "ci_high": -0.16256958270414915,
+          "docs_where_model_better": 430,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        }
+      }
+    },
+    "technical/val": {
+      "documents": 180,
+      "tokens": 36639,
+      "bytes": 64697,
+      "text_sha256": "a1cb281844ee84ea35e3e959e20caff89e5d4cd146b4866029ab4b1e107aa71a",
+      "bytes_per_token": 1.7657960097164225,
+      "model_eval_seconds": 1.78,
+      "model_mean_loss_nats": 6.037323608673996,
+      "bpb": {
+        "model": {
+          "documents": 180,
+          "bpb": 4.9326291273444545,
+          "ci_low": 4.8427823515495705,
+          "ci_high": 5.0198649363541845,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 221201.49969820655,
+          "bytes": 64697
+        },
+        "uniform": {
+          "documents": 180,
+          "bpb": 7.362118799944356,
+          "ci_low": 7.267057414823964,
+          "ci_high": 7.464197153570217,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 330150.85413096583,
+          "bytes": 64697
+        },
+        "unigram": {
+          "documents": 180,
+          "bpb": 5.446271665292102,
+          "ci_low": 5.364400592038267,
+          "ci_high": 5.530638970181319,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 244235.5646500917,
+          "bytes": 64697
+        },
+        "bigram": {
+          "documents": 180,
+          "bpb": 4.805558482068763,
+          "ci_low": 4.682255250941049,
+          "ci_high": 4.928985393728312,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 215503.07466422592,
+          "bytes": 64697
+        }
+      },
+      "paired_vs_model": {
+        "uniform": {
+          "documents": 180,
+          "bytes": 64697,
+          "bpb_uniform": 7.362118799944356,
+          "bpb_model": 4.9326291273444545,
+          "difference": -2.4294896725999013,
+          "ci_low": -2.4917679562829593,
+          "ci_high": -2.3634258586116896,
+          "docs_where_model_better": 180,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        },
+        "unigram": {
+          "documents": 180,
+          "bytes": 64697,
+          "bpb_unigram": 5.446271665292102,
+          "bpb_model": 4.9326291273444545,
+          "difference": -0.5136425379476472,
+          "ci_low": -0.5572835838392528,
+          "ci_high": -0.46716571214064595,
+          "docs_where_model_better": 180,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        },
+        "bigram": {
+          "documents": 180,
+          "bytes": 64697,
+          "bpb_bigram": 4.805558482068763,
+          "bpb_model": 4.9326291273444545,
+          "difference": 0.12707064527569134,
+          "ci_low": 0.08955608057908566,
+          "ci_high": 0.16412215004835676,
+          "docs_where_model_better": 60,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        }
+      }
+    },
+    "general/test": {
+      "documents": 602,
+      "tokens": 273355,
+      "bytes": 1062707,
+      "text_sha256": "7f56dd8915f6bac0724109922722816210e480a90477749cb7f3cdc79e9af24d",
+      "bytes_per_token": 3.887644272100382,
+      "model_eval_seconds": 13.15,
+      "model_mean_loss_nats": 4.751464558776181,
+      "bpb": {
+        "model": {
+          "documents": 602,
+          "bpb": 1.7632565831962166,
+          "ci_low": 1.7504508145183273,
+          "ci_high": 1.7762846229870588,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 1298836.594464263,
+          "bytes": 1062707
+        },
+        "uniform": {
+          "documents": 602,
+          "bpb": 3.3439273478014164,
+          "ci_low": 3.329295717699447,
+          "ci_high": 3.3593853818480954,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 2463178.21804553,
+          "bytes": 1062707
+        },
+        "unigram": {
+          "documents": 602,
+          "bpb": 2.590611776992561,
+          "ci_low": 2.576761645307695,
+          "ci_high": 2.6050526530290656,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 1908276.6569960935,
+          "bytes": 1062707
+        },
+        "bigram": {
+          "documents": 602,
+          "bpb": 1.9302728825108577,
+          "ci_low": 1.9169366009608957,
+          "ci_high": 1.9439164025707796,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 1421862.8649963904,
+          "bytes": 1062707
+        }
+      },
+      "paired_vs_model": {
+        "uniform": {
+          "documents": 602,
+          "bytes": 1062707,
+          "bpb_uniform": 3.3439273478014164,
+          "bpb_model": 1.7632565831962166,
+          "difference": -1.5806707646051998,
+          "ci_low": -1.590191664808115,
+          "ci_high": -1.5710657937751362,
+          "docs_where_model_better": 602,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        },
+        "unigram": {
+          "documents": 602,
+          "bytes": 1062707,
+          "bpb_unigram": 2.590611776992561,
+          "bpb_model": 1.7632565831962166,
+          "difference": -0.8273551937963444,
+          "ci_low": -0.8336927522909107,
+          "ci_high": -0.82145204631454,
+          "docs_where_model_better": 602,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        },
+        "bigram": {
+          "documents": 602,
+          "bytes": 1062707,
+          "bpb_bigram": 1.9302728825108577,
+          "bpb_model": 1.7632565831962166,
+          "difference": -0.16701629931464113,
+          "ci_low": -0.1695403003257768,
+          "ci_high": -0.16441899016855244,
+          "docs_where_model_better": 602,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        }
+      }
+    },
+    "technical/test": {
+      "documents": 180,
+      "tokens": 60128,
+      "bytes": 107262,
+      "text_sha256": "6f6571a4c589a045a3c8acb335e73fced86c55ad9ed1bd3c8f9bacb5ef8e8048",
+      "bytes_per_token": 1.7838943587014369,
+      "model_eval_seconds": 2.88,
+      "model_mean_loss_nats": 6.60258648244675,
+      "bpb": {
+        "model": {
+          "documents": 180,
+          "bpb": 5.339732551315657,
+          "ci_low": 5.1948734815939455,
+          "ci_high": 5.4722614385244714,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 397000.32001655817,
+          "bytes": 107262
+        },
+        "uniform": {
+          "documents": 180,
+          "bpb": 7.287427047789524,
+          "ci_low": 7.241322876853752,
+          "ci_high": 7.328465434430543,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 541808.1977452091,
+          "bytes": 107262
+        },
+        "unigram": {
+          "documents": 180,
+          "bpb": 5.733765789394883,
+          "ci_low": 5.623472747086276,
+          "ci_high": 5.834550732445169,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 426296.0422482026,
+          "bytes": 107262
+        },
+        "bigram": {
+          "documents": 180,
+          "bpb": 5.187660252321908,
+          "ci_low": 5.015522299228556,
+          "ci_high": 5.343383123329784,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap percentil sobre documentos (diagnóstico)",
+          "sum_nll_nats": 385693.99506751244,
+          "bytes": 107262
+        }
+      },
+      "paired_vs_model": {
+        "uniform": {
+          "documents": 180,
+          "bytes": 107262,
+          "bpb_uniform": 7.287427047789524,
+          "bpb_model": 5.339732551315657,
+          "difference": -1.9476944964738676,
+          "ci_low": -2.0518164728467814,
+          "ci_high": -1.8517892520696873,
+          "docs_where_model_better": 180,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        },
+        "unigram": {
+          "documents": 180,
+          "bytes": 107262,
+          "bpb_unigram": 5.733765789394883,
+          "bpb_model": 5.339732551315657,
+          "difference": -0.39403323807922597,
+          "ci_low": -0.4287547894577822,
+          "ci_high": -0.3611025701392673,
+          "docs_where_model_better": 180,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        },
+        "bigram": {
+          "documents": 180,
+          "bytes": 107262,
+          "bpb_bigram": 5.187660252321908,
+          "bpb_model": 5.339732551315657,
+          "difference": 0.1520722989937484,
+          "ci_low": 0.12634459434936146,
+          "ci_high": 0.17933375238973803,
+          "docs_where_model_better": 4,
+          "level": 0.95,
+          "n_resamples": 2000,
+          "seed": 3407,
+          "method": "bootstrap pareado percentil sobre documentos (diagnóstico)"
+        }
+      }
+    }
+  },
+  "checkpoints": [
+    {
+      "dir": "step-000001750",
+      "step": 1750,
+      "state_sha256": "94f671cbac580c076c1d9ac3f49345a8eb21dd3a3805aa6fcdd301086fceae17",
+      "model_blob_sha256": "3e7a8fb304d1b6ed0eae150deebec691135b281db229a5904c2283188105f7a4",
+      "x-runner": {
+        "retries": 0,
+        "seconds": 943.367802,
+        "steps": 1750,
+        "tokens": 7168000
+      }
+    },
+    {
+      "dir": "step-000002000",
+      "step": 2000,
+      "state_sha256": "1e273c13c5b2efd76ec072f2fd1e7df2601aa095045ae187a943babb53078951",
+      "model_blob_sha256": "7a231bd8e5378bca5d03fdbd6fb3c4de99db3ec42c1809878188da79fd3a866f",
+      "x-runner": {
+        "retries": 0,
+        "seconds": 1071.852695,
+        "steps": 2000,
+        "tokens": 8192000
+      }
+    }
+  ],
+  "blobs_garbage_collected": 0,
+  "wall_seconds_this_invocation": 63.1
+}
