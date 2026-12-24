@@ -109,6 +109,7 @@ def prepared(stage=STAGE):
 
 
 IDS_FILES = {'smoke': 'reports/01A/ids_test10.json', 'train': 'reports/01A/ids_test100.json'}
+AUTHORIZATION_FILES = {'smoke': 'reports/01A/authorization_smoke.json', 'train': 'reports/01B/authorization_train_r2.json'}
 
 
 def gpu_gate(cfg: dict, quota_seconds: float) -> dict:
@@ -141,14 +142,21 @@ def build_run_config(mode: str, steps: int | None, max_length: int | None,
     ids_doc = json.loads((ROOT / IDS_FILES[mode]).read_text(encoding='utf-8'))
     cfg = {
         'mode': mode,
-        'steps': steps if steps is not None else (20 if mode == 'smoke' else 600),
+        # 01B rodada 2: 1125 passos (= 4500 linhas, o tamanho do train original) com reforço non-calculate x2.
+        'steps': steps if steps is not None else (20 if mode == 'smoke' else 1125),
+        'oversample_non_calculate': 1 if mode == 'smoke' else 2,
         'baseline_n': ids_doc['n'],
         'test_n': ids_doc['n'],
         'ids_file': IDS_FILES[mode],
         'seconds': seconds,
-        'authorization': authorization or f'reports/01A/authorization_{mode}.json',
-        'stress_n': 0 if mode == 'smoke' else 100,
-        'max_length': max_length if max_length is not None else (1024 if mode == 'smoke' else 1536),
+        'authorization': authorization or AUTHORIZATION_FILES[mode],
+        # 01B (#10): stress completo (300) e tuned no test completo (1200, denominador do gate da #25).
+        'stress_n': 0 if mode == 'smoke' else 300,
+        'test_full_n': 0 if mode == 'smoke' else 1200,
+        # Lotes só de prompts com o mesmo comprimento (predict_kaggle.py); o smoke fica em 1, como na #9.
+        'batch_size': 1 if mode == 'smoke' else 8,
+        # 1024: o maior exemplo de train/val tem 535 tokens (truncation_guard do smoke v3); a guarda roda de novo no kernel.
+        'max_length': max_length if max_length is not None else 1024,
         'export_gguf': mode == 'train',
     }
     if cfg['steps'] < 1 or cfg['steps'] > 10000 or cfg['max_length'] < 256 or cfg['max_length'] > 8192:
@@ -189,7 +197,7 @@ def push_kernel(mode, steps, max_length, timeout, authorization, quota_seconds, 
     """Portão da #8 ANTES de gravar o notebook; o --timeout enviado é o mesmo `seconds` validado pelo portão."""
     runner = runner or kaggle_command
     if timeout is None:
-        timeout = 1800 if mode == 'smoke' else 14400
+        timeout = 1800 if mode == 'smoke' else 21600
     # A autorização viaja no ZIP do dataset: precisa estar dentro do repositório (versionada).
     auth_rel = Path(authorization).resolve().relative_to(ROOT).as_posix()
     cfg = build_run_config(mode, steps, max_length, timeout, auth_rel)
@@ -244,12 +252,12 @@ def main():
     subs.add_parser('selftest', help='testar sem credenciais/API')
     subs.add_parser('upload-dataset', help='publicar dataset PRIVADO via Kaggle CLI')
     push = subs.add_parser('push', help='publicar/EXECUTAR kernel no Kaggle (exige preflight PASS da #8)')
-    push.add_argument('--timeout', type=int, help='segundos; default 1800 smoke / 14400 train')
+    push.add_argument('--timeout', type=int, help='segundos; default 1800 smoke / 21600 train')
     push.add_argument('--authorization', required=True, help='bloco authorization (ex.: reports/01A/authorization_smoke.json)')
     push.add_argument('--quota-seconds', type=float, required=True, help='quota GPU restante, lida de `kaggle quota`')
     push.add_argument('--mode', choices=('smoke','train'), required=True, help='smoke pré-voo ou train real')
-    push.add_argument('--steps', type=int, help='default: 20 smoke / 600 train')
-    push.add_argument('--max-length', type=int, help='default: 1024 smoke / 1536 train')
+    push.add_argument('--steps', type=int, help='default: 20 smoke / 1125 train')
+    push.add_argument('--max-length', type=int, help='default: 1024 (smoke e train)')
     subs.add_parser('status', help='consultar o kernel')
     subs.add_parser('logs', help='exibir logs do kernel')
     subs.add_parser('download', help='baixar output em pasta exclusiva')

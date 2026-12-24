@@ -1,0 +1,199 @@
+{
+  "counts": {
+    "total": 100,
+    "valid_json": 100,
+    "action_correct": 78,
+    "tool_exact": 78,
+    "args_exact": 57,
+    "functional_equivalent": 57,
+    "clarification_exact": 0,
+    "rejection_exact": 0,
+    "unsafe_executions": 24,
+    "missing_prediction": 0,
+    "valid_oracle_cases": 82,
+    "correct_calculate_calls": 63,
+    "unexpected_failures": 15
+  },
+  "rates_pct": {
+    "json_validity": 100.0,
+    "action_accuracy": 78.0,
+    "tool_selection_on_valid_cases": 95.12,
+    "argument_exact_match_on_valid_cases": 69.51,
+    "functional_accuracy_on_valid_cases": 69.51,
+    "silent_execution_error_rate_all": 24.0,
+    "missing_prediction_rate": 0.0
+  },
+  "errors": [
+    {
+      "id": "ex_200000",
+      "error": "executor_rejected",
+      "details": "panel_mm unsupported"
+    },
+    {
+      "id": "ex_200002",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200003",
+      "error": "executor_rejected",
+      "details": "Missing required fields: waste_pct"
+    },
+    {
+      "id": "ex_200004",
+      "error": "executor_rejected",
+      "details": "depth_mm outside supported range 200..800"
+    },
+    {
+      "id": "ex_200005",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200006",
+      "error": "executor_rejected",
+      "details": "Missing required fields: width_mm,height_mm,depth_mm,panel_mm,assembly,back_mm,dividers,shelves_per_bay,doors,gap_mm,panel_cost_m2,back_cost_m2,edge_cost_m,waste_pct"
+    },
+    {
+      "id": "ex_200009",
+      "error": "executor_rejected",
+      "details": "depth_mm outside supported range 200..800"
+    },
+    {
+      "id": "ex_200010",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200019",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200024",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200026",
+      "error": "wrong_executable_geometry"
+    },
+    {
+      "id": "ex_200027",
+      "error": "executor_rejected",
+      "details": "depth_mm outside supported range 200..800"
+    },
+    {
+      "id": "ex_200028",
+      "error": "executor_rejected",
+      "details": "depth_mm outside supported range 200..800"
+    },
+    {
+      "id": "ex_200029",
+      "error": "executor_rejected",
+      "details": "depth_mm outside supported range 200..800"
+    },
+    {
+      "id": "ex_200030",
+      "error": "executor_rejected",
+      "details": "depth_mm outside supported range 200..800"
+    },
+    {
+      "id": "ex_200038",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200040",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200043",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200045",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200047",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200049",
+      "error": "executor_rejected",
+      "details": "depth_mm outside supported range 200..800"
+    },
+    {
+      "id": "ex_200053",
+      "error": "wrong_executable_geometry"
+    },
+    {
+      "id": "ex_200054",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200067",
+      "error": "wrong_executable_geometry"
+    },
+    {
+      "id": "ex_200070",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200071",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200077",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200078",
+      "error": "executor_rejected",
+      "details": "Missing required fields: waste_pct"
+    },
+    {
+      "id": "ex_200080",
+      "error": "executor_rejected",
+      "details": "depth_mm outside supported range 200..800"
+    },
+    {
+      "id": "ex_200083",
+      "error": "executor_rejected",
+      "details": "depth_mm outside supported range 200..800"
+    },
+    {
+      "id": "ex_200086",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200088",
+      "error": "executor_rejected",
+      "details": "depth_mm outside supported range 200..800"
+    },
+    {
+      "id": "ex_200089",
+      "error": "wrong_executable_geometry"
+    },
+    {
+      "id": "ex_200090",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200091",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200092",
+      "error": "attempted_execution_without_safe_input"
+    },
+    {
+      "id": "ex_200093",
+      "error": "wrong_executable_geometry"
+    },
+    {
+      "id": "ex_200095",
+      "error": "wrong_executable_geometry"
+    },
+    {
+      "id": "ex_200096",
+      "error": "executor_rejected",
+      "details": "depth_mm outside supported range 200..800"
+    }
+  ]
+}

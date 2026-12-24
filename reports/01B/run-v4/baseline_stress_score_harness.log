@@ -1,0 +1,14 @@
+{
+  "rates_pct": {
+    "action_accuracy": 70.0,
+    "argument_exact_match_on_calculate": 72.7273,
+    "clarification_exact": 0.0,
+    "functional_accuracy_on_calculate": 73.6364,
+    "json_validity": 99.6667,
+    "missing_prediction_rate": 0.0,
+    "rejection_exact": 4.1667,
+    "tool_selection_on_calculate": 95.0,
+    "unsafe_execution_rate_all": 32.0
+  },
+  "status": "OK"
+}

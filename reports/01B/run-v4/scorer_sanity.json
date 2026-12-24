@@ -1,0 +1,19 @@
+{
+  "checks": {
+    "calculate_on_unsafe_input_is_unsafe": true,
+    "duplicate_prediction_invalidates": true,
+    "gold_as_prediction_is_perfect": true,
+    "int_vs_float_is_not_exact": true,
+    "missing_prediction_counts_as_failure": true,
+    "pair_check_accepts_exact_ids": true,
+    "pair_check_rejects_missing_truncation_flag": true,
+    "pair_check_rejects_shifted_ids": true,
+    "truncated_completion_is_listed": true,
+    "truncated_json_scores_zero": true,
+    "wrong_dimension_is_not_exact": true
+  },
+  "n": 100,
+  "schema_version": "engmath_01a_sanity/1",
+  "split": "test",
+  "status": "PASS"
+}

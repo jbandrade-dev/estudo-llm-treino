@@ -1,0 +1,96 @@
+W1216 11:54:04.500000 2729 torch/utils/_pytree.py:630] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+W1216 11:54:04.539000 2729 torch/utils/_pytree.py:630] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+/usr/local/lib/python3.13/dist-packages/unsloth/_gpu_init.py:652: UserWarning: torchcodec 0.11.0+cu130 is incompatible with torch 2.12.1+cu130; install a matching build with `pip install --index-url https://download.pytorch.org/whl/cu130 'torchcodec>=0.12.0'`.
+  disable_torchcodec_if_broken()
+🦥 Unsloth: Will patch your computer to enable 2x faster free finetuning.
+Unsloth: xformers does not load with torch 2.12.1+cu130, using PyTorch attention (UNSLOTH_ENABLE_LOGGING=1 for the fix).
+🦥 Unsloth Zoo will now patch everything to make training faster!
+==((====))==  Unsloth 2026.12.9: Fast Qwen3_5 patching. Transformers: 5.18.0.
+   \\   /|    Tesla T4. Num GPUs = 2. Max memory: 14.562 GB. Platform: Linux.
+O^O/ \_/ \    Torch: 2.12.1+cu130. CUDA: 7.5. CUDA Toolkit: 13.0. Triton: 3.7.1
+\        /    Bfloat16 = FALSE. FA [Xformers = None. FA2 = False]
+ "-____-"     Free license: http://github.com/unslothai/unsloth
+Unsloth: Fast downloading is enabled - ignore downloading bars which are red colored!
+Unsloth: Using float16 precision for qwen3_5 won't work! Using float32.
+Unsloth: Not splitting across GPUs; the model fits on cuda:0 with room to train. Pass device_map = "unsloth_balanced" to split it anyway.
+Loading weights:   0%|          | 0/617 [00:00<?, ?it/s]Loading weights:   0%|          | 1/617 [00:00<01:39,  6.17it/s]Loading weights:   7%|▋         | 42/617 [00:00<00:02, 195.01it/s]Loading weights:  14%|█▍        | 89/617 [00:00<00:01, 302.16it/s]Loading weights:  21%|██▏       | 132/617 [00:00<00:01, 341.37it/s]Loading weights:  28%|██▊       | 172/617 [00:00<00:01, 359.47it/s]Loading weights:  34%|███▍      | 212/617 [00:00<00:01, 370.26it/s]Loading weights:  41%|████      | 254/617 [00:00<00:00, 382.18it/s]Loading weights:  49%|████▉     | 301/617 [00:00<00:00, 402.06it/s]Loading weights:  62%|██████▏   | 385/617 [00:00<00:00, 530.52it/s]Loading weights:  83%|████████▎ | 513/617 [00:01<00:00, 754.49it/s]Loading weights: 100%|██████████| 617/617 [00:01<00:00, 524.90it/s]
+/usr/local/lib/python3.13/dist-packages/transformers/models/qwen2_vl/image_processing_qwen2_vl.py:129: FutureWarning: Passing `min_pixels` and `max_pixels` to a processor call is deprecated and will be removed in v5.23. Pass in `size={'longest_edge': xxx, 'shortest_edge': xxx} to override the target size.`
+  warnings.warn(
+Unsloth: Restored added_tokens_decoder metadata in /kaggle/working/engmath_q4/tokenizer_config.json.
+Unsloth: the model has bfloat16 layers on GPU 0 (Tesla T4), which has no native bfloat16, so they run slowly. Load with dtype = torch.float16, or keep the model on bfloat16 GPUs with CUDA_VISIBLE_DEVICES.
+Unsloth: Merging model weights to 16-bit format...
+Found HuggingFace hub cache directory: /root/.cache/huggingface/hub
+Fetching 1 files:   0%|          | 0/1 [00:00<?, ?it/s]Fetching 1 files: 100%|██████████| 1/1 [00:00<00:00, 15.50it/s]
+Checking cache directory for required files...
+Unsloth: Copying 1 files from cache to `/kaggle/working/engmath_q4`:   0%|          | 0/1 [00:00<?, ?it/s]Unsloth: Copying 1 files from cache to `/kaggle/working/engmath_q4`: 100%|██████████| 1/1 [00:00<00:00, 7002.18it/s]
+Successfully copied all 1 files from cache to `/kaggle/working/engmath_q4`
+Checking cache directory for required files...
+Cache check failed: tokenizer.model not found in local cache.
+Not all required files found in cache. Will proceed with downloading.
+Unsloth: Preparing safetensor model files:   0%|          | 0/1 [00:00<?, ?it/s]Unsloth: Preparing safetensor model files: 100%|██████████| 1/1 [00:00<00:00, 4438.42it/s]
+Note: tokenizer.model not found (this is OK for non-SentencePiece models)
+Unsloth: Merging weights into 16bit:   0%|          | 0/1 [00:00<?, ?it/s]Unsloth: Merging weights into 16bit: 100%|██████████| 1/1 [00:21<00:00, 21.65s/it]Unsloth: Merging weights into 16bit: 100%|██████████| 1/1 [00:21<00:00, 21.65s/it]
+Unsloth: Merge process complete. Saved to `/kaggle/working/engmath_q4`
+Unsloth: Converting to GGUF format...
+==((====))==  Unsloth: Conversion from HF to GGUF information
+   \\   /|    [0] Installing llama.cpp might take 3 minutes.
+O^O/ \_/ \    [1] Converting HF to GGUF f16 might take 3 minutes.
+\        /    [2] Converting GGUF f16 to ['q4_k_m'] might take 10 minutes each.
+ "-____-"     In total, you will have to wait at least 16 minutes.
+
+Unsloth: Installing llama.cpp. This might take 3 minutes...
+Unsloth: Installing prebuilt llama.cpp b13171-mix-b01aa90 (app-b13171-mix-b01aa90-linux-x64-cuda13-older.tar.gz) - skipping compilation.
+Unsloth: Preparing converter script...
+Unsloth: [1] Converting model into f16 GGUF format.
+This might take 3 minutes...
+Unsloth: Initial conversion completed! Files: ['/kaggle/working/engmath_q4_gguf/Qwen3.5-2B.F16.gguf', '/kaggle/working/engmath_q4_gguf/Qwen3.5-2B.F16-mmproj.gguf']
+Unsloth: [2] Converting GGUF f16 into q4_k_m. This might take 10 minutes...
+Unsloth: Model files cleanup...
+Unsloth: All GGUF conversions completed successfully!
+Generated files: ['/kaggle/working/engmath_q4_gguf/Qwen3.5-2B.Q4_K_M.gguf', '/kaggle/working/engmath_q4_gguf/Qwen3.5-2B.F16-mmproj.gguf']
+
+
+Unsloth: example usage for Multimodal LLMs: /root/.unsloth/llama.cpp/llama-mtmd-cli -m /kaggle/working/engmath_q4_gguf/Qwen3.5-2B.Q4_K_M.gguf --mmproj /kaggle/working/engmath_q4_gguf/Qwen3.5-2B.F16-mmproj.gguf
+Unsloth: load image inside llama.cpp runner: /image test_image.jpg
+Unsloth: Prompt model to describe the image
+Unsloth: Saved Ollama Modelfile to /kaggle/working/engmath_q4_gguf/Modelfile
+Unsloth: convert model to ollama format by running - ollama create model_name -f /kaggle/working/engmath_q4_gguf/Modelfile
+{
+  "schema_version": "engmath_01b_gguf_export/1",
+  "adapter": "/kaggle/working/engmath_adapter",
+  "quantization": "Q4_K_M",
+  "q4_k_m": {
+    "path": "/kaggle/working/engmath_q4_gguf/Qwen3.5-2B.Q4_K_M.gguf",
+    "name": "Qwen3.5-2B.Q4_K_M.gguf",
+    "size_bytes": 1322976192,
+    "sha256": "7beddaf2190912756490b219aaa35d81ab35ea3a74b1da103821da4f81b41091"
+  },
+  "all_gguf": [
+    {
+      "name": "Qwen3.5-2B.F16-mmproj.gguf",
+      "size_bytes": 668226784
+    },
+    {
+      "name": "Qwen3.5-2B.Q4_K_M.gguf",
+      "size_bytes": 1322976192
+    }
+  ],
+  "llama_cpp": [
+    {
+      "path": "/root/.unsloth/llama.cpp",
+      "commit": null
+    },
+    {
+      "server": "/root/.unsloth/llama.cpp/llama-server",
+      "prebuilt_info": {
+        "source": "unslothai/llama.cpp prebuilt release",
+        "repo": "unslothai/llama.cpp",
+        "tag": "b13171-mix-b01aa90",
+        "asset": "app-b13171-mix-b01aa90-linux-x64-cuda13-older.tar.gz",
+        "installed_at_utc": "2026-12-16T11:54:59Z"
+      }
+    }
+  ],
+  "unsloth": "2026.12.9",
+  "seconds": 224.4
+}

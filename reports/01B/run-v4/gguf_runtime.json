@@ -1,0 +1,30 @@
+{
+  "schema_version": "engmath_01b_gguf_runtime/1",
+  "gguf": "/kaggle/working/output/Qwen3.5-2B.Q4_K_M.gguf",
+  "gguf_sha256": "7beddaf2190912756490b219aaa35d81ab35ea3a74b1da103821da4f81b41091",
+  "n": 100,
+  "threads": 4,
+  "context": 2048,
+  "device": "Kaggle CPU (diagnóstico, não VPS)",
+  "server": "/root/.unsloth/llama.cpp/llama-server",
+  "llama_cpp_commit": null,
+  "llama_cpp_version": {
+    "prebuilt_info": {
+      "source": "unslothai/llama.cpp prebuilt release",
+      "repo": "unslothai/llama.cpp",
+      "tag": "b13171-mix-b01aa90",
+      "asset": "app-b13171-mix-b01aa90-linux-x64-cuda13-older.tar.gz",
+      "installed_at_utc": "2026-12-16T11:54:59Z"
+    }
+  },
+  "startup_seconds": 4.04,
+  "latency_seconds": {
+    "p50": 9.874,
+    "p95": 10.194,
+    "max": 10.399
+  },
+  "generated_tokens_total": 10561,
+  "decode_tokens_per_second_overall": 11.15,
+  "server_peak_rss_bytes": 3365736448,
+  "truncated": []
+}

@@ -1,0 +1,16 @@
+{
+  "gpu_authorized": true,
+  "max_cost": 0,
+  "max_retries": 1,
+  "max_seconds": 21600,
+  "max_steps": 600,
+  "max_tokens": 2457600,
+  "source": "Jota (dono, jbandrade-dev) no projeto: 2026-12-05T14:12Z \"usa o quanto for preciso sem gastar a toa temos 30h semanais\"; 2026-12-16T06:39Z no thread \"Fazer merge do 48 e treinar a #10\": \"sim\" para o merge do #48 e o início da #10, com o máximo de autonomia",
+  "x-history": [
+    "2026-12-16: 1 corrida de treino 01B (600 passos) + 1 retry após diagnóstico"
+  ],
+  "x-rationale": "Teto escolhido pelo executor dentro da autorização ampla: 600 passos (alvo da #10), 6 h por corrida (estimativa ~3,5 h: treino FP32 ~70 min medido a partir do smoke v3, avaliação de 100+300+1200+300 predições, export e reavaliação do GGUF), 1 retry só após diagnóstico. Pior caso: 2 x 6 h = 12 h das 30 h semanais.",
+  "x-scope": "Somente o treino 01B da issue #10 (C3-C5), conta Kaggle jbandrade, NvidiaTeslaT4, GPU0. Não cobre outras issues nem novas corridas além do retry.",
+  "x-tokens-rule": "600 passos x 4 linhas por passo x max_length 1024",
+  "x-weekly_quota_hours": 30
+}

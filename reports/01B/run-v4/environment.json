@@ -1,0 +1,39 @@
+{
+  "python": "3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]",
+  "platform": "Linux-6.18.55+-x86_64-with-glibc2.39",
+  "gpu": [
+    {
+      "name": "Tesla T4",
+      "vram_gib": 14.56
+    },
+    {
+      "name": "Tesla T4",
+      "vram_gib": 14.56
+    }
+  ],
+  "cuda": "13.0",
+  "torch": "2.12.1+cu130",
+  "bf16_supported": true,
+  "package_versions": {
+    "unsloth": "2026.12.9",
+    "transformers": "5.18.0",
+    "trl": "1.19.0",
+    "accelerate": "1.16.0",
+    "peft": "0.22.0",
+    "datasets": "4.8.5"
+  },
+  "config": {
+    "mode": "train",
+    "steps": 600,
+    "baseline_n": 100,
+    "test_n": 100,
+    "ids_file": "reports/01A/ids_test100.json",
+    "seconds": 21600,
+    "authorization": "reports/01B/authorization_train.json",
+    "stress_n": 300,
+    "test_full_n": 1200,
+    "batch_size": 8,
+    "max_length": 1024,
+    "export_gguf": true
+  }
+}
