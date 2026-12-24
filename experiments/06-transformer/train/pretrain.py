@@ -44,7 +44,7 @@ from train.memory import static_train_bytes  # noqa: E402
 from train.trainer import LMTrainer  # noqa: E402
 
 CORPORA = ("general", "technical")
-BIGRAM_K_GRID = (1.0, 3.0, 10.0, 30.0, 100.0)
+BIGRAM_K_GRID = (1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0, 3000.0)
 
 
 def _git_head():

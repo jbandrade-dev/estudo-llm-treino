@@ -54,8 +54,8 @@ def eval_windows(docs_ids: Sequence[Sequence[int]], bos_id: int, seq_len: int):
     for d, ids in enumerate(docs_ids):
         seq = [bos_id] + list(ids)
         for start in range(0, len(ids), seq_len):
-            inp = seq[start:start + seq_len]
             tgt = seq[start + 1:start + seq_len + 1]
+            inp = seq[start:start + len(tgt)]
             out.append((d, inp, tgt))
     return out
 

@@ -1,0 +1,8 @@
+{"step": 250, "state": "COMPLETED", "loss": 5.331235885620117, "cumulative": {"steps": 250, "tokens": 1024000, "seconds": 155.400951, "retries": 0, "cost": 0}}
+{"eval_step": 250, "val_subset": {"general/val": {"docs": 40, "mean_loss_nats": 5.533468347063425, "bpb": 1.9614602130598269}, "technical/val": {"docs": 40, "mean_loss_nats": 4.829094010772218, "bpb": 3.6743200841360517}}}
+{"step": 500, "state": "COMPLETED", "loss": 4.66514253616333, "cumulative": {"steps": 500, "tokens": 2048000, "seconds": 277.180426, "retries": 0, "cost": 0}}
+{"eval_step": 500, "val_subset": {"general/val": {"docs": 40, "mean_loss_nats": 5.226080330518665, "bpb": 1.8524997335544382}, "technical/val": {"docs": 40, "mean_loss_nats": 5.259886929411763, "bpb": 4.002098145513605}}}
+{"step": 750, "state": "COMPLETED", "loss": 4.652237415313721, "cumulative": {"steps": 750, "tokens": 3072000, "seconds": 402.219676, "retries": 0, "cost": 0}}
+{"eval_step": 750, "val_subset": {"general/val": {"docs": 40, "mean_loss_nats": 5.077525900044071, "bpb": 1.799841330799805}, "technical/val": {"docs": 40, "mean_loss_nats": 5.4512656682844804, "bpb": 4.147712776818786}}}
+{"step": 1000, "state": "COMPLETED", "loss": 4.303807735443115, "cumulative": {"steps": 1000, "tokens": 4096000, "seconds": 524.368245, "retries": 0, "cost": 0}}
+{"report": "/tmp/06c-out/06c_cpu-s5m-a.json", "state": "COMPLETED", "bpb": {"general/val": {"model": 1.8451, "uniform": 3.3085, "unigram": 2.554, "bigram": 1.8984}, "technical/val": {"model": 4.7902, "uniform": 7.3621, "unigram": 5.4463, "bigram": 4.8056}}}
